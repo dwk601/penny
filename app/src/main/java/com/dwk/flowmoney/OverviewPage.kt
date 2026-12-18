@@ -1,6 +1,9 @@
 package com.dwk.flowmoney
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +37,8 @@ private val monthLabel = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
 private val shortMonth = DateTimeFormatter.ofPattern("MMM", Locale.US)
 private val cardShape = RoundedCornerShape(24.dp)
 private val LocalRecentHeight = compositionLocalOf { 56.dp }
+
+internal fun formatNet(cents: Long) = (if (cents > 0) "+" else "") + MoneyFormatter.formatUsd(cents)
 
 @Composable
 internal fun OverviewPage(
@@ -126,20 +131,48 @@ private fun Hero(state: MainUiState, chooseMonth: (YearMonth) -> Unit, height: a
                 val band = (height * .26f).coerceIn(52.dp, 82.dp)
                 ComparisonChart(data, month, Modifier.fillMaxWidth().height((height - band - 78.dp - (size * 1.12f).dp).coerceAtLeast(32.dp)))
                 HorizontalDivider(color = palette.outlineVariant.copy(alpha = .45f))
-                FlowRow(Modifier.fillMaxWidth().heightIn(min = band), verticalArrangement = Arrangement.Center) {
-                    listOf("Income" to data.incomeCents, "Net" to data.netCents).forEach { (label, value) ->
-                        val formatted = MoneyFormatter.formatUsd(value)
-                        Row(Modifier.fillMaxWidth(if (large || formatted.length > 13) 1f else .5f).testTag("monthly_${label.lowercase()}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val tint = if (label == "Income") palette.primary else palette.tertiary
-                            Box(Modifier.size(28.dp).background(tint.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) { Text(if (label == "Income") "↙" else "=", color = tint) }
-                            Column {
-                                Text(label, style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant)
-                                Text(formatted, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum", fontSize = minOf(16f, 158f / formatted.length).sp))
-                            }
-                        }
+                val income = MoneyFormatter.formatUsd(data.incomeCents)
+                val net = formatNet(data.netCents)
+                if (large || maxOf(income.length, net.length) > 13) {
+                    Metric("Income", income, Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                    HorizontalDivider()
+                    Metric("Net", net, Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                } else {
+                    Row(Modifier.fillMaxWidth().heightIn(min = band), verticalAlignment = Alignment.CenterVertically) {
+                        Metric("Income", income, Modifier.weight(1f))
+                        VerticalDivider(Modifier.height(36.dp))
+                        Metric("Net", net, Modifier.weight(1f).padding(start = 8.dp))
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun Metric(label: String, formatted: String, modifier: Modifier) {
+    val income = label == "Income"
+    val palette = MaterialTheme.colorScheme
+    val tint = if (income) palette.primary else palette.tertiary
+    Row(modifier.testTag("monthly_${label.lowercase(Locale.US)}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(Modifier.size(28.dp).background(tint.copy(alpha = .12f), CircleShape).padding(6.dp)) {
+            val u = size.width / 16f
+            fun point(x: Int, y: Int) = Offset(x * u, y * u)
+            fun line(x: Int, y: Int, x2: Int, y2: Int) = drawLine(tint, point(x, y), point(x2, y2), 1.5f * u, StrokeCap.Round)
+            if (income) {
+                line(13, 3, 3, 13)
+                line(3, 13, 3, 6)
+                line(3, 13, 10, 13)
+            } else {
+                line(2, 5, 11, 2)
+                line(11, 2, 11, 5)
+                drawRoundRect(tint, point(1, 5), Size(13 * u, 9 * u), CornerRadius(2 * u), style = Stroke(1.5f * u))
+                drawRoundRect(tint, point(9, 8), Size(6 * u, 3 * u), CornerRadius(u))
+            }
+        }
+        Column {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant)
+            Text(formatted, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum", fontSize = minOf(16f, 150f / formatted.length).sp))
         }
     }
 }
@@ -215,9 +248,11 @@ private fun InlineReview(data: OverviewSnapshot, review: () -> Unit, busy: Boole
     val indigo = if (dark) Color(0xFFC5CAFF) else Color(0xFF424993)
     val colors = if (dark) listOf(Color(0xFF272F50), Color(0xFF202640)) else listOf(Color(0xFFE9EBFF), Color(0xFFE4E9FC))
     Column(modifier.fillMaxWidth().background(Brush.horizontalGradient(colors), cardShape).padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(review, Modifier.weight(1f).heightIn(min = 48.dp).testTag("overview_review_action").semantics { contentDescription = "Review ${queue.size} synced ${if (queue.size == 1) "transaction" else "transactions"}" }, contentPadding = PaddingValues(0.dp)) {
-                Text("✦  Category review", Modifier.fillMaxWidth(), color = indigo, fontWeight = FontWeight.SemiBold)
+        val stacked = LocalDensity.current.fontScale >= 1.5f
+        FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
+            val title = if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f)
+            TextButton(review, title.heightIn(min = 48.dp).testTag("overview_review_action").semantics { contentDescription = "Review ${queue.size} synced ${if (queue.size == 1) "transaction" else "transactions"}" }, contentPadding = PaddingValues(0.dp)) {
+                Text("✦  Category review", Modifier.fillMaxWidth(), color = indigo, style = MaterialTheme.typography.titleSmall, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
             }
             TextButton({ selected = queue[(index + 1) % queue.size].id }, enabled = queue.size > 1 && !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("review_next").semantics { contentDescription = "Next suggestion" }, contentPadding = PaddingValues(2.dp)) {
                 Text("${index + 1} of ${queue.size} →", Modifier.testTag("overview_pending_review_count"), color = indigo, fontSize = 12.sp)

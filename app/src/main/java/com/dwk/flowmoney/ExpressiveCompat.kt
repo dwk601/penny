@@ -80,7 +80,7 @@ internal fun PennyTopAppBar(
                 Text("Penny", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
             Box(modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) { status() }
-            TextButton(onClick = onData, modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("top_bar_data"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("Data") }
+            TextButton(onClick = onData, modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("top_bar_data"), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 17.dp)) { Text("Data") }
         },
     ) { measurables, constraints ->
         val natural = constraints.copy(minWidth = 0, minHeight = 0)

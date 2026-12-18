@@ -85,7 +85,7 @@ class SyncFirstWorkflowUiTest {
         val older = syncedTransaction("old", LocalDate.of(2026, 7, 9), merchant = "Old Cafe")
         var categorized: Triple<String, String, Boolean>? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 ReviewPage(
                     unreviewedTransactions = listOf(older, newer),
                     onEdit = {},
@@ -138,7 +138,7 @@ class SyncFirstWorkflowUiTest {
         var edits = 0
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
-                FlowMoneyTheme(dynamicColor = false) {
+                FlowMoneyTheme {
                     ReviewPage(listOf(transaction), onEdit = { edits++ }, onCategorize = { _, _, _ -> }, onBulkCategorize = { _, _ -> }, onBulkAcceptOther = {}, operationBusy = false)
                 }
             }
@@ -170,7 +170,7 @@ class SyncFirstWorkflowUiTest {
     @Test fun reviewBulkControlsRemainStickyAndDisabledUntilSelected() {
         val rows = (0..12).map { syncedTransaction("sticky-$it", LocalDate.of(2026, 7, 10).minusDays(it.toLong()), "Merchant $it") }
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 ReviewPage(rows, onEdit = {}, onCategorize = { _, _, _ -> }, onBulkCategorize = { _, _ -> }, onBulkAcceptOther = {}, operationBusy = false, modifier = Modifier.fillMaxSize())
             }
         }
@@ -191,7 +191,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 533.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Review, snackbarHostState = remember { SnackbarHostState() }, onTabSelected = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize()) { padding ->
                             ReviewPage(rows, onEdit = {}, onCategorize = { _, _, _ -> }, onBulkCategorize = { _, _ -> }, onBulkAcceptOther = {}, operationBusy = false, modifier = Modifier.fillMaxSize().padding(padding))
                         }
@@ -234,7 +234,7 @@ class SyncFirstWorkflowUiTest {
         var busy by mutableStateOf(false)
         var result: Pair<List<String>, String>? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 ReviewPage(listOf(row), onEdit = {}, onCategorize = { _, _, _ -> }, onBulkCategorize = { ids, category -> result = ids to category }, onBulkAcceptOther = {}, operationBusy = busy)
             }
         }
@@ -262,7 +262,7 @@ class SyncFirstWorkflowUiTest {
         var busy by mutableStateOf(false)
         var onSurface = Color.Unspecified
         composeRule.setContent {
-            FlowMoneyTheme(darkTheme = dark, dynamicColor = false) {
+            FlowMoneyTheme(darkTheme = dark) {
                 val current = MaterialTheme.colorScheme.onSurface
                 SideEffect { onSurface = current }
                 Surface { ReviewPage(listOf(row), onEdit = {}, onCategorize = { _, _, _ -> }, onBulkCategorize = { _, _ -> }, onBulkAcceptOther = {}, operationBusy = busy) }
@@ -304,7 +304,7 @@ class SyncFirstWorkflowUiTest {
             recurringInterval = RecurrenceInterval.Monthly,
         )
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 ReviewPage(
                     unreviewedTransactions = listOf(posted, purchased), onEdit = {}, onCategorize = { _, _, _ -> },
                     onBulkCategorize = { _, _ -> }, onBulkAcceptOther = {}, operationBusy = false,
@@ -322,7 +322,7 @@ class SyncFirstWorkflowUiTest {
         var edits = 0
         var bulk: Pair<List<String>, String>? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 ReviewPage(
                     unreviewedTransactions = listOf(first, second),
                     onEdit = { edits++ },
@@ -365,7 +365,7 @@ class SyncFirstWorkflowUiTest {
         val transaction = syncedTransaction("accept", LocalDate.of(2026, 7, 10))
         var acceptedIds: List<String>? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 ReviewPage(
                     unreviewedTransactions = listOf(transaction),
                     onEdit = {},
@@ -416,7 +416,7 @@ class SyncFirstWorkflowUiTest {
                 account("account-b", "Checking", "Bank B"),
             )
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 FlowMoneyScreen(
                     uiState =
                         MainUiState(
@@ -468,7 +468,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(fontScale)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(transaction), simpleFin = SimpleFinUiState(accounts = accounts)),
                             selectedTab = DashboardTab.Transactions, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                     }
@@ -549,7 +549,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(row)), selectedTab = DashboardTab.Transactions,
                             onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                     }
@@ -602,7 +602,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(row)), selectedTab = DashboardTab.Transactions,
                             onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                     }
@@ -626,7 +626,7 @@ class SyncFirstWorkflowUiTest {
         val row = syncedTransaction("summary-alignment", LocalDate.of(2026, 7, 10), "A")
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
-                FlowMoneyTheme(dynamicColor = false) {
+                FlowMoneyTheme {
                     FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(row)), selectedTab = DashboardTab.Transactions,
                         onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                 }
@@ -652,7 +652,7 @@ class SyncFirstWorkflowUiTest {
         var dataClicks = 0
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                FlowMoneyTheme(dynamicColor = false) {
+                FlowMoneyTheme {
                     FlowMoneyTopAppBar(onData = { dataClicks++ }, simpleFin = SimpleFinUiState(isConnectionPending = pending), operation = if (busy) DataOperation.Import else null)
                 }
             }
@@ -841,7 +841,7 @@ class SyncFirstWorkflowUiTest {
             )
         var futureSave: Transaction? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
                     draft = draft,
@@ -901,7 +901,7 @@ class SyncFirstWorkflowUiTest {
         var draft by mutableStateOf(transaction.toEditorDraft())
         var saved: Transaction? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
                     draft = draft,
@@ -951,7 +951,7 @@ class SyncFirstWorkflowUiTest {
         var draft by mutableStateOf(transaction.toEditorDraft())
         var saved: Transaction? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
                     draft = draft,
@@ -995,7 +995,7 @@ class SyncFirstWorkflowUiTest {
         var draft by mutableStateOf(transaction.toEditorDraft())
         var saved: Transaction? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
                     draft = draft,
@@ -1027,7 +1027,7 @@ class SyncFirstWorkflowUiTest {
     fun connectedAccountsCardRendersBalanceAvailableBalanceAndAsOfTimestamp() {
         val balanceDateSeconds = 1_766_145_600L
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 DataSheet(
                     simpleFin =
                         SimpleFinUiState(
@@ -1094,7 +1094,7 @@ class SyncFirstWorkflowUiTest {
             )
         viewModel.reportInitializationComplete()
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 FlowMoneyApp(
                     viewModel = viewModel,
                     coldStartSimpleFinSync = { null },
@@ -1151,7 +1151,6 @@ class SyncFirstWorkflowUiTest {
         val rows = MutableStateFlow(initial)
         val pending = MutableStateFlow(initial)
         override val transactions: Flow<List<Transaction>> = rows
-        override val unreviewedTransactions: Flow<List<Transaction>> = pending
 
         override suspend fun load(): List<Transaction> = rows.value
 
@@ -1173,7 +1172,7 @@ class SyncFirstWorkflowUiTest {
         val sameDayDifferentTime = transaction.occurredAtEpochMillis - 3_600_000L
         var draft by mutableStateOf(transaction.copy(transactedAtEpochMillis = transactedAt).toEditorDraft())
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
                     draft = draft,

@@ -58,7 +58,7 @@ class ColdStartNavigationUiTest {
             )
         viewModel.reportInitializationComplete()
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 FlowMoneyApp(
                     viewModel = viewModel,
                     coldStartSimpleFinSync = {
@@ -97,7 +97,7 @@ class ColdStartNavigationUiTest {
         viewModel.reportInitializationComplete()
         val restoration = StateRestorationTester(composeRule)
         restoration.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 FlowMoneyApp(
                     viewModel = viewModel,
                     coldStartSimpleFinSync = { null },
@@ -128,7 +128,7 @@ class ColdStartNavigationUiTest {
         gateway.pending.value = listOf(pending)
         val viewModel = MainViewModel(gateway, SimpleFinSyncRepository(context), MutableStateFlow(emptyList()))
         viewModel.reportInitializationComplete()
-        composeRule.setContent { FlowMoneyTheme(dynamicColor = false) { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) } }
+        composeRule.setContent { FlowMoneyTheme { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) } }
         composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("overview_review_action").assertExists() }.isSuccess }
         composeRule.onNodeWithTag("overview_review_action").performClick()
         composeRule.onNodeWithTag("tab_overview").assertIsSelected()
@@ -167,7 +167,7 @@ class ColdStartNavigationUiTest {
         val viewModel = MainViewModel(gateway, SimpleFinSyncRepository(context), MutableStateFlow(emptyList()))
         viewModel.reportInitializationComplete()
         val restoration = StateRestorationTester(composeRule)
-        restoration.setContent { FlowMoneyTheme(dynamicColor = false) { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) } }
+        restoration.setContent { FlowMoneyTheme { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) } }
         composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("overview_review_action").assertExists() }.isSuccess }
         composeRule.onNodeWithTag("tab_insights").performClick()
         composeRule.onNodeWithTag("range_week").performClick().assertIsSelected()
@@ -215,7 +215,7 @@ class ColdStartNavigationUiTest {
         composeRule.setContent {
             keyboard = LocalSoftwareKeyboardController.current
             host = LocalView.current
-            FlowMoneyTheme(dynamicColor = false) { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) }
+            FlowMoneyTheme { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) }
         }
         composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("overview_review_action").assertExists() }.isSuccess }
         composeRule.onNodeWithTag("overview_review_action").performClick()
@@ -265,7 +265,6 @@ class ColdStartNavigationUiTest {
         val rows = MutableStateFlow<List<Transaction>>(emptyList())
         val pending = MutableStateFlow<List<Transaction>>(emptyList())
         override val transactions: Flow<List<Transaction>> = rows
-        override val unreviewedTransactions: Flow<List<Transaction>> = pending
 
         override suspend fun load(): List<Transaction> = rows.value
 
@@ -284,7 +283,6 @@ class ColdStartNavigationUiTest {
         val rows = MutableSharedFlow<List<Transaction>>(replay = 1)
         val pending = MutableStateFlow<List<Transaction>>(emptyList())
         override val transactions: Flow<List<Transaction>> = rows
-        override val unreviewedTransactions: Flow<List<Transaction>> = pending
 
         override suspend fun load(): List<Transaction> = emptyList()
 

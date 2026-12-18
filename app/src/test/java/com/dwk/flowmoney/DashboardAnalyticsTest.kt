@@ -49,11 +49,11 @@ class DashboardAnalyticsTest {
                 transaction(id = "july", date = LocalDate.of(2026, 7, 1), cents = -1200),
             )
 
-        val filtered = DashboardAnalytics.filterTransactions(transactions, range, utc)
+        val filtered = ReportingIndex(transactions.asReversed(), utc).range(range)
         val metrics = DashboardAnalytics.metrics(filtered)
         val daily = DashboardAnalytics.dailySpending(filtered, range, utc)
 
-        assertThat(filtered.map { it.id }).containsExactly("coffee", "pay").inOrder()
+        assertThat(filtered.map { it.id }).containsExactly("pay", "coffee").inOrder()
         assertThat(metrics.spentCents).isEqualTo(500L)
         assertThat(metrics.incomeCents).isEqualTo(200_000L)
         assertThat(metrics.transactionCount).isEqualTo(2)
@@ -166,7 +166,7 @@ class DashboardAnalyticsTest {
                 cents = -500,
                 source = "simplefin",
             )
-        val ranged = DashboardAnalytics.filterTransactions(listOf(outsideRange), range, utc)
+        val ranged = ReportingIndex(listOf(outsideRange), utc).range(range)
 
         assertThat(ranged).isEmpty()
         assertThat(DashboardAnalytics.categoryTotals(ranged)).isEmpty()
@@ -308,16 +308,15 @@ class DashboardAnalyticsTest {
 
     @Test fun availableMonthsIncludesOnlyTransactionMonthsAndCurrentMonth() {
         val months =
-            DashboardAnalytics.availableMonths(
-                transactions =
+            ReportingIndex(
+                rows =
                     listOf(
                         transaction(id = "old", date = LocalDate.of(2025, 1, 12), cents = -1200),
                         transaction(id = "same-month", date = LocalDate.of(2025, 1, 20), cents = -3400),
                         transaction(id = "recent", date = LocalDate.of(2026, 4, 2), cents = 5000),
                     ),
-                today = LocalDate.of(2026, 6, 19),
-                zoneId = utc,
-            )
+                zone = utc,
+            ).availableMonths(LocalDate.of(2026, 6, 19))
 
         assertThat(months)
             .containsExactly(

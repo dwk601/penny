@@ -1,12 +1,17 @@
 package com.dwk.flowmoney
 
 import android.content.Context
-import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -61,13 +66,6 @@ class OverviewFirstE2ETest {
         assertTrue("$name: $bounds at $density", minOf(bounds.width, bounds.height) / density >= 47.5f)
     }
     private fun ready() = ui.waitUntil(8000) { runCatching { tag("monthly_spent").assertTextEquals("\$970.00") }.isSuccess }
-    private fun capture(name: String) {
-        if (InstrumentationRegistry.getArguments().getString("capture") != "true") return
-        ui.waitForIdle()
-        Thread.sleep(500)
-        InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply { putString("screen", name) })
-        Thread.sleep(1800)
-    }
 
     @Test fun persistedOverviewFitsAndReviewIsReversible() {
         val before = rows()
@@ -77,13 +75,12 @@ class OverviewFirstE2ETest {
             tag("monthly_delta").assertTextContains("↓ 3%", substring = true)
             tag("monthly_income").assertExists()
             ui.onNodeWithText("\$3,840.00").assertIsDisplayed()
-            ui.onNodeWithText("\$2,870.00").assertIsDisplayed()
+            ui.onNodeWithText("+\$2,870.00").assertIsDisplayed()
             tag("penny_top_bar").assertIsDisplayed()
             listOf("tab_overview", "tab_transactions", "tab_insights", "add_transaction_fab", "review_next", "review_change", "review_accept", "overview_review_action").forEach(::target)
             listOf("market", "pay", "move").forEach { target("transaction_content_$it") }
             ui.onNodeWithText("Transfer", substring = true, useUnmergedTree = true).assertIsDisplayed()
             tag("review_change").assertTextContains("Groceries", substring = true)
-            capture("overview")
             tag("review_next").performClick()
             tag("review_change").assertTextContains("Bloom Coffee")
             assertEquals(before, rows())
@@ -95,7 +92,7 @@ class OverviewFirstE2ETest {
             assertEquals(before.map { if (it.id == "market") it.copy(category = "Groceries", reviewedAtEpochMillis = market.reviewedAtEpochMillis) else it }, saved)
             assertTrue(runBlocking { dao.getMerchantRules().isEmpty() })
             tag("monthly_spent").assertTextEquals("\$970.00")
-            capture("review-undo")
+            ui.waitUntil(5000) { runCatching { ui.onNodeWithText("Undo").assertIsDisplayed() }.isSuccess }
             ui.onNodeWithText("Undo").performClick()
             ui.waitUntil(5000) { rows() == before }
             ui.waitUntil(5000) { runCatching { tag("review_change").assertTextContains("Juniper Market") }.isSuccess }
@@ -108,31 +105,115 @@ class OverviewFirstE2ETest {
             ui.waitUntil(5000) { rows() == before }
             tag("overview_see_all").performClick()
             tag("tab_transactions").assertIsSelected()
-            capture("transactions")
+            tag("transactions_list").assertIsDisplayed()
             tag("tab_insights").performClick()
-            capture("insights")
+            tag("insights_list").assertIsDisplayed()
             tag("range_quarter").performClick().assertIsSelected()
             tag("range_halfyear").performClick().assertIsSelected()
         }
     }
 
-    @Test fun largeTextKeepsOverviewActionsReachable() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+    private fun configuredOverview(width: Int, height: Int, fontScale: Float = 1f, dark: Boolean = false, verify: () -> Unit) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             ready()
-            capture("large-text")
+            scenario.onActivity { activity ->
+                val viewModel = ViewModelProvider(activity)[MainViewModel::class.java]
+                activity.setContent {
+                    DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width.dp, height.dp))) {
+                        DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
+                            FlowMoneyTheme(darkTheme = dark) { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }) }
+                        }
+                    }
+                }
+            }
+            ready()
+            ui.waitForIdle()
+            assertEquals(fontScale, tag("overview_list").fetchSemanticsNode().layoutInfo.density.fontScale, .01f)
+            verify()
+        }
+    }
+
+    private fun scrollRange() = tag("overview_list").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+
+    @Test fun compactOverviewAndKeypadFitWithoutScrolling() {
+        for ((width, height) in listOf(360 to 780, 412 to 915)) configuredOverview(width, height) {
+            val viewport = tag("overview_list").fetchSemanticsNode().boundsInRoot
+            val root = ui.onRoot().fetchSemanticsNode().boundsInRoot
+            val header = tag("penny_top_bar").fetchSemanticsNode().boundsInRoot
+            val dock = tag("compact_navigation").fetchSemanticsNode().boundsInRoot
+            assertTrue("$width header=$header viewport=$viewport dock=$dock", header.bottom <= viewport.top && viewport.bottom <= dock.top)
+            assertEquals(0f, scrollRange().maxValue(), .01f)
+            val children = listOf("monthly_summary", "review_accept", "review_change", "transaction_content_market", "transaction_content_pay", "transaction_content_move")
+            for (name in children + listOf("penny_top_bar", "compact_navigation", "add_transaction_fab")) {
+                val node = tag(name).assertIsDisplayed().fetchSemanticsNode()
+                val bounds = node.boundsInRoot
+                val parent = if (name in children) viewport else root
+                assertTrue("$width $name: $bounds / $parent", bounds.left >= parent.left - 1 && bounds.right <= parent.right + 1 && bounds.top >= parent.top - 1 && bounds.bottom <= parent.bottom + 1)
+                assertEquals("$name clipped vertically", node.size.height.toFloat(), bounds.height, 1f)
+                assertEquals("$name clipped horizontally", node.size.width.toFloat(), bounds.width, 1f)
+            }
+            tag("tab_insights").performClick()
+            val latest = "insight_bucket_$today"
+            target(latest)
+            tag("insights_list").performScrollToNode(hasTestTag("insights_pending_review_action"))
+            tag("insights_pending_review_action").performScrollTo()
+            target("insights_pending_review_action")
+            tag(latest).performScrollTo().performClick().assertIsSelected()
+            tag("add_transaction_fab").performClick()
+            val pad = ui.onNodeWithTag("quick_entry", useUnmergedTree = true).fetchSemanticsNode()
+            assertEquals(0f, pad.config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), .01f)
+            listOf("amount_key_1", "amount_key_back", "save_transaction_button").forEach(::target)
+        }
+    }
+
+    @Test fun largeTextKeepsOverviewActionsReachable() {
+        for ((width, height) in listOf(360 to 780, 412 to 915)) for (scale in listOf(1.5f, 2f)) configuredOverview(width, height, scale) {
+            assertTrue(scrollRange().maxValue() > 0f)
+            val start = scrollRange().value()
+            tag("overview_list").performScrollToNode(hasTestTag("overview_review_action"))
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            ui.onNodeWithText("✦  Category review", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse("Review heading clipped at $width/$scale", layouts.single().hasVisualOverflow)
             tag("overview_list").performScrollToNode(hasTestTag("review_accept"))
             tag("review_accept").performScrollTo().assertIsDisplayed()
             tag("overview_list").performScrollToNode(hasTestTag("transaction_content_move"))
             tag("transaction_content_move").performScrollTo().assertIsDisplayed()
+            assertTrue(scrollRange().value() > start)
             target("add_transaction_fab")
         }
+    }
+
+    @Test fun darkShellHeadingsHaveReadableInk() = configuredOverview(412, 915, dark = true) {
+        fun contrast(text: String, matcher: SemanticsMatcher = hasText(text)) {
+            val pixels = ui.onNode(matcher, useUnmergedTree = true).assertIsDisplayed().captureToImage().toPixelMap()
+            val background = pixels[0, 0].luminance()
+            var lightest = 0f
+            for (x in 0 until pixels.width) for (y in 0 until pixels.height) lightest = maxOf(lightest, pixels[x, y].luminance())
+            val ratio = (lightest + .05f) / (background + .05f)
+            assertTrue("$text contrast $ratio", ratio >= 4.5f)
+        }
+        contrast("Penny")
+        contrast("Recent transactions")
+        contrast("✦  Category review")
+        contrast("Juniper Market", hasText("Juniper Market") and hasAnyAncestor(hasTestTag("review_change")))
+        tag("tab_transactions").performClick()
+        contrast("Transactions", hasText("Transactions") and hasAnyAncestor(hasTestTag("transactions_list")))
+        tag("tab_insights").performClick()
+        contrast("When you spent")
+        contrast("Top categories")
+        val other = hasAnyAncestor(hasTestTag("insight_category_other"))
+        contrast("Other", hasText("Other") and other)
+        contrast("Other total", hasText("$", substring = true) and other)
+        tag("add_transaction_fab").performClick()
+        contrast("Add transaction")
     }
 
     @Test fun quickExpenseAndIncomePersistAndUpdateTotals() {
         ActivityScenario.launch(MainActivity::class.java).use {
             ready()
             tag("add_transaction_fab").performClick()
-            capture("add")
+            tag("quick_entry").assertIsDisplayed()
             ((0..9).map { it.toString() } + listOf("decimal", "back")).forEach { target("amount_key_$it") }
             target("save_transaction_button")
             listOf("1", "2", "decimal", "decimal", "3", "4", "5").forEach { tag("amount_key_$it").performClick() }
@@ -146,48 +227,64 @@ class OverviewFirstE2ETest {
             tag("save_transaction_button").performClick()
             ui.waitUntil(5000) { rows().count { it.source == "local" && it.cents == 500 } == 1 }
             ui.waitUntil(5000) { runCatching { ui.onNodeWithText("\$3,845.00").assertIsDisplayed() }.isSuccess }
-            ui.onNodeWithText("\$2,862.66").assertIsDisplayed()
+            ui.onNodeWithText("+\$2,862.66").assertIsDisplayed()
             assertEquals(12, rows().size)
         }
     }
 
-    @Test fun reportingTimingOnPersistedOverview() {
+    @Test fun staleUndoCannotOverwriteNewerCategory() {
         ActivityScenario.launch(MainActivity::class.java).use {
             ready()
-            val sample = rows().first().toTransaction().copy(source = "local")
-            val month = YearMonth.from(today)
-            val range = DashboardAnalytics.rangeFor(ChartRangeMode.Month, month, today)
-            for (size in listOf(1000, 10000)) {
-                val fixture = List(size) { sample.copy(id = "$it", occurredAtEpochMillis = at(today.minusDays(it / 10L))) }
-                val index = ReportingIndex(fixture)
-                fun before(): Long {
-                    val months = DashboardAnalytics.availableMonths(fixture, today)
-                    val filtered = DashboardAnalytics.filterTransactions(fixture, range)
-                    return DashboardAnalytics.metrics(filtered).spentCents + fixture.count(Transaction::isUnreviewed) + months.size
-                }
-                fun after(snapshot: ReportingIndex): Long {
-                    val overview = snapshot.overview(month, today)
-                    return overview.spentCents + overview.review.size + snapshot.availableMonths(today).size
-                }
-                fun median(work: () -> Long): Long {
-                    val expected = before()
-                    repeat(4) { assertEquals(expected, work()) }
-                    return List(15) {
-                        val start = System.nanoTime()
-                        val result = work()
-                        val elapsed = System.nanoTime() - start
-                        assertEquals(expected, result)
-                        elapsed / 1000
-                    }.sorted()[7]
-                }
-                assertEquals(DashboardAnalytics.filterTransactions(fixture, range), index.range(range))
-                val baseline = median(::before)
-                val rebuilt = median { after(ReportingIndex(fixture)) }
-                val cached = median { after(index) }
-                InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
-                    putString("timing", "$size median us: before=$baseline rebuilt=$rebuilt cached=$cached")
-                })
+            tag("review_accept").performClick()
+            ui.waitUntil(5000) { rows().single { it.id == "market" }.reviewedAtEpochMillis != null }
+            val changed = rows().single { it.id == "market" }.copy(category = "Travel", merchantOverride = "New name")
+            runBlocking { dao.upsert(changed) }
+            ui.onNodeWithText("Undo").performClick()
+            ui.waitUntil(5000) { runCatching { ui.onNodeWithText("Could not undo review.").assertIsDisplayed() }.isSuccess }
+            assertEquals(changed, rows().single { it.id == "market" })
+        }
+    }
+
+    @Test fun comparisonClampsToPriorMonthAndZeroBaselineOmitsDelta() {
+        val sample = rows().first()
+        val months = listOf(LocalDate.of(2024, 3, 31) to 29, LocalDate.of(2025, 3, 31) to 28, LocalDate.of(2025, 5, 31) to 30)
+        runBlocking {
+            months.forEach { (day, _) ->
+                dao.upsert(sample.copy(id = "end-$day", occurredAtEpochMillis = at(day.withDayOfMonth(1).minusDays(1)), cents = -101))
             }
+            rows().filter { it.id.startsWith("prior-") || it.id == "learn" }.forEach { dao.upsert(it.copy(cents = 2500)) }
+        }
+        val index = ReportingIndex(rows().map { it.toTransaction() })
+        months.forEach { (day, length) ->
+            val data = index.overview(YearMonth.from(day), day)
+            assertEquals(31, data.spending.size)
+            assertEquals(length, data.previous.size)
+            assertEquals(101L, data.previous.last())
+            assertEquals(0L, data.previous[length - 2])
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            ready()
+            tag("monthly_delta").assertDoesNotExist()
+            tag("spending_comparison").assertIsDisplayed()
+        }
+    }
+
+    @Test fun amountCapRejectsOverflowBeforeSaving() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            ready()
+            tag("add_transaction_fab").performClick()
+            "21474836".forEach { digit -> tag("amount_key_$digit").performClick() }
+            tag("amount_key_9").performClick()
+            tag("amount_display").assertTextEquals("-\$21,474,836.00")
+            tag("amount_key_decimal").performClick()
+            tag("amount_key_4").performClick()
+            tag("amount_key_8").performClick()
+            tag("amount_display").assertTextEquals("-\$21,474,836.40")
+            tag("amount_key_7").performClick()
+            tag("amount_display").assertTextEquals("-\$21,474,836.47")
+            tag("save_transaction_button").performClick()
+            ui.waitUntil(5000) { rows().any { row -> row.source == "local" && row.cents == -Int.MAX_VALUE } }
+            ui.waitUntil(5000) { runCatching { ui.onNodeWithText("-\$21,471,966.47").assertIsDisplayed() }.isSuccess }
         }
     }
 }

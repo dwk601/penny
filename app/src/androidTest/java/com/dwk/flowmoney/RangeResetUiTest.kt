@@ -353,7 +353,7 @@ class RangeResetUiTest {
             )[MainViewModel::class.java]
         viewModel.reportInitializationComplete()
         val content: @Composable () -> Unit = {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 FlowMoneyApp(
                     viewModel = viewModel,
                     transactionWidgetRefresh = { widgetRefreshes.incrementAndGet() },

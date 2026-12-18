@@ -169,7 +169,7 @@ class AdaptiveShellUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme(dynamicColor = false) { TestShell(selected, { selected = it }) }
+                    FlowMoneyTheme { TestShell(selected, { selected = it }) }
                 }
             }
         }
@@ -211,7 +211,7 @@ class AdaptiveShellUiTest {
             val host = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
             show = { scope.launch { host.showSnackbar("Deleted transaction", actionLabel = "Undo", duration = SnackbarDuration.Indefinite) } }
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Insights, snackbarHostState = host, onTabSelected = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize()) { padding ->
                     Box(Modifier.padding(padding).fillMaxSize().testTag("snackbar_safe_content"))
                 }

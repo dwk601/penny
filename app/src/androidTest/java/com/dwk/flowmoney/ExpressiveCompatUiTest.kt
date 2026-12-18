@@ -47,7 +47,7 @@ class ExpressiveCompatUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(320.dp, 360.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         PennyTopAppBar(
                             status = { Text("Disconnected") },
                             onData = { dataClicks++ },
@@ -66,7 +66,7 @@ class ExpressiveCompatUiTest {
     @Test
     fun appLabelAndDataShareTheSameCompactTopBarRow() {
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 FlowMoneyTopAppBar(
                     onData = {},
                 )
@@ -89,7 +89,7 @@ class ExpressiveCompatUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(isConnectionPending = pending))
                     }
                 }
@@ -134,7 +134,7 @@ class ExpressiveCompatUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
                     }
                 }
@@ -161,7 +161,7 @@ class ExpressiveCompatUiTest {
         var firstClicks = 0
         var secondClicks = 0
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 PennyBinaryChoice(
                     firstLabel = "Week",
                     firstSelected = false,
@@ -206,7 +206,7 @@ class ExpressiveCompatUiTest {
     fun richTimePickerOkConfirmsExactInitial24HourTime() {
         var confirmed: Pair<Int, Int>? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 PennyRichTimePickerDialog(
                     initialHour = 23,
                     initialMinute = 47,
@@ -227,7 +227,7 @@ class ExpressiveCompatUiTest {
         var dismisses = 0
         var confirms = 0
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 PennyRichTimePickerDialog(
                     initialHour = 8,
                     initialMinute = 5,
@@ -251,7 +251,7 @@ class ExpressiveCompatUiTest {
         var confirms = 0
         composeRule.setContent {
             var show by remember { mutableStateOf(true) }
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 if (show) {
                     PennyRichTimePickerDialog(
                         initialHour = 8,
@@ -286,7 +286,7 @@ class ExpressiveCompatUiTest {
         val initialRange = PennyLocalDateRange(LocalDate.of(2026, 3, 10), today.plusDays(1))
         var confirmed: PennyLocalDateRange? = null
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 PennySimpleFinDateRangePickerDialog(
                     initialRange = initialRange,
                     onDismiss = {},
@@ -308,7 +308,7 @@ class ExpressiveCompatUiTest {
         var dismisses = 0
         var confirms = 0
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 PennySimpleFinDateRangePickerDialog(
                     initialRange = PennyLocalDateRange(today.minusDays(45), today.plusDays(1)),
                     onDismiss = { dismisses++ },
@@ -332,7 +332,7 @@ class ExpressiveCompatUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(320.dp, 360.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
                     var expenseSelected by remember { mutableStateOf(true) }
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         PennyBinaryChoice(
                             firstLabel = "Expense",
                             firstSelected = expenseSelected,

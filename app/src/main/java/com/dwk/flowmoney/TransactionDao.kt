@@ -67,12 +67,6 @@ interface TransactionDao {
         "SELECT * FROM transactions WHERE source = 'simplefin' " +
             "AND reviewedAtEpochMillis IS NULL ORDER BY occurredAtEpochMillis DESC",
     )
-    fun observeUnreviewedTransactions(): Flow<List<TransactionEntity>>
-
-    @Query(
-        "SELECT * FROM transactions WHERE source = 'simplefin' " +
-            "AND reviewedAtEpochMillis IS NULL ORDER BY occurredAtEpochMillis DESC",
-    )
     suspend fun getUnreviewedTransactions(): List<TransactionEntity>
 
     @Query(

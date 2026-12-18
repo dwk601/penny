@@ -133,7 +133,7 @@ class TransactionRowUiTest {
             transaction("local", -400).copy(merchant = "Local", occurredAtEpochMillis = posted, transactedAtEpochMillis = purchase),
         )
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 val state = MainUiState(isLoading = false, sortedTransactions = rows)
                 FlowMoneyScreen(uiState = state.copy(overview = state.overview.copy(recent = rows)), selectedTab = DashboardTab.Overview,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
@@ -162,7 +162,7 @@ class TransactionRowUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         TransactionRow(transaction = row, amountWidth = rememberTransactionAmountWidth(listOf(row)), onClick = {}, showDate = true)
                     }
                 }
@@ -187,7 +187,7 @@ class TransactionRowUiTest {
         )
         var current by mutableStateOf(rows)
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = current), selectedTab = DashboardTab.Transactions,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
             }
@@ -392,7 +392,7 @@ class TransactionRowUiTest {
                 DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp)),
             ) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(fontScale)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         val reservation = rememberTransactionAmountWidth(transactions)
                         val density = LocalDensity.current.density
                         SideEffect { onReservation(reservation, density) }

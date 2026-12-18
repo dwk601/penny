@@ -160,7 +160,6 @@ class MainViewModel(
     val mutationBusy: StateFlow<Boolean> = mutableMutationBusy.asStateFlow()
     val pendingRangeReset: StateFlow<PendingRangeResetState?> = mutablePendingRangeReset.asStateFlow()
     val unreviewedCount: Flow<Int> = repository.unreviewedCount
-    val unreviewedTransactions: Flow<List<Transaction>> = repository.unreviewedTransactions
     val merchantRules: Flow<List<MerchantRuleEntity>> = repository.merchantRules
 
     val uiState =

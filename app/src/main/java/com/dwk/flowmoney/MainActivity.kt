@@ -96,7 +96,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
@@ -2096,6 +2098,7 @@ private fun FlowMoneyScaffold(
             ),
         ),
         containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         topBar = {
             FlowMoneyTopAppBar(
                 simpleFin = simpleFin,
@@ -2204,7 +2207,8 @@ private fun PennyDock(
         PrimaryDashboardTabs.maxOf { measurer.measure(it.label, style = style.copy(fontSize = 10.sp), softWrap = false).size.width }
     }
     val large = density.fontScale >= 1.5f
-    val diameter = if (large) 54.dp else (LocalConfiguration.current.screenHeightDp * .076f).dp.coerceIn(62.dp, 70.dp)
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val diameter = if (large) 54.dp else (windowHeight * .076f).coerceIn(62.dp, 70.dp)
     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = if (large) 4.dp else 16.dp).padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (large) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
         BoxWithConstraints(Modifier.weight(1f).shadow(1.dp, CircleShape).background(MaterialTheme.colorScheme.surface).testTag("compact_navigation")) {
             val fallback = longestLabelPx > constraints.maxWidth * .38f || density.fontScale >= 1.5f
@@ -2334,6 +2338,7 @@ internal fun FlowMoneyScreen(
 
             DashboardTab.Insights -> {
                 InsightsPage(
+                    metrics = uiState.metrics,
                     dailySpending = uiState.dailySpending,
                     categoryTotals = uiState.categoryTotals,
                     rangeTransactions = uiState.rangeTransactions,
@@ -2345,7 +2350,6 @@ internal fun FlowMoneyScreen(
                     onSelectedMonthChange = onSelectedMonthChange,
                     onEdit = onEdit,
                     onAddTransaction = onAddTransaction,
-                    onData = onData,
                     pendingReviewSummary = uiState.pendingReviewSummary,
                     onReview = onReview,
                     modifier = Modifier.fillMaxSize(),
@@ -3520,6 +3524,7 @@ internal fun collapsedInsightCategories(totals: List<CategoryTotal>, keepOther: 
 
 @Composable
 private fun InsightsPage(
+    metrics: DashboardMetrics,
     dailySpending: List<DailySpend>,
     categoryTotals: List<CategoryTotal>,
     rangeTransactions: List<Transaction>,
@@ -3531,7 +3536,6 @@ private fun InsightsPage(
     onSelectedMonthChange: (YearMonth) -> Unit,
     onEdit: (Transaction) -> Unit,
     onAddTransaction: (() -> Unit)?,
-    onData: () -> Unit,
     pendingReviewSummary: UnreviewedSpendingSummary,
     onReview: () -> Unit,
     modifier: Modifier = Modifier,
@@ -3543,7 +3547,7 @@ private fun InsightsPage(
         remember(dailySpending, chartRangeMode, dateRange) {
             DashboardAnalytics.spendBuckets(dailySpending, chartRangeMode, dateRange)
         }
-    val totalSpentCents = remember(dailySpending) { dailySpending.sumOf { it.cents } }
+    val totalSpentCents = metrics.spentCents
 
     val selectedBucket =
         remember(buckets, selectedBucketKey) {
@@ -3621,16 +3625,15 @@ private fun InsightsPage(
                     .align(Alignment.TopCenter)
                     .testTag("insights_list"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PagePadding,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
             item {
                 Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), shadowElevation = 1.dp) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        val metrics = remember(rangeTransactions) { DashboardAnalytics.metrics(rangeTransactions) }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                         InsightsHeroSummary(totalCents = totalSpentCents, range = dateRange, dayCount = dailySpending.size, hasTransfers = metrics.transferCents > 0)
                         FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Income ${MoneyFormatter.formatUsd(metrics.incomeCents)}", style = MaterialTheme.typography.labelLarge)
-                            Text("Net ${MoneyFormatter.formatUsd(metrics.netCents)}", style = MaterialTheme.typography.labelLarge)
+                            Text("Net ${formatNet(metrics.netCents)}", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -3706,7 +3709,7 @@ private fun PendingReviewInsightsCard(
     Column(modifier = Modifier.fillMaxWidth().testTag("insights_pending_review_card")) {
         val noun = if (summary.transactionCount == 1) "correction" else "corrections"
         Text("${summary.transactionCount} optional $noun · ${MoneyFormatter.formatUsd(summary.spentCents)} · included under Other", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("insights_pending_review_note"))
-        TextButton(onClick = onReview, modifier = Modifier.heightIn(min = 48.dp).testTag("insights_pending_review_action")) { Text("Check & correct") }
+        TextButton(onClick = onReview, modifier = Modifier.heightIn(min = 50.dp).testTag("insights_pending_review_action")) { Text("Check & correct") }
     }
 }
 
@@ -5155,15 +5158,7 @@ private fun InsightsHeroSummary(
     }
 }
 
-/**
- * Hit targets, stated honestly: at the 360 dp reference width, [PagePadding]
- * (`horizontal = 20.dp`) leaves 320 dp, so a 7-bucket week row gives cells of
- * ≈44 × 112 dp — 4 dp under the 48 dp width guidance. This is a deliberate
- * deviation: the cell is full chart height, the whole cell (not just the drawn
- * bar) is the target, [Arrangement.spacedBy] is kept at 2.dp to maximise it,
- * and every cell carries `selectable` semantics so TalkBack and keyboard focus
- * reach it independently of width. Month buckets (4–5 cells, ≈62 dp) clear 48 dp.
- */
+/** Seven 48 dp cells fit at 360 dp. On narrower windows start at the latest bucket. */
 @Composable
 private fun SpendingBucketsChart(
     buckets: List<SpendBucket>,
@@ -5193,19 +5188,18 @@ private fun SpendingBucketsChart(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(112.dp)
+                    .height(86.dp)
                     .semantics { contentDescription = chartSummary }
                     .testTag("spending_timeline_chart"),
         ) {
-            val chartWidth = maxOf(maxWidth, (buckets.size * 50).dp)
+            val chartWidth = maxOf(maxWidth, (buckets.size * 48).dp)
             Row(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState(), reverseScrolling = true)
                         .width(chartWidth)
                         .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 buckets.forEach { bucket ->
                     val selected = selectedKey == bucket.key
@@ -6719,7 +6713,18 @@ private fun QuickEntry(
             BasicText(text, Modifier.fillMaxWidth().testTag("amount_display"), style = MaterialTheme.typography.displayMedium.copy(color = MaterialTheme.colorScheme.onSurface, fontFeatureSettings = "tnum", textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(14.sp, 56.sp))
         }
         Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup()) {
+            val scroll = rememberScrollState()
+            val chipBackground = MaterialTheme.colorScheme.surface
+            Row(Modifier.weight(1f).drawWithContent {
+                drawContent()
+                val fade = 32.dp.toPx().coerceAtMost(size.width / 2)
+                if (scroll.canScrollForward) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, chipBackground), size.width - fade, size.width))
+                }
+                if (scroll.canScrollBackward) {
+                    drawRect(Brush.horizontalGradient(listOf(chipBackground, Color.Transparent), 0f, fade))
+                }
+            }.horizontalScroll(scroll).selectableGroup()) {
                 options.forEach { option ->
                     val selected = draft.category == option.label
                     Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).selectable(selected, role = Role.RadioButton) { onChange(draft.copy(category = option.label)) }.testTag("category_chip_${option.label.toCategoryChipTagSuffix()}").padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
@@ -6731,13 +6736,7 @@ private fun QuickEntry(
                 Text(if (date == LocalDate.now()) "Today · Details ›" else "$date · Details ›", fontSize = 13.sp)
             }
         }
-        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(".", "0", "back")).forEach { keys ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    keys.forEach { key -> KeypadButton(key, if (key == "back") "⌫" else key, { onKey(key) }, Modifier.weight(1f).heightIn(min = keyHeight), quick = true) }
-                }
-            }
-        }
+        AmountKeys(keyHeight, onKey, Modifier.padding(vertical = 12.dp))
     }
 }
 
@@ -6748,49 +6747,25 @@ private fun AmountPad(
     onKey: (String) -> Unit,
 ) {
     val parsedAmount = MoneyFormatter.parseAmountToCents(amount).absoluteValue
-    Surface(
-        color = MaterialTheme.colorScheme.inverseSurface,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(
-                text = if (isExpense) "Amount paid" else "Income received",
-                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.72f),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = "${if (isExpense) "-" else "+"}${MoneyFormatter.formatUsd(parsedAmount)}",
-                color = MaterialTheme.colorScheme.inverseOnSurface,
-                style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
-                letterSpacing = 0.sp,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag("amount_display"),
-                textAlign = TextAlign.End,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    listOf("1", "2", "3"),
-                    listOf("4", "5", "6"),
-                    listOf("7", "8", "9"),
-                    listOf(".", "0", "back"),
-                ).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        row.forEach { key ->
-                            KeypadButton(
-                                key = key,
-                                label = if (key == "back") "<" else key,
-                                onClick = { onKey(key) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (isExpense) "Amount paid" else "Income received", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = "${if (isExpense) "-" else "+"}${MoneyFormatter.formatUsd(parsedAmount)}",
+            style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
+            modifier = Modifier.fillMaxWidth().testTag("amount_display"),
+            textAlign = TextAlign.Center,
+        )
+        AmountKeys(50.dp, onKey)
+    }
+}
+
+@Composable
+private fun AmountKeys(keyHeight: Dp, onKey: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(".", "0", "back")).forEach { keys ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                keys.forEach { key ->
+                    KeypadButton(key, { onKey(key) }, Modifier.weight(1f).heightIn(min = keyHeight))
                 }
             }
         }
@@ -6800,10 +6775,8 @@ private fun AmountPad(
 @Composable
 private fun KeypadButton(
     key: String,
-    label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    quick: Boolean = false,
+    modifier: Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val indication = LocalIndication.current
@@ -6814,7 +6787,7 @@ private fun KeypadButton(
                 .testTag("amount_key_${key.toAmountKeyTagSuffix()}")
                 .pennyPressScale(interactionSource)
                 .clip(MaterialTheme.shapes.large)
-                .background(if (quick) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.08f))
+                .background(MaterialTheme.colorScheme.surface)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = indication,
@@ -6825,7 +6798,7 @@ private fun KeypadButton(
                 },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (quick) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.inverseOnSurface, fontSize = if (quick) 28.sp else 20.sp, fontWeight = FontWeight.Medium)
+        Text(if (key == "back") "⌫" else key, color = MaterialTheme.colorScheme.onSurface, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium)
     }
 }
 

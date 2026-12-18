@@ -98,16 +98,6 @@ object DashboardAnalytics {
             }
         }
 
-    fun filterTransactions(
-        transactions: List<Transaction>,
-        range: DashboardDateRange,
-        zoneId: ZoneId = ZoneId.systemDefault(),
-    ): List<Transaction> =
-        transactions.filter { transaction ->
-            val date = transaction.localDate(zoneId)
-            !date.isBefore(range.startInclusive) && date.isBefore(range.endExclusive)
-        }
-
     fun metrics(transactions: List<Transaction>): DashboardMetrics {
         var spent = 0L
         var income = 0L
@@ -235,15 +225,6 @@ object DashboardAnalytics {
         )
     }
 
-    fun availableMonths(
-        transactions: List<Transaction>,
-        today: LocalDate = LocalDate.now(),
-        zoneId: ZoneId = ZoneId.systemDefault(),
-    ): List<YearMonth> {
-        val months = mutableSetOf(YearMonth.from(today))
-        transactions.forEach { months += YearMonth.from(it.localDate(zoneId)) }
-        return months.sortedDescending()
-    }
 }
 
 internal fun Transaction.reportingSpendingCategory(): String? {

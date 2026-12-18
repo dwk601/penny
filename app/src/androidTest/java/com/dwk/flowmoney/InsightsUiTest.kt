@@ -113,7 +113,7 @@ class InsightsUiTest {
             val host = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
             show = { scope.launch { host.showSnackbar("Deleted", actionLabel = "Undo", duration = SnackbarDuration.Indefinite) } }
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Insights, snackbarHostState = host, onTabSelected = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize()) { padding ->
                     FlowMoneyScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize().padding(padding))
                 }
@@ -152,9 +152,9 @@ class InsightsUiTest {
             Transaction("transfer", time, "Transfer", "Food", "", -9000, flowKind = FlowKind.TRANSFER)
         val totals = DashboardAnalytics.categoryTotals(rows, limit = Int.MAX_VALUE)
         assertEquals(2100L, totals.sumOf { it.cents })
-        var state by mutableStateOf(populatedState().copy(sortedTransactions = rows, rangeTransactions = rows, categoryTotals = totals, dailySpending = monthDailySpending(DAY to 2100L)))
+        var state by mutableStateOf(populatedState().copy(sortedTransactions = rows, rangeTransactions = rows, categoryTotals = totals, metrics = DashboardMetrics(2100, 0, rows.size), dailySpending = monthDailySpending(DAY to 2100L)))
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     FlowMoneyScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                 }
@@ -193,7 +193,7 @@ class InsightsUiTest {
         composeRule.runOnIdle { state = state.copy(dateRange = RANGE.copy(label = "Changed range")) }
         list.performScrollToNode(hasTestTag("insight_categories_expand"))
         composeRule.onNodeWithText("2 more categories · \$3.00").assertIsDisplayed()
-        composeRule.runOnIdle { state = state.copy(categoryTotals = totals.take(5), rangeTransactions = rows.filterNot { it.id == "cat-5" }, dailySpending = monthDailySpending(DAY to 2000L)) }
+        composeRule.runOnIdle { state = state.copy(categoryTotals = totals.take(5), rangeTransactions = rows.filterNot { it.id == "cat-5" }, metrics = DashboardMetrics(2000, 0, 5), dailySpending = monthDailySpending(DAY to 2000L)) }
         list.performScrollToNode(hasTestTag(SELECTED_BUCKET))
         composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
         list.performScrollToNode(hasTestTag("insight_categories_expand"))
@@ -224,7 +224,7 @@ class InsightsUiTest {
 
     @Test fun collapsedCategoriesKeepOtherAndAlignAmountsWithSubOnePercent() {
         val totals = listOf(CategoryTotal("Food", 50000), CategoryTotal("Housing", 30000), CategoryTotal("Travel", 15000), CategoryTotal("Bills", 4000), CategoryTotal("Other", 600), CategoryTotal("Coffee", 500))
-        setScreen(populatedState().copy(categoryTotals = totals, dailySpending = monthDailySpending(DAY to 100100L), pendingReviewSummary = UnreviewedSpendingSummary(600, 1)))
+        setScreen(populatedState().copy(categoryTotals = totals, metrics = DashboardMetrics(100100, 0, totals.size), dailySpending = monthDailySpending(DAY to 100100L), pendingReviewSummary = UnreviewedSpendingSummary(600, 1)))
         composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_category_other"))
         composeRule.onNodeWithTag("insight_category_other").assertExists()
         composeRule.onNodeWithTag("insight_category_bills").assertDoesNotExist()
@@ -244,9 +244,9 @@ class InsightsUiTest {
         var background = Color.Unspecified
         var outline = Color.Unspecified
         var expense = Color.Unspecified
-        val state = populatedState().copy(dailySpending = monthDailySpending(DAY to 1250L, LocalDate.of(2026, 7, 20) to 700L))
+        val state = populatedState().copy(metrics = DashboardMetrics(1950, 0, 2), dailySpending = monthDailySpending(DAY to 1250L, LocalDate.of(2026, 7, 20) to 700L))
         composeRule.setContent {
-            FlowMoneyTheme(darkTheme = dark, dynamicColor = false) {
+            FlowMoneyTheme(darkTheme = dark) {
                 background = MaterialTheme.colorScheme.background
                 outline = MaterialTheme.colorScheme.outline
                 expense = LocalFinanceColors.current.expense
@@ -396,7 +396,7 @@ class InsightsUiTest {
         onReview: () -> Unit = {},
     ) {
         composeRule.setContent {
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
               Surface(color = MaterialTheme.colorScheme.background) {
                 FlowMoneyScreen(
                     uiState = uiState,

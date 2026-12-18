@@ -14,9 +14,6 @@ interface TransactionGateway {
     val unreviewedCount: Flow<Int>
         get() = flowOf(0)
 
-    val unreviewedTransactions: Flow<List<Transaction>>
-        get() = flowOf(emptyList())
-
     val merchantRules: Flow<List<MerchantRuleEntity>>
         get() = flowOf(emptyList())
 
@@ -90,9 +87,6 @@ class TransactionRepository(
     override suspend fun load(): List<Transaction> = dao.getAll().map { it.toTransaction() }
 
     override val unreviewedCount: Flow<Int> = dao.observeUnreviewedCount()
-
-    override val unreviewedTransactions: Flow<List<Transaction>> =
-        dao.observeUnreviewedTransactions().map { rows -> rows.map { it.toTransaction() } }
 
     override val merchantRules: Flow<List<MerchantRuleEntity>> = dao.observeMerchantRules()
 

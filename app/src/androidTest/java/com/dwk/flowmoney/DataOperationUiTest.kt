@@ -540,7 +540,7 @@ class DataOperationUiTest {
                 )
             viewModel.reportInitializationComplete()
             composeRule.setContent {
-                FlowMoneyTheme(dynamicColor = false) {
+                FlowMoneyTheme {
                     FlowMoneyApp(
                         viewModel = viewModel,
                         coldStartSimpleFinSync = { null },

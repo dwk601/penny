@@ -243,7 +243,7 @@ class Phase4UiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         TransactionEditor(transaction = null, draft = draft, suggestionHistory = TransactionSuggestionHistory.Empty,
                             onDraftChange = { draft = it }, onSave = {}, onDelete = {}, onCancel = {}, persistenceBusy = false)
                     }
@@ -278,7 +278,7 @@ class Phase4UiTest {
         var dark by mutableStateOf(false)
         var deletes = 0
         composeRule.setContent {
-            FlowMoneyTheme(darkTheme = dark, dynamicColor = false) {
+            FlowMoneyTheme(darkTheme = dark) {
                 val expenseColor = LocalFinanceColors.current.expense
                 val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                 Surface {
@@ -330,7 +330,7 @@ class Phase4UiTest {
         var primary = Color.Unspecified
         var secondary = Color.Unspecified
         composeRule.setContent {
-            FlowMoneyTheme(darkTheme = false, dynamicColor = false) {
+            FlowMoneyTheme(darkTheme = false) {
                 val primaryColor = MaterialTheme.colorScheme.primary
                 val secondaryColor = MaterialTheme.colorScheme.secondaryContainer
                 SideEffect { primary = primaryColor; secondary = secondaryColor }
