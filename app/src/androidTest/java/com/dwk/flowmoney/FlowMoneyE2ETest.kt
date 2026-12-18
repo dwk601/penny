@@ -250,6 +250,7 @@ class FlowMoneyE2ETest {
 
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_1").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput(merchant)
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 

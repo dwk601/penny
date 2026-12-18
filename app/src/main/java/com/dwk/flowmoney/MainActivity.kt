@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -880,7 +881,7 @@ fun FlowMoneyApp(
 
     fun openNewTransactionEditor() {
         editorId = null
-        editorDraft = newEditorDraft()
+        editorDraft = widgetQuickAddDraft(uiState.suggestionHistory)
         originalEditorDraft = editorDraft
         editorSessionId += 1
         showSheet = true
@@ -1285,7 +1286,7 @@ fun FlowMoneyApp(
             ModalBottomSheet(
                 onDismissRequest = ::requestEditorDismissal,
                 sheetState = editorSheetState,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                containerColor = MaterialTheme.colorScheme.background,
                 modifier = Modifier.testTag("editor_sheet"),
             ) {
                 TransactionEditor(
@@ -5826,6 +5827,8 @@ internal fun TransactionEditor(
     var locationSuggestion by rememberSaveable { mutableStateOf<String?>(null) }
     var amountInput by rememberSaveable(transaction?.id) { mutableStateOf(draft.amount) }
     val isSynced = draft.source == "simplefin"
+    var details by rememberSaveable(transaction?.id) { mutableStateOf(false) }
+    val quick = !isSynced && transaction == null && !details
     var useForFuture by rememberSaveable(transaction?.id) { mutableStateOf(false) }
     var syncedAdvancedExpanded by rememberSaveable(transaction?.id) { mutableStateOf(false) }
     val editorStateKey = transaction?.id ?: draft.id ?: "new"
@@ -5883,7 +5886,10 @@ internal fun TransactionEditor(
 
                 else -> {
                     val candidate = if (amountInput == "0") key else amountInput + key
-                    candidate.take(10)
+                    if (candidate.substringAfter('.', "").length > 2 || candidate.substringBefore('.').length > 8) return
+                    val cents = candidate.substringBefore('.').toLong() * 100 + candidate.substringAfter('.', "").padEnd(2, '0').toLong()
+                    if (cents > Int.MAX_VALUE) return
+                    candidate
                 }
             }
         amountInput = amount
@@ -5962,7 +5968,21 @@ internal fun TransactionEditor(
                 }
             }
 
-            LazyColumn(
+            if (quick) {
+                QuickEntry(
+                    draft, amountInput, rankedCategories, dateTime.toLocalDate(), this@BoxWithConstraints.maxHeight,
+                    onKey = ::applyAmountKey,
+                    onChange = onDraftChange,
+                    onType = { expense ->
+                        if (expense != draft.isExpense) {
+                            val category = suggestionHistory.categories(expense).firstOrNull()?.label ?: CategoryCatalog.categoriesFor(expense).first()
+                            onDraftChange(draft.copy(isExpense = expense, category = category))
+                        }
+                    },
+                    details = { details = true },
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            } else LazyColumn(
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -6383,7 +6403,7 @@ internal fun TransactionEditor(
                     },
                     enabled = !persistenceBusy,
                     colors = ButtonDefaults.buttonColors(),
-                    shape = MaterialTheme.shapes.large,
+                    shape = CircleShape,
                     modifier =
                         Modifier
                             .weight(1f)
@@ -6654,6 +6674,55 @@ private fun TransactionTypeToggle(
 }
 
 @Composable
+private fun QuickEntry(
+    draft: EditorDraft,
+    amount: String,
+    categories: List<CategoryOption>,
+    date: LocalDate,
+    height: androidx.compose.ui.unit.Dp,
+    onKey: (String) -> Unit,
+    onChange: (EditorDraft) -> Unit,
+    onType: (Boolean) -> Unit,
+    details: () -> Unit,
+    modifier: Modifier,
+) {
+    val available = height - 130.dp
+    val keyHeight = (available * .108f).coerceIn(48.dp, 72.dp)
+    val readout = (available * .17f).coerceIn(76.dp, 119.dp)
+    val formatted = MoneyFormatter.formatUsd(MoneyFormatter.parseAmountToCents(amount))
+    val text = (if (draft.isExpense) "-" else "+") + formatted
+    val options = remember(categories, draft.category) {
+        CategoryCatalog.pickerOptions(categories, draft.category, expanded = false, collapsedLimit = 6).visible
+    }
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("quick_entry"), horizontalAlignment = Alignment.CenterHorizontally) {
+        TransactionTypeToggle(draft.isExpense, onType)
+        Box(Modifier.fillMaxWidth().heightIn(min = readout), contentAlignment = Alignment.Center) {
+            BasicText(text, Modifier.fillMaxWidth().testTag("amount_display"), style = MaterialTheme.typography.displayMedium.copy(color = MaterialTheme.colorScheme.onSurface, fontFeatureSettings = "tnum", textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(14.sp, 56.sp))
+        }
+        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup()) {
+                options.forEach { option ->
+                    val selected = draft.category == option.label
+                    Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).selectable(selected, role = Role.RadioButton) { onChange(draft.copy(category = option.label)) }.testTag("category_chip_${option.label.toCategoryChipTagSuffix()}").padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                        Text(option.label, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
+                    }
+                }
+            }
+            TextButton(details, Modifier.heightIn(min = 48.dp).testTag("quick_details")) {
+                Text(if (date == LocalDate.now()) "Today · Details ›" else "$date · Details ›", fontSize = 13.sp)
+            }
+        }
+        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(".", "0", "back")).forEach { keys ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    keys.forEach { key -> KeypadButton(key, if (key == "back") "⌫" else key, { onKey(key) }, Modifier.weight(1f).heightIn(min = keyHeight), quick = true) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AmountPad(
     amount: String,
     isExpense: Boolean,
@@ -6715,6 +6784,7 @@ private fun KeypadButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    quick: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val indication = LocalIndication.current
@@ -6725,7 +6795,7 @@ private fun KeypadButton(
                 .testTag("amount_key_${key.toAmountKeyTagSuffix()}")
                 .pennyPressScale(interactionSource)
                 .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.08f))
+                .background(if (quick) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.08f))
                 .clickable(
                     interactionSource = interactionSource,
                     indication = indication,
@@ -6736,7 +6806,7 @@ private fun KeypadButton(
                 },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = if (quick) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.inverseOnSurface, fontSize = if (quick) 28.sp else 20.sp, fontWeight = FontWeight.Medium)
     }
 }
 
