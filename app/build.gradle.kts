@@ -13,15 +13,20 @@ android {
         applicationId = "com.dwk.flowmoney"
         minSdk = 26
         targetSdk = 36
-        versionCode = 123
-        versionName = "1.1.7"
+        versionCode = 124
+        versionName = "1.1.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("en")
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     buildTypes {
+        debug {
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
         release {
+            // Existing installs use this key; replacement upgrades must keep it.
+            signingConfig = signingConfigs.getByName("debug")
+            ndk { abiFilters += "arm64-v8a" }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
