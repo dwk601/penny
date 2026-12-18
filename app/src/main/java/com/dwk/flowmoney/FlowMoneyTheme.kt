@@ -203,7 +203,7 @@ internal fun ColorScheme.resolveFinanceColors(): FinanceColors {
 
 private val FlowMoneyLightColorScheme =
     lightColorScheme(
-        primary = Color(0xFF101613),
+        primary = Color(0xFF006C62),
         onPrimary = Color.White,
         primaryContainer = Color(0xFFD8E8DC),
         onPrimaryContainer = Color(0xFF18211B),
@@ -216,10 +216,10 @@ private val FlowMoneyLightColorScheme =
         onTertiary = Color.White,
         tertiaryContainer = Color(0xFFFFE08A),
         onTertiaryContainer = Color(0xFF281900),
-        background = Color(0xFFF6F7F4),
+        background = Color(0xFFF3F5F8),
         onBackground = Color(0xFF101613),
         surface = Color.White,
-        onSurface = Color(0xFF101613),
+        onSurface = Color(0xFF14232F),
         surfaceVariant = Color(0xFFE1E6E0),
         onSurfaceVariant = Color(0xFF414942),
         surfaceTint = Color(0xFF101613),
@@ -243,7 +243,7 @@ private val FlowMoneyLightColorScheme =
 
 private val FlowMoneyDarkColorScheme =
     darkColorScheme(
-        primary = Color(0xFF9CD8BC),
+        primary = Color(0xFF79DFCF),
         onPrimary = Color(0xFF003827),
         primaryContainer = Color(0xFF1E5140),
         onPrimaryContainer = Color(0xFFB8F5D4),
@@ -256,9 +256,9 @@ private val FlowMoneyDarkColorScheme =
         onTertiary = Color(0xFF423000),
         tertiaryContainer = Color(0xFF5F4600),
         onTertiaryContainer = Color(0xFFFFE08A),
-        background = Color(0xFF101512),
+        background = Color(0xFF0C161B),
         onBackground = Color(0xFFE0E5DE),
-        surface = Color(0xFF101512),
+        surface = Color(0xFF17262C),
         onSurface = Color(0xFFE0E5DE),
         surfaceVariant = Color(0xFF414942),
         onSurfaceVariant = Color(0xFFC2CBC3),
@@ -379,7 +379,7 @@ private val FlowMoneyShapes =
 @Composable
 internal fun FlowMoneyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current

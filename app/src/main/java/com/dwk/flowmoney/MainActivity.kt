@@ -93,8 +93,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
@@ -2085,7 +2086,8 @@ private fun FlowMoneyScaffold(
     var snackbarHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.background(MaterialTheme.colorScheme.background).background(Brush.radialGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .13f), Color.Transparent), center = androidx.compose.ui.geometry.Offset.Zero, radius = with(density) { 500.dp.toPx() })),
+        containerColor = Color.Transparent,
         topBar = {
             FlowMoneyTopAppBar(
                 simpleFin = simpleFin,
@@ -2093,7 +2095,6 @@ private fun FlowMoneyScaffold(
                 syncHealthNowEpochMillis = syncHealthNowEpochMillis,
                 onManualSync = onManualSync,
                 onData = onData,
-                onAddTransaction = onAddTransaction,
             )
         },
         snackbarHost = {
@@ -2104,10 +2105,11 @@ private fun FlowMoneyScaffold(
         },
         bottomBar = {
             if (!isWide) {
-                FlowMoneyNavigationBar(
-                    selectedTab = selectedTab,
-                    onTabSelected = onTabSelected,
-                )
+                PennyDock(selectedTab, onTabSelected, onAddTransaction)
+            } else {
+                Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(8.dp), contentAlignment = Alignment.CenterEnd) {
+                    DockAdd(onAddTransaction, Modifier.size(62.dp))
+                }
             }
         },
         contentWindowInsets =
@@ -2126,7 +2128,6 @@ private fun FlowMoneyScaffold(
 @Composable
 internal fun FlowMoneyTopAppBar(
     onData: () -> Unit,
-    onAddTransaction: () -> Unit,
     simpleFin: SimpleFinUiState = SimpleFinUiState(),
     operation: DataOperation? = null,
     syncHealthNowEpochMillis: Long = System.currentTimeMillis(),
@@ -2169,14 +2170,21 @@ internal fun FlowMoneyTopAppBar(
             }
         },
         onData = onData,
-        onAddTransaction = onAddTransaction,
     )
 }
 
 @Composable
-private fun FlowMoneyNavigationBar(
+private fun DockAdd(onClick: () -> Unit, modifier: Modifier) {
+    Box(modifier.shadow(5.dp, CircleShape).background(MaterialTheme.colorScheme.primary).clickable(role = Role.Button, onClick = onClick).testTag("add_transaction_fab"), contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_add), "Add transaction", Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary)
+    }
+}
+
+@Composable
+private fun PennyDock(
     selectedTab: DashboardTab,
     onTabSelected: (DashboardTab) -> Unit,
+    onAddTransaction: () -> Unit,
 ) {
     val density = LocalDensity.current
     val style = MaterialTheme.typography.labelMedium
@@ -2184,48 +2192,25 @@ private fun FlowMoneyNavigationBar(
     val longestLabelPx = remember(measurer, style, density) {
         PrimaryDashboardTabs.maxOf { measurer.measure(it.label, style = style.copy(fontSize = 10.sp), softWrap = false).size.width }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val widthPx = with(density) { maxWidth.toPx() }
-        val peerCount = PrimaryDashboardTabs.size - 1
-        // NavigationBar reserves 8dp between items; size weights against the remaining row width.
-        val availablePx = (widthPx - with(density) { (8.dp * peerCount).toPx() }).coerceAtLeast(0f)
-        val requiredPx = longestLabelPx + with(density) { 16.dp.toPx() } + 2f
-        val fallback = requiredPx > availablePx / PrimaryDashboardTabs.size
-        val minimumPeerPx = with(density) { 48.dp.toPx() }
-        val selectedPx = requiredPx.coerceAtLeast(availablePx / PrimaryDashboardTabs.size)
-            .coerceAtMost((availablePx - peerCount * minimumPeerPx).coerceAtLeast(0f))
-        val peerPx = (availablePx - selectedPx) / peerCount
-        NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            windowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
-            modifier = Modifier.testTag("compact_navigation"),
-        ) {
-            val rowScope = this
-            PrimaryDashboardTabs.forEach { tab ->
-                val selected = selectedTab == tab
-                val weight = if (!fallback) 1f else if (selected) selectedPx else peerPx
-                Box(Modifier.weight(weight.coerceAtLeast(1f))) {
-                    rowScope.NavigationBarItem(
-                        selected = selected,
-                        onClick = { onTabSelected(tab) },
-                        alwaysShowLabel = !fallback,
-                        icon = { NavigationTabIcon(tab, if (fallback && !selected) tab.label else null) },
-                        label = {
-                            BasicText(
-                                tab.label,
-                                modifier = Modifier.fillMaxWidth().then(if (fallback && !selected) Modifier.clearAndSetSemantics { } else Modifier),
-                                style = style.copy(color = LocalContentColor.current, textAlign = TextAlign.Center),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize),
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("tab_${tab.name.lowercase(Locale.US)}"),
-                    )
+    val large = density.fontScale >= 1.5f
+    val diameter = if (large) 54.dp else (LocalConfiguration.current.screenHeightDp * .076f).dp.coerceIn(62.dp, 70.dp)
+    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = if (large) 4.dp else 16.dp).padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (large) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        BoxWithConstraints(Modifier.weight(1f).shadow(3.dp, CircleShape).background(MaterialTheme.colorScheme.surface).testTag("compact_navigation")) {
+            val fallback = longestLabelPx > constraints.maxWidth * .38f || density.fontScale >= 1.5f
+            Row(Modifier.fillMaxWidth().heightIn(min = diameter).selectableGroup()) {
+                PrimaryDashboardTabs.forEach { tab ->
+                    val selected = selectedTab == tab
+                    val showLabel = !fallback || selected
+                    val item = if (fallback && !selected) Modifier.width(48.dp) else Modifier.weight(if (tab == DashboardTab.Transactions) 1.3f else 1f)
+                    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(item.heightIn(min = diameter).selectable(selected, role = Role.Tab, onClick = { onTabSelected(tab) }).testTag("tab_${tab.name.lowercase(Locale.US)}"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(painterResource(tab.iconRes), if (showLabel) null else tab.label, Modifier.size(23.dp), tint)
+                        if (showLabel) BasicText(tab.label, Modifier.fillMaxWidth(), style = style.copy(color = tint, textAlign = TextAlign.Center), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
+                    }
                 }
             }
         }
+        DockAdd(onAddTransaction, Modifier.size(diameter))
     }
 }
 

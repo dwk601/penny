@@ -51,7 +51,6 @@ class ExpressiveCompatUiTest {
                         PennyTopAppBar(
                             status = { Text("Disconnected") },
                             onData = { dataClicks++ },
-                            onAddTransaction = {},
                         )
                     }
                 }
@@ -70,7 +69,6 @@ class ExpressiveCompatUiTest {
             FlowMoneyTheme(dynamicColor = false) {
                 FlowMoneyTopAppBar(
                     onData = {},
-                    onAddTransaction = {},
                 )
             }
         }
@@ -92,7 +90,7 @@ class ExpressiveCompatUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
                     FlowMoneyTheme(dynamicColor = false) {
-                        FlowMoneyTopAppBar(onData = {}, onAddTransaction = {}, simpleFin = SimpleFinUiState(isConnectionPending = pending))
+                        FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(isConnectionPending = pending))
                     }
                 }
             }
@@ -110,13 +108,13 @@ class ExpressiveCompatUiTest {
             val statusNode = composeRule.onNodeWithTag("sync_health_action").assertIsDisplayed().fetchSemanticsNode()
             val status = statusNode.boundsInRoot
             val data = composeRule.onNodeWithTag("top_bar_data").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val add = composeRule.onNodeWithTag("add_transaction_fab").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            composeRule.onNodeWithTag("add_transaction_fab").assertDoesNotExist()
             val bar = composeRule.onNodeWithTag("penny_top_bar").fetchSemanticsNode().boundsInRoot
             val density = statusNode.layoutInfo.density.density
-            listOf(status, data, add).forEach { assertTrue("target $it density=$density", it.width / density >= 47.5f && it.height / density >= 47.5f) }
+            listOf(status, data).forEach { assertTrue("target $it density=$density", it.width / density >= 47.5f && it.height / density >= 47.5f) }
             assertTrue(kotlin.math.abs(title.center.y - data.center.y) < 8f)
             assertTrue(status.left >= bar.left && status.right <= bar.right && status.top >= bar.top && status.bottom <= bar.bottom)
-            val fits = title.width + status.width + data.width + add.width + 20f * density <= bar.width + 1f
+            val fits = composeRule.onNodeWithTag("penny_brand").fetchSemanticsNode().boundsInRoot.width + status.width + data.width + 20f * density <= bar.width + 1f
             if (fits) { sawSingle = true; assertTrue("should fit in one row", status.top < title.bottom) }
             else {
                 sawSecond = true
@@ -137,7 +135,7 @@ class ExpressiveCompatUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
                     FlowMoneyTheme(dynamicColor = false) {
-                        FlowMoneyTopAppBar(onData = {}, onAddTransaction = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
+                        FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
                     }
                 }
             }

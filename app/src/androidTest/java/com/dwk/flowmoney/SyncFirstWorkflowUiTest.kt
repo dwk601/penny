@@ -648,7 +648,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
                 FlowMoneyTheme(dynamicColor = false) {
-                    FlowMoneyTopAppBar(onData = { dataClicks++ }, onAddTransaction = {}, simpleFin = SimpleFinUiState(isConnectionPending = pending), operation = if (busy) DataOperation.Import else null)
+                    FlowMoneyTopAppBar(onData = { dataClicks++ }, simpleFin = SimpleFinUiState(isConnectionPending = pending), operation = if (busy) DataOperation.Import else null)
                 }
             }
         }
@@ -673,7 +673,6 @@ class SyncFirstWorkflowUiTest {
             MaterialTheme {
                 FlowMoneyTopAppBar(
                     onData = { dataClicks++ },
-                    onAddTransaction = {},
                     simpleFin = simpleFin,
                     syncHealthNowEpochMillis = now,
                     onManualSync = { syncClicks++ },
@@ -772,7 +771,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 val now = rememberSyncHealthNow(clock, profile)
-                FlowMoneyTopAppBar(onData = {}, onAddTransaction = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
+                FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
             }
         }
         composeRule.mainClock.advanceTimeByFrame()
