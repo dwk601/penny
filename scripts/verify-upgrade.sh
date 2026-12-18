@@ -6,7 +6,7 @@
 set -Eeuo pipefail
 umask 077
 
-# Separate fixed-emulator release gate; --same-schema --help lists its flags.
+# Separate emulator-only release gate; --same-schema --help lists its flags.
 if [[ ${1:-} == --same-schema ]]; then
 	shift
 	exec python3 "$(dirname "$0")/tests/release_upgrade.py" "$@"

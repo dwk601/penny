@@ -1,4 +1,6 @@
-"""Noninteractive replacement rehearsal for the disposable opt1d API 35 AVD."""
+"""Noninteractive Room 12 replacement rehearsal. Requires a clean, rootable API 35
+emulator with Pixel Launcher. Builds and installs a signed probe from UpgradeProbe.java.
+Leaves the candidate and probe installed; never clears package data."""
 import argparse
 import hashlib
 import io
@@ -19,7 +21,7 @@ HOME = 'com.google.android.apps.nexuslauncher'
 SDK = Path.home() / 'Library/Android/sdk'
 TOOLS = SDK / 'build-tools/37.0.0'
 CERT = 'a97b3931b3283d8d4b025da20aeb60600a8b7f146ccfaf959d0ffb8ac8db7341'
-ADB = [SDK / 'platform-tools/adb', '-s', 'emulator-5570']
+ADB: tuple
 
 
 def require(ok, why):
@@ -39,14 +41,21 @@ def shell(command):
     return adb('shell', command)
 
 
-def preflight():
-    require(adb('get-serialno') == 'emulator-5570' and adb('emu', 'avd', 'name').splitlines()[0] == 'opt1d', 'wrong emulator')
-    require(shell('getprop ro.kernel.qemu') == '1' and shell('am get-current-user') == '0', 'not emulator user 0')
+def preflight(serial, avd_name):
+    global ADB
+    require(re.fullmatch(r'emulator-[0-9]+', serial), 'expected emulator-PORT serial')
+    ADB = (SDK / 'platform-tools/adb', '-s', serial)
+    require(adb('get-serialno') == serial, 'wrong emulator')
+    qemu = shell('getprop ro.kernel.qemu') == '1' or shell('getprop ro.boot.qemu') == '1'
+    require(qemu and shell('am get-current-user') == '0', 'not emulator user 0')
+    if avd_name is not None:
+        require(avd_name and adb('emu', 'avd', 'name').splitlines()[0] == avd_name, 'wrong AVD')
     adb('root')
     adb('wait-for-device')
     require(shell('id -u') == '0' and shell('am get-current-user') == '0', 'root/user check')
     packages = shell('pm list packages -u --user 0').splitlines()
-    require('package:android' in packages and 'package:' + PKG not in packages, 'need clean AVD; package already present')
+    require('package:android' in packages and 'package:' + PKG not in packages and
+            'package:penny.probe' not in packages, 'need clean AVD; app or probe already present')
 
 
 def digest(data):
@@ -166,6 +175,28 @@ def binding(uid):
     return match.groups()
 
 
+def fresh_editor(root):
+    # Compose may expose a button's label on a child, or as a content description.
+    # Save can be disabled until the first digit is entered.
+    digits = set()
+    save = False
+    for node in root.iter('node'):
+        if node.get('package') != PKG:
+            continue
+        labels = {node.get(key, '').strip().casefold() for key in ('text', 'content-desc')}
+        if labels & {'edit transaction', 'save changes'}:
+            return None
+        if labels & {'save', 'save expense', 'save transaction'}:
+            save = True
+        if node.get('clickable') == 'true' and node.get('enabled') == 'true':
+            for child in node.iter('node'):
+                for key in ('text', 'content-desc'):
+                    match = re.fullmatch(r'(?:digit )?([0-9])', child.get(key, '').strip(), re.I)
+                    if match:
+                        digits.add(match[1])
+    return True if save and len(digits) == 10 else None
+
+
 def routes():
     launch()
     tap('Insights', PKG)
@@ -175,9 +206,7 @@ def routes():
     selected('Overview')
     home()
     tap('widget_add_button', PKG, True)
-    required = {'Add transaction', 'Amount paid', 'Save expense', 'Close', *'0123456789'}
-    ui(lambda root: True if required <= {n.get('text') for n in root.iter('node') if n.get('package') == PKG}
-       else None, 'fresh expense editor and keypad')
+    ui(fresh_editor, 'fresh transaction editor with ten keypad digits and Save')
 
 
 def database(tmp, name, files):
@@ -240,18 +269,25 @@ def snapshot(tmp, expected):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ('old-apk', 'new-apk', 'new-version-name', 'new-version-code'):
-        parser.add_argument('--' + flag, required=True, type=Path if flag.endswith('apk') else str)
+    parser = argparse.ArgumentParser(prog='scripts/verify-upgrade.sh --same-schema', description=__doc__,
+                                     allow_abbrev=False)
+    parser.add_argument('--serial', required=True, help='disposable emulator serial (emulator-PORT)')
+    parser.add_argument('--avd-name', help='also require this exact AVD name before rooting')
+    parser.add_argument('--old-apk', required=True, type=Path, help='archived 1.1.7/123 debug APK at 2b6306a')
+    parser.add_argument('--new-apk', required=True, type=Path, help='same-signed non-debuggable replacement APK')
+    parser.add_argument('--new-version-name', required=True, help='1.1.8 (1.1.7 for tooling proof only)')
+    parser.add_argument('--new-version-code', required=True, help='124 (123 for tooling proof only)')
     args = parser.parse_args()
     name, code = args.new_version_name, args.new_version_code
     require((name, code) in [('1.1.7', '123'), ('1.1.8', '124')], 'unsupported transition')
-    preflight()
+    preflight(args.serial, args.avd_name)
     old = apk(args.old_apk, '1.1.7', '123', True)
     require(old == '110733bec621f2b289b2278ddf3468dd6484467bff60b535a5428377c73391c6', 'wrong archive')
     new = apk(args.new_apk, name, code, False)
-    with tempfile.TemporaryDirectory(dir=Path(os.environ['TMPDIR']) / 'kstack-penny-opt1') as directory:
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(prefix='penny-upgrade-', dir=os.environ.get('TMPDIR') or '/tmp') as directory:
         tmp = Path(directory)
+        require(tmp.stat().st_mode & 0o777 == 0o700, 'scratch must be private')
         helper = build_probe(tmp)
         require('Success' in adb('install', args.old_apk), 'archive install')
         uid = installed(old)
