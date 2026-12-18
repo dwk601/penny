@@ -122,15 +122,17 @@ def ui(find, description):
     raise RuntimeError('UI missing: ' + description)
 
 
-def tap(label, package=HOME, resource=False):
+def tap(label, package=HOME, resource=False, *, long_press=False):
     def locate(root):
         matches = [n for n in root.iter('node') if n.get('package') == package and
-                   (n.get('resource-id') == PKG + ':id/' + label if resource else n.get('text') == label)
-                   and n.get('class') != 'android.widget.EditText']
+                   (n.get('resource-id') == package + ':id/' + label if resource else
+                    n.get('text') == label and n.get('class') != 'android.widget.EditText')]
         return matches[0] if len(matches) == 1 else None
     node = ui(locate, label)
     left, top, right, bottom = map(int, re.findall(r'-?\d+', node.get('bounds')))
-    shell(f'input tap {(left+right)//2} {(top+bottom)//2}')
+    require(0 <= left < right and 0 <= top < bottom, 'invalid bounds: ' + label)
+    center = f'{(left+right)//2} {(top+bottom)//2}'
+    shell(f'input swipe {center} {center} 900' if long_press else f'input tap {center}')
 
 
 def selected(tab):
@@ -154,9 +156,10 @@ def home():
 
 def bind():
     home()
-    shell('input swipe 510 900 510 900 900')
+    tap('workspace', resource=True, long_press=True)
     tap('Widgets')
-    shell('sleep 2; input tap 500 420; input text Penny')
+    tap('widgets_search_bar_edit_text', resource=True)
+    shell('input text Penny')
     tap('Penny')
     tap('Sample')
     tap('Add')
