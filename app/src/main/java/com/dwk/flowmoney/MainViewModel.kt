@@ -46,6 +46,7 @@ data class MainUiState(
     val dailySpending: List<DailySpend> = emptyList(),
     val categoryTotals: List<CategoryTotal> = emptyList(),
     val suggestionHistory: TransactionSuggestionHistory = TransactionSuggestionHistory.Empty,
+    val overview: OverviewSnapshot = ReportingIndex(sortedTransactions).overview(selectedMonth, LocalDate.now()),
     val simpleFin: SimpleFinUiState = SimpleFinUiState(),
     /** UI contract: optional correction workload already included in selected-range reporting. */
     val pendingReviewSummary: UnreviewedSpendingSummary = UnreviewedSpendingSummary(spentCents = 0, transactionCount = 0),
@@ -114,16 +115,18 @@ class MainViewModel(
                 TransactionSnapshot(
                     sortedTransactions = transactions,
                     suggestionHistory = TransactionSuggestions.historyFromNewestFirst(transactions),
+                    index = ReportingIndex(transactions),
                 )
             }.flowOn(defaultDispatcher)
     private val dashboardState =
         combine(transactionSnapshots, chartRangeMode, selectedMonth) { snapshot, mode, requestedMonth ->
             val today = LocalDate.now()
             val sorted = snapshot.sortedTransactions
-            val availableMonths = DashboardAnalytics.availableMonths(transactions = sorted, today = today)
+            val index = snapshot.index.takeIf { it.zone == ZoneId.systemDefault() } ?: ReportingIndex(sorted)
+            val availableMonths = index.availableMonths(today)
             val month = requestedMonth.takeIf { it in availableMonths } ?: availableMonths.first()
             val range = DashboardAnalytics.rangeFor(mode = mode, selectedMonth = month, today = today)
-            val ranged = DashboardAnalytics.filterTransactions(sorted, range)
+            val ranged = index.range(range)
             DashboardUiState(
                 sortedTransactions = sorted,
                 latestSpendingTransactions = ranged.asSequence()
@@ -140,6 +143,7 @@ class MainViewModel(
                 categoryTotals = DashboardAnalytics.categoryTotals(ranged, limit = Int.MAX_VALUE),
                 pendingReviewSummary = DashboardAnalytics.unreviewedSpendingSummary(ranged),
                 suggestionHistory = snapshot.suggestionHistory,
+                overview = index.overview(month, today),
             )
         }.flowOn(defaultDispatcher)
     private val simpleFinState =
@@ -182,6 +186,7 @@ class MainViewModel(
                         dailySpending = dashboard.dailySpending,
                         categoryTotals = dashboard.categoryTotals,
                         suggestionHistory = dashboard.suggestionHistory,
+                        overview = dashboard.overview,
                         pendingReviewSummary = dashboard.pendingReviewSummary,
                         simpleFin = simpleFin,
                     )
@@ -581,11 +586,13 @@ private data class PendingRangeResetRecord(
 )
 
 private data class TransactionSnapshot(
+    val index: ReportingIndex,
     val sortedTransactions: List<Transaction>,
     val suggestionHistory: TransactionSuggestionHistory,
 )
 
 private data class DashboardUiState(
+    val overview: OverviewSnapshot,
     val sortedTransactions: List<Transaction>,
     val latestSpendingTransactions: List<Transaction>,
     val rangeTransactions: List<Transaction>,

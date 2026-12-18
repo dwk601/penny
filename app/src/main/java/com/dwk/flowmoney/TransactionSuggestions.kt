@@ -35,13 +35,20 @@ object TransactionSuggestions {
     }
 
     fun historyFromNewestFirst(transactions: List<Transaction>): TransactionSuggestionHistory {
-        val sorted = transactions
+        val expenses = mutableListOf<Transaction>()
+        val income = mutableListOf<Transaction>()
+        for (row in transactions) {
+            when {
+                row.cents < 0 -> expenses.add(row)
+                row.cents > 0 -> income.add(row)
+            }
+        }
         return TransactionSuggestionHistory(
-            transactions = sorted,
-            expensesByRecency = sorted.filter { it.cents < 0 },
-            incomeByRecency = sorted.filter { it.cents > 0 },
-            expenseCategories = CategoryCatalog.rankedCategories(sorted, isExpense = true),
-            incomeCategories = CategoryCatalog.rankedCategories(sorted, isExpense = false),
+            transactions = transactions,
+            expensesByRecency = expenses,
+            incomeByRecency = income,
+            expenseCategories = CategoryCatalog.rankedCategories(expenses, isExpense = true),
+            incomeCategories = CategoryCatalog.rankedCategories(income, isExpense = false),
         )
     }
 

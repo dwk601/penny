@@ -62,6 +62,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -648,8 +650,7 @@ fun FlowMoneyApp(
     val snackbarHostState = appSnackbarHostState ?: rememberedAppSnackbarHostState
     val dataSnackbarHostState = remember { SnackbarHostState() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var unreviewedTransactions by remember(viewModel) { mutableStateOf<List<Transaction>>(emptyList()) }
-    var merchantRules by remember(viewModel) { mutableStateOf<List<MerchantRuleEntity>>(emptyList()) }
+    var merchantRules by remember(viewModel) { mutableStateOf<List<MerchantRuleEntity>?>(null) }
     val viewModelMutationBusy by viewModel.mutationBusy.collectAsStateWithLifecycle()
     val pendingRangeReset by viewModel.pendingRangeReset.collectAsStateWithLifecycle()
     val syncHealthNow = rememberSyncHealthNow(syncHealthClock, uiState.simpleFin.profile)
@@ -703,16 +704,9 @@ fun FlowMoneyApp(
         }
     }
 
-    LaunchedEffect(viewModel, uiState.isLoading) {
-        if (!uiState.isLoading) {
-            viewModel.unreviewedTransactions.collect { transactions ->
-                unreviewedTransactions = transactions
-            }
-        }
-    }
-
-    LaunchedEffect(viewModel, uiState.isLoading) {
-        if (!uiState.isLoading) {
+    LaunchedEffect(viewModel, uiState.isLoading, showDataSheet) {
+        merchantRules = null
+        if (!uiState.isLoading && showDataSheet) {
             viewModel.merchantRules.collect { rules -> merchantRules = rules }
         }
     }
@@ -1260,7 +1254,6 @@ fun FlowMoneyApp(
             onBulkCategorizeReview = ::bulkCategorizeAndReview,
             onBulkAcceptOther = ::bulkAcceptAsOther,
             reviewOperationBusy = editorMutationBusy,
-            reviewTransactions = unreviewedTransactions,
             modifier =
                 Modifier
                     .fillMaxSize()
@@ -1438,8 +1431,8 @@ fun FlowMoneyApp(
             DataSheet(
                 simpleFin = uiState.simpleFin,
                 operation = dataOperation,
-                merchantRules = merchantRules,
-                merchantRulesLoading = false,
+                merchantRules = merchantRules.orEmpty(),
+                merchantRulesLoading = merchantRules == null,
                 onDeleteMerchantRule = { normalizedKey ->
                     if (dataOperation != null) return@DataSheet
                     dataOperation = DataOperation.DeleteMerchantRule
@@ -2283,7 +2276,6 @@ internal fun FlowMoneyScreen(
     onBulkCategorizeReview: (List<String>, String) -> Unit = { _, _ -> },
     onBulkAcceptOther: (List<String>) -> Unit = {},
     reviewOperationBusy: Boolean = false,
-    reviewTransactions: List<Transaction>? = null,
 ) {
     if (uiState.isLoading) {
         LoadingState(modifier)
@@ -2340,7 +2332,7 @@ internal fun FlowMoneyScreen(
                     onAddTransaction = onAddTransaction,
                     onData = onData,
                     simpleFin = uiState.simpleFin,
-                    pendingReviewCount = uiState.sortedTransactions.count(Transaction::isUnreviewed),
+                    pendingReviewCount = uiState.overview.review.size,
                     onReview = onReview,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -2380,11 +2372,7 @@ internal fun FlowMoneyScreen(
 
             DashboardTab.Review -> {
                 ReviewPage(
-                    unreviewedTransactions =
-                        reviewTransactions
-                            ?: uiState.sortedTransactions
-                                .filter(Transaction::isUnreviewed)
-                                .sortedByDescending(Transaction::occurredAtEpochMillis),
+                    unreviewedTransactions = uiState.overview.review,
                     onEdit = onEdit,
                     onCategorize = onCategorizeReview,
                     onBulkCategorize = onBulkCategorizeReview,
@@ -5351,7 +5339,7 @@ private fun SpendingBucketsChart(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("When you spent", fontWeight = FontWeight.SemiBold)
-        Box(
+        BoxWithConstraints(
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -5359,10 +5347,13 @@ private fun SpendingBucketsChart(
                     .semantics { contentDescription = chartSummary }
                     .testTag("spending_timeline_chart"),
         ) {
+            val chartWidth = maxOf(maxWidth, (buckets.size * 50).dp)
             Row(
                 modifier =
                     Modifier
                         .fillMaxSize()
+                        .horizontalScroll(rememberScrollState())
+                        .width(chartWidth)
                         .selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
