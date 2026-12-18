@@ -1059,6 +1059,7 @@ fun FlowMoneyApp(
         scope.launch {
             try {
                 val token = viewModel.categorizeAndReview(listOf(transaction.id), category)
+                check(token.transactionStates.singleOrNull()?.id == transaction.id) { "Review queue changed" }
                 offerReviewUndo("Reviewed ${transaction.merchant.ifBlank { "transaction" }} as $category") {
                     viewModel.restoreReview(token)
                 }
@@ -1242,7 +1243,7 @@ fun FlowMoneyApp(
                 navigationState = navigationState.copy(selectedTab = DashboardTab.Transactions)
             },
             onDelete = ::requestDelete,
-            onAddTransaction = ::openNewTransactionEditor,
+            onAddTransaction = null, // The shell owns Add, including on empty screens.
             onData = { showDataSheet = true },
             onReview = {
                 navigationState =
@@ -1259,7 +1260,6 @@ fun FlowMoneyApp(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
                     .padding(padding)
                     .consumeWindowInsets(padding),
         )
@@ -2088,7 +2088,13 @@ private fun FlowMoneyScaffold(
     var snackbarHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     Scaffold(
-        modifier = modifier.background(MaterialTheme.colorScheme.background).background(Brush.radialGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .13f), Color.Transparent), center = androidx.compose.ui.geometry.Offset.Zero, radius = with(density) { 500.dp.toPx() })),
+        modifier = modifier.background(MaterialTheme.colorScheme.background).background(
+            Brush.radialGradient(
+                listOf(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .72f), Color.Transparent),
+                center = with(density) { androidx.compose.ui.geometry.Offset(80.dp.toPx(), 0f) },
+                radius = with(density) { 480.dp.toPx() },
+            ),
+        ),
         containerColor = Color.Transparent,
         topBar = {
             FlowMoneyTopAppBar(
@@ -2156,7 +2162,9 @@ internal fun FlowMoneyTopAppBar(
                     }.padding(horizontal = 4.dp).testTag("sync_health_action"),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (density.fontScale <= 1.15f) Text("↻ SimpleFIN · ", style = labelStyle, color = MaterialTheme.colorScheme.primary)
+                    Text(
                     text = label,
                     modifier = Modifier.width(with(density) { labelWidth.toDp() } + 2.dp),
                     color =
@@ -2168,7 +2176,8 @@ internal fun FlowMoneyTopAppBar(
                     style = labelStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
+                    )
+                }
             }
         },
         onData = onData,
@@ -2177,7 +2186,7 @@ internal fun FlowMoneyTopAppBar(
 
 @Composable
 private fun DockAdd(onClick: () -> Unit, modifier: Modifier) {
-    Box(modifier.shadow(5.dp, CircleShape).background(MaterialTheme.colorScheme.primary).clickable(role = Role.Button, onClick = onClick).testTag("add_transaction_fab"), contentAlignment = Alignment.Center) {
+    Box(modifier.shadow(3.dp, CircleShape).background(MaterialTheme.colorScheme.primary).clickable(role = Role.Button, onClick = onClick).testTag("add_transaction_fab"), contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_add), "Add transaction", Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary)
     }
 }
@@ -2197,7 +2206,7 @@ private fun PennyDock(
     val large = density.fontScale >= 1.5f
     val diameter = if (large) 54.dp else (LocalConfiguration.current.screenHeightDp * .076f).dp.coerceIn(62.dp, 70.dp)
     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = if (large) 4.dp else 16.dp).padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (large) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        BoxWithConstraints(Modifier.weight(1f).shadow(3.dp, CircleShape).background(MaterialTheme.colorScheme.surface).testTag("compact_navigation")) {
+        BoxWithConstraints(Modifier.weight(1f).shadow(1.dp, CircleShape).background(MaterialTheme.colorScheme.surface).testTag("compact_navigation")) {
             val fallback = longestLabelPx > constraints.maxWidth * .38f || density.fontScale >= 1.5f
             Row(Modifier.fillMaxWidth().heightIn(min = diameter).selectableGroup()) {
                 PrimaryDashboardTabs.forEach { tab ->
@@ -2255,7 +2264,7 @@ internal fun FlowMoneyScreen(
     onEdit: (Transaction) -> Unit,
     onViewAllTransactions: () -> Unit,
     onDelete: (Transaction) -> Unit,
-    onAddTransaction: () -> Unit,
+    onAddTransaction: (() -> Unit)?,
     onData: () -> Unit,
     modifier: Modifier = Modifier,
     onReview: () -> Unit = {},
@@ -2801,7 +2810,7 @@ private fun TransactionsPage(
     simpleFinAccounts: List<SimpleFinAccountEntity>,
     onEdit: (Transaction) -> Unit,
     onDelete: (Transaction) -> Unit,
-    onAddTransaction: () -> Unit,
+    onAddTransaction: (() -> Unit)?,
     onData: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -3521,7 +3530,7 @@ private fun InsightsPage(
     onChartRangeModeSelected: (ChartRangeMode) -> Unit,
     onSelectedMonthChange: (YearMonth) -> Unit,
     onEdit: (Transaction) -> Unit,
-    onAddTransaction: () -> Unit,
+    onAddTransaction: (() -> Unit)?,
     onData: () -> Unit,
     pendingReviewSummary: UnreviewedSpendingSummary,
     onReview: () -> Unit,
@@ -3702,7 +3711,7 @@ private fun PendingReviewInsightsCard(
 }
 
 @Composable
-private fun InsightsEmptyState(onAddTransaction: () -> Unit) {
+private fun InsightsEmptyState(onAddTransaction: (() -> Unit)?) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         shape = MaterialTheme.shapes.medium,
@@ -3719,7 +3728,7 @@ private fun InsightsEmptyState(onAddTransaction: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Button(
+            if (onAddTransaction != null) Button(
                 onClick = onAddTransaction,
                 colors = ButtonDefaults.buttonColors(),
                 shape = MaterialTheme.shapes.large,
@@ -5457,7 +5466,7 @@ private fun TransactionsHeader(
 
 @Composable
 private fun EmptyState(
-    onAddTransaction: () -> Unit,
+    onAddTransaction: (() -> Unit)?,
     onData: () -> Unit,
     modifier: Modifier = Modifier,
     disconnected: Boolean = false,
@@ -5488,7 +5497,11 @@ private fun EmptyState(
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
             Spacer(Modifier.height(16.dp))
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (onAddTransaction == null) {
+                Button(onData, Modifier.heightIn(min = 48.dp).testTag("empty_data_action")) {
+                    Text(if (disconnected) "Connect your bank" else "Open Data")
+                }
+            } else BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val addButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                     Button(
                         onClick = onAddTransaction,

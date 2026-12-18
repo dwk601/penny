@@ -1,6 +1,11 @@
 package com.dwk.flowmoney
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,10 +68,16 @@ internal fun PennyTopAppBar(
             .testTag("penny_top_bar").padding(start = 16.dp),
         content = {
             Row(Modifier.testTag("penny_brand"), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(31.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
-                    Text("P", color = MaterialTheme.colorScheme.onPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                val ink = MaterialTheme.colorScheme.onPrimary
+                val accent = MaterialTheme.colorScheme.primary
+                Canvas(Modifier.size(31.dp).background(accent, RoundedCornerShape(11.dp))) {
+                    val unit = size.width / 32
+                    val center = Offset(17 * unit, 14 * unit)
+                    drawLine(ink, Offset(10 * unit, 24 * unit), Offset(10 * unit, center.y), 3.5f * unit, StrokeCap.Round)
+                    drawCircle(ink, 7 * unit, center, style = Stroke(3.5f * unit))
+                    drawCircle(Color(0xFF80DACB), 2.8f * unit, center)
                 }
-                Text("Penny", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("Penny", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
             Box(modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) { status() }
             TextButton(onClick = onData, modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("top_bar_data"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("Data") }

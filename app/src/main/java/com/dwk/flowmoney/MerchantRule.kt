@@ -28,6 +28,8 @@ internal data class TransactionReviewState(
 /** Opaque state needed to undo a bulk review without replacing provider-owned columns. */
 class ReviewUndoToken internal constructor(
     internal val transactionStates: List<TransactionReviewState>,
+    internal val appliedCategory: String,
+    internal val appliedAt: Long,
 )
 
 /** Opaque state needed to restore both the origin and the exact prior rule. */

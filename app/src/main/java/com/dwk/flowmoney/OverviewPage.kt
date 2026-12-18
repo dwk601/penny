@@ -49,14 +49,14 @@ internal fun OverviewPage(
     val data = state.overview
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val margin = (maxWidth * .0445f).coerceIn(14.dp, 21.dp)
-        val available = maxHeight.coerceIn(516.dp, 690.dp)
-        val rowHeight = (available * .099f).coerceIn(48.dp, 68.dp)
+        val available = maxHeight.coerceIn(500.dp, 690.dp)
+        val rowHeight = (available * .096f).coerceIn(48.dp, 68.dp)
         val gap = available * .019f
         val heading = (available * .087f).coerceAtLeast(48.dp)
         val reviewHeight = (available * .18f).coerceAtLeast(104.dp)
         val heroHeight = available - heading - rowHeight * 3 - gap - reviewHeight - 4.dp
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("overview_list"), contentPadding = PaddingValues(horizontal = margin)) {
-            item { Hero(state, chooseMonth, heroHeight.coerceAtLeast(210.dp)) }
+            item { Hero(state, chooseMonth, heroHeight.coerceAtLeast(190.dp)) }
             if (data.review.isNotEmpty()) item {
                 Spacer(Modifier.height(gap))
                 InlineReview(data, review, busy, onAccept, Modifier.heightIn(min = reviewHeight))
@@ -64,7 +64,7 @@ internal fun OverviewPage(
             if (data.recent.isEmpty()) item { empty() } else {
                 item {
                     Row(Modifier.fillMaxWidth().heightIn(min = heading), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Recent transactions", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text("Recent transactions", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = (-.5).sp)
                         TextButton(seeAll, Modifier.heightIn(min = 48.dp).testTag("overview_see_all")) { Text("See all") }
                     }
                 }
@@ -123,7 +123,7 @@ private fun Hero(state: MainUiState, chooseMonth: (YearMonth) -> Unit, height: a
                         Text("$arrow${kotlin.math.abs(delta)}% vs ${month.minusMonths(1).format(shortMonth)}", Modifier.background(tint.copy(alpha = .09f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp).testTag("monthly_delta"), color = tint, style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                val band = (height * .26f).coerceIn(54.dp, 82.dp)
+                val band = (height * .26f).coerceIn(52.dp, 82.dp)
                 ComparisonChart(data, month, Modifier.fillMaxWidth().height((height - band - 78.dp - (size * 1.12f).dp).coerceAtLeast(32.dp)))
                 HorizontalDivider(color = palette.outlineVariant.copy(alpha = .45f))
                 FlowRow(Modifier.fillMaxWidth().heightIn(min = band), verticalArrangement = Arrangement.Center) {
@@ -226,7 +226,9 @@ private fun InlineReview(data: OverviewSnapshot, review: () -> Unit, busy: Boole
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             Box {
                 var menu by remember(row.id) { mutableStateOf(false) }
-                Column(Modifier.widthIn(max = 188.dp).heightIn(min = 48.dp).clickable(enabled = !busy, role = Role.Button, onClickLabel = "Change category") { menu = true }.testTag("review_change"), verticalArrangement = Arrangement.Center) {
+                val large = LocalDensity.current.fontScale > 1.2f
+                val width = if (large) Modifier.fillMaxWidth() else Modifier.widthIn(max = 188.dp)
+                Column(width.heightIn(min = 48.dp).clickable(enabled = !busy, role = Role.Button, onClickLabel = "Change category") { menu = true }.testTag("review_change"), verticalArrangement = Arrangement.Center) {
                     Row {
                         Text(row.merchant.ifBlank { "Untitled" }, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Text(" · ${MoneyFormatter.formatUsd(row.cents)}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -252,12 +254,25 @@ internal fun RecentEntry(row: Transaction) {
         row.isUnreviewed -> "Needs review"
         else -> row.category
     }
-    val tint = if (transfer) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-    Row(Modifier.fillMaxWidth().heightIn(min = LocalRecentHeight.current).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(36.dp).background(tint.copy(alpha = .11f), CircleShape), contentAlignment = Alignment.Center) {
-            Text(if (transfer) "⇄" else label.take(1), color = tint, fontWeight = FontWeight.Bold)
+    val tint = when {
+        transfer -> MaterialTheme.colorScheme.tertiary
+        row.isUnreviewed && MaterialTheme.colorScheme.surface.luminance() > .5f -> Color(0xFFA65412)
+        row.isUnreviewed -> Color(0xFFFFBE86)
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val amount = MoneyFormatter.formatUsd(row.cents)
+    val stack = LocalDensity.current.fontScale > 1.2f || amount.length > 13
+    FlowRow(Modifier.fillMaxWidth().heightIn(min = LocalRecentHeight.current).padding(horizontal = 14.dp), itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.Center) {
+        Box(Modifier.size(38.dp).background(tint.copy(alpha = .11f), CircleShape), contentAlignment = Alignment.Center) {
+            val badge = when {
+                transfer -> "⇄"
+                row.isUnreviewed -> "?"
+                row.cents > 0 -> "↙"
+                else -> label.take(1)
+            }
+            Text(badge, color = tint, fontWeight = FontWeight.Bold, fontSize = 17.sp)
         }
-        Column(Modifier.weight(1f)) {
+        Column(if (stack) Modifier.fillMaxWidth(.78f) else Modifier.weight(1f)) {
             Text(row.merchant.ifBlank { label }, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val date = row.rowMetadata(showDate = true).third
             FlowRow(verticalArrangement = Arrangement.Center) {
@@ -269,6 +284,6 @@ internal fun RecentEntry(row: Transaction) {
                 Text(date, Modifier.width(width), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Text(MoneyFormatter.formatUsd(row.cents), color = if (row.cents > 0 && !transfer) tint else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"))
+        Text(amount, Modifier.then(if (stack) Modifier.fillMaxWidth() else Modifier), textAlign = androidx.compose.ui.text.style.TextAlign.End, color = if (row.cents > 0 && !transfer) tint else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum", fontSize = minOf(15f, 160f / amount.length).sp))
     }
 }

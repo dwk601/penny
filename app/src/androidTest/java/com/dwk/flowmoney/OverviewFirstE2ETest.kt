@@ -37,8 +37,12 @@ class OverviewFirstE2ETest {
             sample.copy(id = "pay", occurredAtEpochMillis = at(today) + 2000, merchant = "Studio North", cents = 384000, category = "Salary", reviewedAtEpochMillis = 1),
             sample.copy(id = "move", occurredAtEpochMillis = at(today) + 1000, merchant = "Card payment", cents = -99000, flowKind = FlowKind.TRANSFER, reviewedAtEpochMillis = 1),
             sample.copy(id = "cafe", occurredAtEpochMillis = at(today), merchant = "Bloom Coffee", cents = -580),
-            sample.copy(id = "home", occurredAtEpochMillis = at(first), merchant = "Willow Court", cents = -90000, category = "Home", reviewedAtEpochMillis = 1),
-            sample.copy(id = "learn", occurredAtEpochMillis = at(first.minusMonths(1)), cents = -100000, category = "Groceries", reviewedAtEpochMillis = 1),
+            sample.copy(id = "home", occurredAtEpochMillis = at(first), merchant = "Willow Court", cents = -65000, category = "Home", reviewedAtEpochMillis = 1),
+            sample.copy(id = "learn", occurredAtEpochMillis = at(first.minusMonths(1)), cents = -65000, category = "Groceries", reviewedAtEpochMillis = 1),
+            sample.copy(id = "rail", occurredAtEpochMillis = at(today.minusDays(today.dayOfMonth / 2L)), merchant = "Metro Loop", cents = -13500, category = "Travel", reviewedAtEpochMillis = 1),
+            sample.copy(id = "books", occurredAtEpochMillis = at(today.minusDays(today.dayOfMonth / 4L)), merchant = "Owl Books", cents = -11500, category = "Shopping", reviewedAtEpochMillis = 1),
+            sample.copy(id = "prior-rail", occurredAtEpochMillis = at(today.minusMonths(1).minusDays(today.dayOfMonth / 3L)), merchant = "Metro Loop", cents = -12000, category = "Travel", reviewedAtEpochMillis = 1),
+            sample.copy(id = "prior-books", occurredAtEpochMillis = at(today.minusMonths(1).minusDays(today.dayOfMonth * 2L / 3L)), merchant = "Owl Books", cents = -23000, category = "Shopping", reviewedAtEpochMillis = 1),
         )
         runBlocking { rows.forEach { dao.upsert(it.toEntity()) } }
     }
@@ -112,6 +116,18 @@ class OverviewFirstE2ETest {
         }
     }
 
+    @Test fun largeTextKeepsOverviewActionsReachable() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            ready()
+            capture("large-text")
+            tag("overview_list").performScrollToNode(hasTestTag("review_accept"))
+            tag("review_accept").performScrollTo().assertIsDisplayed()
+            tag("overview_list").performScrollToNode(hasTestTag("transaction_content_move"))
+            tag("transaction_content_move").performScrollTo().assertIsDisplayed()
+            target("add_transaction_fab")
+        }
+    }
+
     @Test fun quickExpenseAndIncomePersistAndUpdateTotals() {
         ActivityScenario.launch(MainActivity::class.java).use {
             ready()
@@ -131,7 +147,7 @@ class OverviewFirstE2ETest {
             ui.waitUntil(5000) { rows().count { it.source == "local" && it.cents == 500 } == 1 }
             ui.waitUntil(5000) { runCatching { ui.onNodeWithText("\$3,845.00").assertIsDisplayed() }.isSuccess }
             ui.onNodeWithText("\$2,862.66").assertIsDisplayed()
-            assertEquals(8, rows().size)
+            assertEquals(12, rows().size)
         }
     }
 

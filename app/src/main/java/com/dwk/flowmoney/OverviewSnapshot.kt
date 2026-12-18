@@ -32,6 +32,8 @@ internal class ReportingIndex(
 
     private val days = mutableMapOf<LocalDate, Day>()
     private val months = linkedSetOf<YearMonth>()
+    private val currentMonth = YearMonth.now(zone)
+    private val choices: List<YearMonth>
     private val review = mutableListOf<Transaction>()
     private val recent = rows.take(3)
     private val suggestions: Map<String, String>
@@ -63,13 +65,17 @@ internal class ReportingIndex(
             }
             if (row.cents < 0) day.spending -= row.cents.toLong() else day.income += row.cents
         }
+        choices = (months + currentMonth).sortedDescending()
         suggestions = review.associate { row ->
             val learned = merchantKey(row)?.let(categories::get).orEmpty()
             row.id to learned.ifBlank { row.category.trim().ifBlank { "Other" } }
         }
     }
 
-    fun availableMonths(today: LocalDate) = (months + YearMonth.from(today)).sortedDescending()
+    fun availableMonths(today: LocalDate): List<YearMonth> {
+        val month = YearMonth.from(today)
+        return if (month == currentMonth) choices else (months + month).sortedDescending()
+    }
 
     fun range(range: DashboardDateRange): List<Transaction> {
         fun firstBefore(date: LocalDate): Int {
