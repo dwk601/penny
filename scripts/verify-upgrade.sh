@@ -6,6 +6,12 @@
 set -Eeuo pipefail
 umask 077
 
+# Separate fixed-emulator release gate; --same-schema --help lists its flags.
+if [[ ${1:-} == --same-schema ]]; then
+	shift
+	exec python3 "$(dirname "$0")/tests/release_upgrade.py" "$@"
+fi
+
 readonly PACKAGE="com.dwk.flowmoney"
 readonly ACTIVITY="com.dwk.flowmoney/.MainActivity"
 readonly WIDGET_PROVIDER="com.dwk.flowmoney.PennyWidgetProvider"
@@ -1467,7 +1473,7 @@ EOF
 
 assert_foreground_activity() {
 	local resumed
-	resumed="$(shell_cmd dumpsys activity activities | tr -d '\r' | grep -m 1 'mResumedActivity' || true)"
+	resumed="$(shell_cmd dumpsys activity activities | tr -d '\r' | awk '/mResumedActivity/ && !seen++' || true)"
 	[[ "$resumed" == *"$PACKAGE"* && "$resumed" == *"MainActivity"* ]] ||
 		die "Penny MainActivity is not the resumed activity"
 }
@@ -2064,7 +2070,7 @@ self_test_expect_error() {
 	else
 		status=$?
 	fi
-	if [[ $status -ne 0 ]] && printf '%s\n' "$output" | grep -Fq -- "$expected"; then
+	if [[ $status -ne 0 ]] && grep -Fq -- "$expected" <<<"$output"; then
 		self_test_pass "$name"
 	else
 		self_test_fail "$name"
@@ -2097,14 +2103,14 @@ self_test_version_options() {
 	fi
 
 	help_text="$(self_test_run_script --help)"
-	if printf '%s\n' "$help_text" | grep -Fq -- '--pre-db-user-version' &&
-		printf '%s\n' "$help_text" | grep -Fq -- '--post-db-user-version' &&
-		printf '%s\n' "$help_text" | grep -Fq 'defaults 10 and 11' &&
-		printf '%s\n' "$help_text" | grep -Fq -- '--old-version-name' &&
-		printf '%s\n' "$help_text" | grep -Fq -- '--new-version-name' &&
-		printf '%s\n' "$help_text" | grep -Fq '1.1.3/119' &&
-		printf '%s\n' "$help_text" | grep -Fq '1.1.4/120' &&
-		! printf '%s\n' "$help_text" | grep -Eq -- '--db-user-version N'; then
+	if grep -Fq -- '--pre-db-user-version' <<<"$help_text" &&
+		grep -Fq -- '--post-db-user-version' <<<"$help_text" &&
+		grep -Fq 'defaults 10 and 11' <<<"$help_text" &&
+		grep -Fq -- '--old-version-name' <<<"$help_text" &&
+		grep -Fq -- '--new-version-name' <<<"$help_text" &&
+		grep -Fq '1.1.3/119' <<<"$help_text" &&
+		grep -Fq '1.1.4/120' <<<"$help_text" &&
+		! grep -Eq -- '--db-user-version N' <<<"$help_text"; then
 		self_test_pass "help describes distinct pre/post DB user versions"
 	else
 		self_test_fail "help does not describe distinct pre/post DB user versions"
