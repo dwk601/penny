@@ -11,6 +11,8 @@ data class OverviewSnapshot(
     val recent: List<Transaction>,
     val review: List<Transaction>,
     val suggestions: Map<String, String>,
+    val transactionCount: Int = 0,
+    val hasTransfers: Boolean = false,
 ) {
     val spentCents get() = spending.lastOrNull() ?: 0L
     val netCents get() = incomeCents - spentCents
@@ -22,6 +24,8 @@ internal class ReportingIndex(
     val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     private class Day {
+        var count = 0
+        var hasTransfers = false
         var spending = 0L
         var income = 0L
     }
@@ -47,7 +51,11 @@ internal class ReportingIndex(
                 Day()
             }
             if (row.isUnreviewed) review.add(row)
-            if (row.effectiveFlowKind != FlowKind.NORMAL) continue
+            if (row.effectiveFlowKind != FlowKind.NORMAL) {
+                day.hasTransfers = true
+                continue
+            }
+            day.count++
             if (row.reviewedAtEpochMillis != null) merchantKey(row)?.let { key ->
                 val category = row.category.trim().ifBlank { "Other" }
                 val existing = categories.putIfAbsent(key, category)
@@ -83,11 +91,15 @@ internal class ReportingIndex(
         val last = if (current) today.dayOfMonth else month.lengthOfMonth()
         val priorLast = if (current) minOf(last, previous.lengthOfMonth()) else previous.lengthOfMonth()
         var income = 0L
+        var count = 0
+        var transfers = false
         var spent = 0L
         var baseline = 0L
         var hasBaseline = false
         val spending = List(last) { index ->
             days[month.atDay(index + 1)]?.let {
+                count += it.count
+                transfers = transfers || it.hasTransfers
                 income += it.income
                 spent += it.spending
             }
@@ -100,6 +112,6 @@ internal class ReportingIndex(
             }
             baseline
         }
-        return OverviewSnapshot(spending, if (hasBaseline) prior else emptyList(), income, recent, review, suggestions)
+        return OverviewSnapshot(spending, if (hasBaseline) prior else emptyList(), income, recent, review, suggestions, count, transfers)
     }
 }

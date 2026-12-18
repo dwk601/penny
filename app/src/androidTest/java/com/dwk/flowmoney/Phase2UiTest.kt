@@ -25,7 +25,7 @@ class Phase2UiTest {
 
     @Test
     fun rangeExposesSelectedSemanticsWith48dpTarget() {
-        setScreen(DashboardTab.Overview)
+        setScreen(DashboardTab.Insights)
         val range = composeRule.onNodeWithTag("range_week").fetchSemanticsNode()
         assertTrue(range.boundsInRoot.height / composeRule.density.density >= 48f)
         composeRule.onNodeWithTag("range_week").assert(
@@ -70,9 +70,9 @@ class Phase2UiTest {
 
     @Test
     fun yearControlExposes48dpLabelledTarget() {
-        setScreen(DashboardTab.Overview, ChartRangeMode.Month)
+        setScreen(DashboardTab.Insights, ChartRangeMode.Month)
         composeRule.onNodeWithTag("range_month").performClick()
-        composeRule.onNodeWithTag("overview_list")
+        composeRule.onNodeWithTag("insights_list")
             .performScrollToNode(hasTestTag("month_year_previous"))
         val year = composeRule.onNodeWithTag("month_year_previous")
             .assertContentDescriptionEquals("Previous year")
@@ -90,6 +90,7 @@ class Phase2UiTest {
                 SemanticsMatcher.expectValue(SemanticsProperties.Selected, false),
             ).fetchSemanticsNode()
             assertTrue(selector.boundsInRoot.height / composeRule.density.density >= 48f)
+            assertTrue(selector.boundsInRoot.width / composeRule.density.density >= 48f)
         }
     }
 

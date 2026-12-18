@@ -365,11 +365,15 @@ class InsightsUiTest {
             selectedTab = DashboardTab.Overview,
         )
 
-        composeRule.onNodeWithText("2 transactions · Transfers excluded").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("2 transactions · Transfers excluded", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("\$17.50").assertIsDisplayed()
+        composeRule.onNodeWithTag("transaction_content_tx-transfer").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun emptyRangeExplainsMissingLatestSpending() {
-        setScreen(uiState = reportingState().copy(latestSpendingTransactions = emptyList()), selectedTab = DashboardTab.Overview)
+        val state = reportingState()
+        val month = state.selectedMonth.minusMonths(1)
+        setScreen(uiState = state.copy(selectedMonth = month, overview = ReportingIndex(state.sortedTransactions).overview(month, DAY)), selectedTab = DashboardTab.Overview)
         composeRule.onNodeWithText("No spending in this period").assertIsDisplayed()
         composeRule.onNodeWithText("Latest spending").assertDoesNotExist()
     }

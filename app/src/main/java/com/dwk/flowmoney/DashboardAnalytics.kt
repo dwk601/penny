@@ -9,9 +9,12 @@ import java.util.Locale
 
 enum class ChartRangeMode(
     val label: String,
+    val months: Long,
 ) {
-    Week("Week"),
-    Month("Month"),
+    Week("Week", 0),
+    Month("1 month", 1),
+    Quarter("3 months", 3),
+    HalfYear("6 months", 6),
 }
 
 data class DashboardDateRange(
@@ -84,11 +87,13 @@ object DashboardAnalytics {
                 )
             }
 
-            ChartRangeMode.Month -> {
+            ChartRangeMode.Month, ChartRangeMode.Quarter, ChartRangeMode.HalfYear -> {
+                val start = selectedMonth.minusMonths(mode.months - 1)
+                val prefix = if (start == selectedMonth) "" else "${start.month.displayName()} ${start.year} – "
                 DashboardDateRange(
-                    startInclusive = selectedMonth.atDay(1),
+                    startInclusive = start.atDay(1),
                     endExclusive = selectedMonth.plusMonths(1).atDay(1),
-                    label = "${selectedMonth.month.displayName()} ${selectedMonth.year}",
+                    label = "$prefix${selectedMonth.month.displayName()} ${selectedMonth.year}",
                 )
             }
         }
@@ -141,6 +146,17 @@ object DashboardAnalytics {
                         startInclusive = day.date,
                         endExclusive = minOf(day.date.plusDays(1), range.endExclusive),
                         cents = day.cents,
+                    )
+                }
+
+            ChartRangeMode.Quarter, ChartRangeMode.HalfYear ->
+                dailySpending.groupBy { YearMonth.from(it.date) }.map { (month, days) ->
+                    SpendBucket(
+                        key = month.toString(),
+                        label = "${month.month.displayName()} ${month.year}",
+                        startInclusive = month.atDay(1),
+                        endExclusive = month.plusMonths(1).atDay(1),
+                        cents = days.sumOf { it.cents },
                     )
                 }
 

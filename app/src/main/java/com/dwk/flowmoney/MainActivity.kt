@@ -3182,12 +3182,13 @@ private fun TransactionFilterBar(
             } else null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            colors = flowTextFieldColors(),
-            shape = MaterialTheme.shapes.large,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .testTag("transaction_where_filter"),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = Color.Transparent,
+            ),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(19.dp),
+            modifier = Modifier.fillMaxWidth().testTag("transaction_where_filter"),
         )
         val filterLabel = if (activeCount > 0) "Filters · $activeCount" else "Filters"
         val labelStyle = MaterialTheme.typography.labelLarge
@@ -3202,10 +3203,12 @@ private fun TransactionFilterBar(
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().testTag("transaction_filter_controls")) {
-            val filterWidth = desiredWidth.coerceAtLeast(48.dp).coerceAtMost((maxWidth - 104.dp).coerceAtLeast(48.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                BoxWithConstraints(Modifier.weight(1f).selectableGroup().testTag("transaction_view_mode_group")) {
-                    val availableLabelPx = with(density) { (maxWidth / 2 - 8.dp).coerceAtLeast(0.dp).toPx() }
+            val stacked = maxWidth < desiredWidth + 120.dp
+            val filterWidth = if (stacked) maxWidth else desiredWidth.coerceAtLeast(48.dp)
+            val modesWidth = if (stacked) maxWidth else maxWidth - filterWidth - 8.dp
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                BoxWithConstraints(Modifier.width(modesWidth).selectableGroup().testTag("transaction_view_mode_group")) {
+                    val availableLabelPx = with(density) { (maxWidth / 2 - 10.dp).coerceAtLeast(0.dp).toPx() }
                     val sharedSize = remember(availableLabelPx, labelStyle, density, measurer) {
                         var size = labelStyle.fontSize.value
                         while (size > 10f && TransactionViewMode.entries.any { mode ->
@@ -3611,12 +3614,16 @@ private fun InsightsPage(
             contentPadding = PagePadding,
         ) {
             item {
-                InsightsHeroSummary(
-                    totalCents = totalSpentCents,
-                    range = dateRange,
-                    dayCount = dailySpending.size,
-                    hasTransfers = remember(rangeTransactions) { DashboardAnalytics.metrics(rangeTransactions).transferCents > 0 },
-                )
+                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), shadowElevation = 1.dp) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        val metrics = remember(rangeTransactions) { DashboardAnalytics.metrics(rangeTransactions) }
+                        InsightsHeroSummary(totalCents = totalSpentCents, range = dateRange, dayCount = dailySpending.size, hasTransfers = metrics.transferCents > 0)
+                        FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Income ${MoneyFormatter.formatUsd(metrics.incomeCents)}", style = MaterialTheme.typography.labelLarge)
+                            Text("Net ${MoneyFormatter.formatUsd(metrics.netCents)}", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
             }
             item {
                 DateRangeControls(
@@ -4894,7 +4901,7 @@ private fun DateRangeControls(
 ) {
     var monthPickerExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(mode) {
-        if (mode != ChartRangeMode.Month) {
+        if (mode == ChartRangeMode.Week) {
             monthPickerExpanded = false
         }
     }
@@ -4910,26 +4917,22 @@ private fun DateRangeControls(
             if (showRangeLabel) {
                 Text(dateRange.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
-            PennyBinaryChoice(
-                    firstLabel = ChartRangeMode.Week.label,
-                    firstSelected = mode == ChartRangeMode.Week,
-                    onFirstClick = {
-                        monthPickerExpanded = false
-                        onModeSelected(ChartRangeMode.Week)
-                    },
-                    firstModifier = Modifier.testTag("range_week"),
-                    secondLabel = ChartRangeMode.Month.label,
-                    secondSelected = mode == ChartRangeMode.Month,
-                    onSecondClick = {
-                        monthPickerExpanded = if (mode == ChartRangeMode.Month) !monthPickerExpanded else true
-                        onModeSelected(ChartRangeMode.Month)
-                    },
-                    secondModifier = Modifier.testTag("range_month"),
-                    modifier = Modifier.testTag("range_mode_group"),
-                )
+            FlowRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.extraLarge).padding(3.dp).selectableGroup().testTag("range_mode_group"), maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.2f) 2 else 4) {
+                ChartRangeMode.entries.forEach { option ->
+                    val selected = option == mode
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                        .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                        .selectable(selected, role = Role.RadioButton) {
+                            monthPickerExpanded = option != ChartRangeMode.Week && (option != mode || !monthPickerExpanded)
+                            onModeSelected(option)
+                        }.testTag("range_${option.name.lowercase(Locale.US)}"), contentAlignment = Alignment.Center) {
+                        Text(option.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
         AnimatedVisibility(
-            visible = mode == ChartRangeMode.Month && monthPickerExpanded,
+            visible = mode != ChartRangeMode.Week && monthPickerExpanded,
             enter =
                 fadeIn(
                     tween(

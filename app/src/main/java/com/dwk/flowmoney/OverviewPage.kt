@@ -150,7 +150,8 @@ private fun ComparisonChart(data: OverviewSnapshot, month: YearMonth, modifier: 
     val previous = data.previous
     if (current.isEmpty()) return
     val last = current.size
-    val summary = "Cumulative spending through ${month.format(shortMonth)} $last: ${MoneyFormatter.formatUsd(current.last())}. " +
+    val count = "${data.transactionCount} ${if (data.transactionCount == 1) "transaction" else "transactions"}" + if (data.hasTransfers) " · Transfers excluded" else ""
+    val summary = "$count. Cumulative spending through ${month.format(shortMonth)} $last: ${MoneyFormatter.formatUsd(current.last())}. " +
         (previous.lastOrNull()?.let { "Dashed line: ${month.minusMonths(1).format(shortMonth)} ${previous.size}, ${MoneyFormatter.formatUsd(it)}." } ?: "No comparison history.")
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     val line = if (dark) Color(0xFF68DECA) else Color(0xFF008C7E)
@@ -186,7 +187,9 @@ private fun ComparisonChart(data: OverviewSnapshot, month: YearMonth, modifier: 
             }
         }
     }
-    Spacer(modifier.then(drawing).semantics { contentDescription = summary }.testTag("spending_comparison"))
+    Box(modifier.then(drawing).semantics { contentDescription = summary }.testTag("spending_comparison"), contentAlignment = Alignment.TopCenter) {
+        if (data.spentCents == 0L && data.previous.isEmpty()) Text("No spending in this period", style = MaterialTheme.typography.bodySmall)
+    }
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         val count = minOf(5, last)
         repeat(count) { i ->
