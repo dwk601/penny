@@ -269,7 +269,9 @@ class Phase2AsyncEdgeTest {
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Retry Cafe")
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 
-        composeRule.onNodeWithText("Could not save transaction.").assertIsDisplayed()
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithText("Could not save transaction.").assertIsDisplayed() }.isSuccess
+        }
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_field").assertTextContains("Retry Cafe")
         composeRule.onNodeWithTag("save_transaction_button").assertIsEnabled()

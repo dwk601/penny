@@ -500,7 +500,12 @@ class SyncFirstWorkflowUiTest {
         val searchBounds = composeRule.onNodeWithTag("transaction_where_filter").fetchSemanticsNode().boundsInRoot
         val toggleBounds = composeRule.onNodeWithTag("transaction_filter_toggle").fetchSemanticsNode().boundsInRoot
         val viewBounds = composeRule.onNodeWithTag("transaction_view_mode_group").fetchSemanticsNode().boundsInRoot
-        assertTrue(searchBounds.bottom <= toggleBounds.top && viewBounds.top == toggleBounds.top)
+        assertTrue(searchBounds.bottom <= minOf(toggleBounds.top, viewBounds.top))
+        if (viewBounds.top == toggleBounds.top) {
+            assertTrue(viewBounds.right <= toggleBounds.left)
+        } else {
+            assertTrue(viewBounds.bottom <= toggleBounds.top && viewBounds.left == toggleBounds.left)
+        }
         composeRule.onNodeWithText("Filters · 6", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters, 6 active")
         composeRule.onAllNodesWithTag("transaction_filter_clear_compact").assertCountEquals(1)
@@ -1099,7 +1104,7 @@ class SyncFirstWorkflowUiTest {
         }
 
         composeRule.waitUntil(5_000) {
-            runCatching { composeRule.onNodeWithTag("overview_pending_review_count", useUnmergedTree = true).assertTextEquals("Review 2") }.isSuccess
+            runCatching { composeRule.onNodeWithTag("overview_pending_review_count", useUnmergedTree = true).assertTextEquals("1 of 2 →") }.isSuccess
         }
         composeRule.onNodeWithTag("overview_review_action").assertIsDisplayed().assertContentDescriptionEquals("Review 2 synced transactions")
         composeRule.onNodeWithTag("sync_health_action").assertIsDisplayed()
@@ -1126,7 +1131,7 @@ class SyncFirstWorkflowUiTest {
             runCatching { composeRule.onNodeWithTag("sync_health_action").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Sync due; automatic sync is once daily; open Data to change cadence")) }.isSuccess
         }
         assertNoOverviewSyncActions()
-        composeRule.onNodeWithTag("overview_pending_review_count", useUnmergedTree = true).assertTextEquals("Review 2")
+        composeRule.onNodeWithTag("overview_pending_review_count", useUnmergedTree = true).assertTextEquals("1 of 2 →")
         composeRule.runOnIdle { gateway.rows.value = listOf(pending.first()); gateway.pending.value = listOf(pending.first()) }
         composeRule.waitUntil(5_000) {
             runCatching { composeRule.onNodeWithTag("overview_review_action").assertContentDescriptionEquals("Review 1 synced transaction") }.isSuccess

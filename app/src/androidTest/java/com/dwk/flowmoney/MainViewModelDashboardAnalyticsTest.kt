@@ -90,7 +90,8 @@ class MainViewModelDashboardAnalyticsTest {
                         DashboardMetrics(spentCents = 1_000, incomeCents = 500, transactionCount = 3),
                         initial.metrics,
                     )
-                    assertEquals(listOf("pending-expense", "reviewed-expense"), initial.latestSpendingTransactions.map { it.id })
+                    assertEquals(listOf("pending-expense", "reviewed-expense", "pending-income"), initial.overview.recent.map { it.id })
+                    assertEquals(1_000L, initial.overview.spentCents)
                     assertEquals(
                         listOf(
                             CategoryTotal(category = "Other", cents = 900),
@@ -119,7 +120,8 @@ class MainViewModelDashboardAnalyticsTest {
                         }
 
                     assertEquals(initial.metrics, updated.metrics)
-                    assertEquals(initial.latestSpendingTransactions.map { it.id }, updated.latestSpendingTransactions.map { it.id })
+                    assertEquals(initial.overview.recent.map { it.id }, updated.overview.recent.map { it.id })
+                    assertEquals(initial.overview.spentCents, updated.overview.spentCents)
                     assertEquals(
                         listOf(
                             CategoryTotal(category = "Travel", cents = 900),
@@ -137,7 +139,7 @@ class MainViewModelDashboardAnalyticsTest {
             }
         }
 
-    @Test fun latestSpendingTracksRangeAndEffectiveTransferOverrides() = runBlocking {
+    @Test fun recentRowsIncludeIncomeAndTransfersWhileRangeRespectsOverrides() = runBlocking {
         val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val older = LocalDate.now().minusDays(9).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val rows = MutableStateFlow(listOf(
@@ -158,7 +160,8 @@ class MainViewModelDashboardAnalyticsTest {
             try {
                 viewModel.reportInitializationComplete()
                 val initial = viewModel.uiState.first { !it.isLoading }
-                assertEquals(listOf("expense-a", "expense-b", "expense-c"), initial.latestSpendingTransactions.map { it.id })
+                assertEquals(listOf("expense-a", "income", "transfer"), initial.overview.recent.map { it.id })
+                assertEquals(1300L, initial.metrics.spentCents)
                 rows.value = rows.value.map {
                     when (it.id) {
                         "expense-a" -> it.copy(flowKindOverride = FlowKind.TRANSFER)
@@ -167,9 +170,11 @@ class MainViewModelDashboardAnalyticsTest {
                     }
                 }
                 val updated = viewModel.uiState.first { state ->
-                    state.latestSpendingTransactions.firstOrNull()?.id == "transfer"
+                    state.overview.recent.firstOrNull()?.effectiveFlowKind == FlowKind.TRANSFER
                 }
-                assertEquals(listOf("transfer", "expense-b", "expense-c"), updated.latestSpendingTransactions.map { it.id })
+                assertEquals(initial.overview.recent.map { it.id }, updated.overview.recent.map { it.id })
+                assertEquals(1400L, updated.metrics.spentCents)
+                assertEquals(initial.overview.spentCents + 100, updated.overview.spentCents)
                 assertEquals(FlowKind.TRANSFER, updated.sortedTransactions.first { it.id == "transfer" }.flowKind)
                 assertEquals(FlowKind.NORMAL, updated.sortedTransactions.first { it.id == "expense-a" }.flowKind)
             } finally {

@@ -259,7 +259,15 @@ internal fun RecentEntry(row: Transaction) {
         }
         Column(Modifier.weight(1f)) {
             Text(row.merchant.ifBlank { label }, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("$label · ${row.localDate().format(DateTimeFormatter.ofPattern("MMM d", Locale.US))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val date = row.rowMetadata(showDate = true).third
+            FlowRow(verticalArrangement = Arrangement.Center) {
+                if (row.recurringInterval != null) Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_repeat), null, Modifier.size(14.dp).testTag("transaction_repeat_${row.id}"))
+                Text("$label · ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val style = MaterialTheme.typography.bodySmall
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val width = with(LocalDensity.current) { measurer.measure(date, style = style, softWrap = false).size.width.toDp() + 2.dp }
+                Text(date, Modifier.width(width), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Text(MoneyFormatter.formatUsd(row.cents), color = if (row.cents > 0 && !transfer) tint else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"))
     }

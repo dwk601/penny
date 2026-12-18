@@ -508,7 +508,6 @@ class TransactionLocationUiTest {
                         MainUiState(
                             isLoading = false,
                             sortedTransactions = transactions,
-                            latestSpendingTransactions = transactions,
                             rangeTransactions = transactions,
                             metrics = DashboardMetrics(0, 0, transactions.size),
                             dateRange =

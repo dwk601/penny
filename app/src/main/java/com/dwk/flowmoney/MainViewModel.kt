@@ -36,7 +36,6 @@ import java.util.concurrent.atomic.AtomicLong
 data class MainUiState(
     val isLoading: Boolean = true,
     val sortedTransactions: List<Transaction> = emptyList(),
-    val latestSpendingTransactions: List<Transaction> = emptyList(),
     val rangeTransactions: List<Transaction> = emptyList(),
     val metrics: DashboardMetrics = DashboardMetrics(spentCents = 0, incomeCents = 0, transactionCount = 0),
     val dateRange: DashboardDateRange = DashboardAnalytics.rangeFor(ChartRangeMode.Week, YearMonth.now()),
@@ -129,10 +128,6 @@ class MainViewModel(
             val ranged = index.range(range)
             DashboardUiState(
                 sortedTransactions = sorted,
-                latestSpendingTransactions = ranged.asSequence()
-                    .filter { it.effectiveFlowKind == FlowKind.NORMAL && it.cents < 0 }
-                    .take(3)
-                    .toList(),
                 rangeTransactions = ranged,
                 metrics = DashboardAnalytics.metrics(ranged),
                 dateRange = range,
@@ -176,7 +171,6 @@ class MainViewModel(
                     MainUiState(
                         isLoading = false,
                         sortedTransactions = dashboard.sortedTransactions,
-                        latestSpendingTransactions = dashboard.latestSpendingTransactions,
                         rangeTransactions = dashboard.rangeTransactions,
                         metrics = dashboard.metrics,
                         dateRange = dashboard.dateRange,
@@ -594,7 +588,6 @@ private data class TransactionSnapshot(
 private data class DashboardUiState(
     val overview: OverviewSnapshot,
     val sortedTransactions: List<Transaction>,
-    val latestSpendingTransactions: List<Transaction>,
     val rangeTransactions: List<Transaction>,
     val metrics: DashboardMetrics,
     val dateRange: DashboardDateRange,

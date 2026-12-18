@@ -225,6 +225,7 @@ class ColdStartNavigationUiTest {
         composeRule.onNodeWithTag("data_sheet_modal").assertDoesNotExist()
         composeRule.onNodeWithTag("review_list").assertExists()
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithTag("more_details_toggle").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))

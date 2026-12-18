@@ -148,7 +148,7 @@ class Phase4UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("date_range_controls").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_month").assertIsDisplayed()
         composeRule.onNodeWithTag("empty_add_transaction").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("empty_data_action").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed()
@@ -224,6 +224,7 @@ class Phase4UiTest {
             }
         }
 
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithTag("more_details_toggle").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
@@ -350,7 +351,10 @@ class Phase4UiTest {
         assertColor(secondary, centerTop("near_me_fixture"))
         composeRule.onNodeWithTag("near_me_fixture").performClick()
         composeRule.mainClock.advanceTimeBy(1_000)
-        assertColor(primary, centerTop("near_me_fixture"))
+        // The platform ripple finishes on the render thread, outside the Compose test clock.
+        composeRule.waitUntil(3_000) {
+            runCatching { assertColor(primary, centerTop("near_me_fixture")) }.isSuccess
+        }
         assertColor(secondary, centerTop("more_less_fixture"))
         composeRule.runOnIdle { expanded = true }
         composeRule.onNodeWithText("Less").assertIsDisplayed()
@@ -379,6 +383,7 @@ class Phase4UiTest {
             }
         }
 
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithText("Hide details").assertIsDisplayed()
         composeRule.onNodeWithTag("more_details_toggle").performClick()
@@ -423,6 +428,7 @@ class Phase4UiTest {
             }
         }
 
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithText("Does not repeat", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("more_details_toggle").performClick()
@@ -650,7 +656,6 @@ class Phase4UiTest {
         return MainUiState(
             isLoading = false,
             sortedTransactions = listOf(transaction),
-            latestSpendingTransactions = listOf(transaction),
             rangeTransactions = listOf(transaction),
             metrics = DashboardMetrics(spentCents = 450, incomeCents = 0, transactionCount = 1),
         )

@@ -134,7 +134,8 @@ class TransactionRowUiTest {
         )
         composeRule.setContent {
             FlowMoneyTheme(dynamicColor = false) {
-                FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = rows, latestSpendingTransactions = rows), selectedTab = DashboardTab.Overview,
+                val state = MainUiState(isLoading = false, sortedTransactions = rows)
+                FlowMoneyScreen(uiState = state.copy(overview = state.overview.copy(recent = rows)), selectedTab = DashboardTab.Overview,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
             }
         }

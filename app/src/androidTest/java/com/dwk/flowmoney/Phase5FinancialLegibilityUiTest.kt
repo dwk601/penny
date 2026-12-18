@@ -35,7 +35,6 @@ class Phase5FinancialLegibilityUiTest {
             state = MainUiState(
                 isLoading = false,
                 sortedTransactions = listOf(transaction),
-                latestSpendingTransactions = listOf(transaction),
                 rangeTransactions = listOf(transaction),
                 overview = OverviewSnapshot(
                     spending = listOf(123_456_789L),

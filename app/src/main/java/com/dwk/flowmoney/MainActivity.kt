@@ -659,7 +659,7 @@ fun FlowMoneyApp(
     var showSheet by rememberSaveable { mutableStateOf(false) }
     var editorSessionId by rememberSaveable { mutableStateOf(0) }
     var showDataSheet by rememberSaveable { mutableStateOf(false) }
-    var geminiKeySaved by remember { mutableStateOf(false) }
+    var geminiKeySaved by remember { mutableStateOf<Boolean?>(null) }
     var geminiStatus by remember { mutableStateOf(GeminiRunStatus()) }
     var navigationState by rememberSaveable(stateSaver = DashboardNavigationStateSaver) {
         mutableStateOf(DashboardNavigationState())
@@ -1414,6 +1414,7 @@ fun FlowMoneyApp(
     }
 
     LaunchedEffect(showDataSheet) {
+        geminiKeySaved = null
         if (showDataSheet) {
             val (hasKey, status) =
                 withContext(Dispatchers.IO) {
@@ -1604,8 +1605,8 @@ fun FlowMoneyApp(
                 onClose = {
                     if (dataOperation == null) showDataSheet = false
                 },
-                geminiKeySaved = geminiKeySaved,
-                geminiStatus = geminiStatus,
+                geminiKeySaved = { geminiKeySaved },
+                geminiStatus = { geminiStatus },
                 onSaveGeminiKey = { key ->
                     scope.launch {
                         runCatching {
@@ -3756,8 +3757,8 @@ internal fun DataSheet(
     onClose: () -> Unit,
     onRetryConnection: () -> Unit,
     onCancelPendingConnection: () -> Unit,
-    geminiKeySaved: Boolean = false,
-    geminiStatus: GeminiRunStatus = GeminiRunStatus(),
+    geminiKeySaved: () -> Boolean? = { false },
+    geminiStatus: () -> GeminiRunStatus = { GeminiRunStatus() },
     onSaveGeminiKey: (String) -> Unit = {},
     onClearGeminiKey: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -4232,9 +4233,11 @@ internal fun DataSheet(
                     }
                 }
                 item {
-                    GeminiCategorizeCard(
-                        keySaved = geminiKeySaved,
-                        status = geminiStatus,
+                    val saved = geminiKeySaved()
+                    if (saved == null) Text("Checking auto-categorize status…")
+                    else GeminiCategorizeCard(
+                        keySaved = saved,
+                        status = geminiStatus(),
                         enabled = !isBusy,
                         onSaveKey = onSaveGeminiKey,
                         onClearKey = onClearGeminiKey,
@@ -7007,7 +7010,7 @@ private fun EditorDraft.occurredAtDateTime(): LocalDateTime =
         .atZone(ZoneId.systemDefault())
         .toLocalDateTime()
 
-private fun Transaction.rowMetadata(showDate: Boolean): Triple<String, String, String> {
+internal fun Transaction.rowMetadata(showDate: Boolean): Triple<String, String, String> {
     val categoryLabel = if (effectiveFlowKind == FlowKind.TRANSFER) "Transfer" else category.trim().ifBlank { "Other" }
     val location = listOfNotNull(locationCity?.trim()?.takeIf { it.isNotEmpty() }, locationState?.trim()?.takeIf { it.isNotEmpty() })
         .joinToString(", ").ifBlank { accountName?.trim().orEmpty() }
