@@ -927,7 +927,7 @@ fun FlowMoneyApp(
                 message = message,
                 actionLabel = "Undo",
                 withDismissAction = true,
-                duration = SnackbarDuration.Indefinite,
+                duration = SnackbarDuration.Long,
             )
         if (result == SnackbarResult.ActionPerformed) {
             try {

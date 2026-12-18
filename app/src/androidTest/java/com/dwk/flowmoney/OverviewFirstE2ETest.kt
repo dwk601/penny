@@ -135,27 +135,46 @@ class OverviewFirstE2ETest {
 
     private fun scrollRange() = tag("overview_list").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
 
-    @Test fun undoKeepsAllRecentRowsInsideCompactOverview() {
-        configuredOverview(360, 780) {
+    @Test fun undoKeepsAllRecentRowsInsideCompactOverview() = verifyReviewUndo(360, 780)
+
+    @Test fun undoKeepsAllRecentRowsInsideTallOverview() = verifyReviewUndo(412, 915)
+
+    private fun verifyReviewUndo(width: Int, height: Int) {
+        configuredOverview(width, height) {
             val viewport = tag("overview_list").fetchSemanticsNode().boundsInRoot
             val recent = listOf("market", "pay", "move").map { tag("transaction_content_$it") }
             val before = recent.map { it.fetchSemanticsNode().boundsInRoot }
             tag("review_accept").performClick()
             val undo = ui.onNodeWithText("Undo")
             ui.waitUntil(5000) { runCatching { undo.assertIsDisplayed() }.isSuccess }
-            assertEquals(viewport, tag("overview_list").fetchSemanticsNode().boundsInRoot)
-            recent.forEachIndexed { index, row ->
-                val node = row.assertIsDisplayed().fetchSemanticsNode()
-                val bounds = node.boundsInRoot
-                assertEquals(before[index], bounds)
-                assertTrue("$bounds outside $viewport", bounds.top >= viewport.top && bounds.bottom <= viewport.bottom)
-                assertEquals(node.size.height.toFloat(), bounds.height, 1f)
+            fun assertRecentRowsInPlace() {
+                assertEquals(viewport, tag("overview_list").fetchSemanticsNode().boundsInRoot)
+                recent.forEachIndexed { index, row ->
+                    val node = row.assertIsDisplayed().fetchSemanticsNode()
+                    val bounds = node.boundsInRoot
+                    assertEquals(before[index], bounds)
+                    assertTrue("$bounds outside $viewport", bounds.top >= viewport.top && bounds.bottom <= viewport.bottom &&
+                        bounds.left >= viewport.left && bounds.right <= viewport.right)
+                    assertEquals(node.size.height.toFloat(), bounds.height, 1f)
+                    assertEquals(node.size.width.toFloat(), bounds.width, 1f)
+                }
             }
+            assertRecentRowsInPlace()
             val action = undo.assertHasClickAction().fetchSemanticsNode()
             val touch = action.touchBoundsInRoot
             assertTrue("Undo: $touch", minOf(touch.width, touch.height) / action.layoutInfo.density.density >= 47.5f)
             undo.performClick()
             ui.waitUntil(5000) { rows().single { it.id == "market" }.reviewedAtEpochMillis == null }
+            ui.waitUntil(5000) { runCatching { tag("review_change").assertTextContains("Juniper Market") }.isSuccess }
+            undo.assertDoesNotExist()
+
+            tag("review_accept").performClick()
+            ui.waitUntil(5000) { runCatching { undo.assertIsDisplayed() }.isSuccess }
+            ui.mainClock.advanceTimeBy(11_000)
+            undo.assertDoesNotExist()
+            tag("app_snackbar_host").assertIsNotDisplayed()
+            assertRecentRowsInPlace()
+            assertNotNull(rows().single { it.id == "market" }.reviewedAtEpochMillis)
         }
     }
 
