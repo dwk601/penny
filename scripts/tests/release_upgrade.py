@@ -151,10 +151,9 @@ def launch():
 
 def home():
     shell('input keyevent HOME')
-    time.sleep(1)
 
 
-def bind():
+def bind(uid):
     home()
     tap('workspace', resource=True, long_press=True)
     tap('Widgets')
@@ -163,14 +162,19 @@ def bind():
     tap('Penny')
     tap('Sample')
     tap('Add')
-    time.sleep(2)
+    deadline = time.monotonic() + 10
+    while binding(uid, allow_pending=True) is None:
+        require(time.monotonic() < deadline, 'timed out waiting for Penny widget')
+        time.sleep(.25)
     shell('input keyevent BACK')
     home()
 
 
-def binding(uid):
+def binding(uid, *, allow_pending=False):
     dump = shell('dumpsys appwidget')
     provider = 'provider=ProviderId{user:0, app:' + uid + ', cmp:ComponentInfo{' + PKG + '/' + PKG + '.PennyWidgetProvider}}'
+    if allow_pending and provider not in dump:
+        return None
     require(dump.count(provider) == 1, 'expected exactly one Penny widget')
     match = re.search(r'\[\d+\] id=(\d+)\s+host=(HostId\{user:0, app:\d+, hostId:\d+, pkg:' +
                       re.escape(HOME) + r'\})\s+' + re.escape(provider), dump)
@@ -299,7 +303,7 @@ def main():
         launch()
         probe('seed', uid)
         launch()
-        bind()
+        bind(uid)
         before = snapshot(tmp, old)
         require('Success' in adb('install', '-r', args.new_apk), 'replacement')
         require(installed(new) == uid and binding(uid) == before['widget'], 'replacement identity')

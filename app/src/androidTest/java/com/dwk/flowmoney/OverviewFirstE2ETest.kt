@@ -135,6 +135,30 @@ class OverviewFirstE2ETest {
 
     private fun scrollRange() = tag("overview_list").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
 
+    @Test fun undoKeepsAllRecentRowsInsideCompactOverview() {
+        configuredOverview(360, 780) {
+            val viewport = tag("overview_list").fetchSemanticsNode().boundsInRoot
+            val recent = listOf("market", "pay", "move").map { tag("transaction_content_$it") }
+            val before = recent.map { it.fetchSemanticsNode().boundsInRoot }
+            tag("review_accept").performClick()
+            val undo = ui.onNodeWithText("Undo")
+            ui.waitUntil(5000) { runCatching { undo.assertIsDisplayed() }.isSuccess }
+            assertEquals(viewport, tag("overview_list").fetchSemanticsNode().boundsInRoot)
+            recent.forEachIndexed { index, row ->
+                val node = row.assertIsDisplayed().fetchSemanticsNode()
+                val bounds = node.boundsInRoot
+                assertEquals(before[index], bounds)
+                assertTrue("$bounds outside $viewport", bounds.top >= viewport.top && bounds.bottom <= viewport.bottom)
+                assertEquals(node.size.height.toFloat(), bounds.height, 1f)
+            }
+            val action = undo.assertHasClickAction().fetchSemanticsNode()
+            val touch = action.touchBoundsInRoot
+            assertTrue("Undo: $touch", minOf(touch.width, touch.height) / action.layoutInfo.density.density >= 47.5f)
+            undo.performClick()
+            ui.waitUntil(5000) { rows().single { it.id == "market" }.reviewedAtEpochMillis == null }
+        }
+    }
+
     @Test fun compactOverviewAndKeypadFitWithoutScrolling() {
         for ((width, height) in listOf(360 to 780, 412 to 915)) configuredOverview(width, height) {
             val viewport = tag("overview_list").fetchSemanticsNode().boundsInRoot

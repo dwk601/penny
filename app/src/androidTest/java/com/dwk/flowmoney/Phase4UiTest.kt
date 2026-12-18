@@ -324,6 +324,7 @@ class Phase4UiTest {
     }
 
     @Test
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     fun selectedActionChipUsesPrimaryColorsAndMoreLessKeepsItsShape() {
         var selected by mutableStateOf(false)
         var expanded by mutableStateOf(false)
@@ -335,7 +336,10 @@ class Phase4UiTest {
                 val secondaryColor = MaterialTheme.colorScheme.secondaryContainer
                 SideEffect { primary = primaryColor; secondary = secondaryColor }
                 androidx.compose.foundation.layout.Column {
-                    SuggestionChip("Near me", selected = selected, isSelection = false, testTag = "near_me_fixture", onClick = { selected = !selected })
+                    // Sample the container color without the render-thread press overlay.
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalRippleConfiguration provides null) {
+                        SuggestionChip("Near me", selected = selected, isSelection = false, testTag = "near_me_fixture", onClick = { selected = !selected })
+                    }
                     SuggestionChip(if (expanded) "Less" else "More", isSelection = false, testTag = "more_less_fixture", onClick = { expanded = !expanded })
                 }
             }
@@ -351,10 +355,8 @@ class Phase4UiTest {
         assertColor(secondary, centerTop("near_me_fixture"))
         composeRule.onNodeWithTag("near_me_fixture").performClick()
         composeRule.mainClock.advanceTimeBy(1_000)
-        // The platform ripple finishes on the render thread, outside the Compose test clock.
-        composeRule.waitUntil(3_000) {
-            runCatching { assertColor(primary, centerTop("near_me_fixture")) }.isSuccess
-        }
+        composeRule.waitForIdle()
+        assertColor(primary, centerTop("near_me_fixture"))
         assertColor(secondary, centerTop("more_less_fixture"))
         composeRule.runOnIdle { expanded = true }
         composeRule.onNodeWithText("Less").assertIsDisplayed()

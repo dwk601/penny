@@ -17,14 +17,11 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -570,8 +567,7 @@ class DataOperationUiTest {
 
             // Saving a replacement key resets the recorded run and confirms the state change.
             composeRule.onNodeWithTag("gemini_key_field").performTextInput(REPLACEMENT_GEMINI_KEY)
-            composeRule.onNodeWithTag("gemini_key_save_button").performScrollTo().assertIsDisplayed().assertIsEnabled()
-                .performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.onNodeWithTag("gemini_key_save_button").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
             composeRule.waitUntil(5_000) {
                 runCatching {
                     composeRule
@@ -585,12 +581,7 @@ class DataOperationUiTest {
             assertEquals(REPLACEMENT_GEMINI_KEY, keyStore.read())
             assertEquals(GeminiRunStatus(), statusStore.load())
 
-            // The save snackbar temporarily covers the bottom of the card.
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("Gemini key saved. Auto-categorize runs after each sync.").fetchSemanticsNodes().isEmpty()
-            }
-            composeRule.onNodeWithTag("gemini_key_clear_button").performScrollTo().assertIsDisplayed().assertIsEnabled()
-                .performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.onNodeWithTag("gemini_key_clear_button").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
             composeRule.waitUntil(5_000) {
                 runCatching {
                     composeRule

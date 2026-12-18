@@ -1289,7 +1289,7 @@ fun FlowMoneyApp(
                 onDismissRequest = ::requestEditorDismissal,
                 sheetState = editorSheetState,
                 containerColor = MaterialTheme.colorScheme.background,
-                modifier = Modifier.testTag("editor_sheet"),
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).testTag("editor_sheet"),
             ) {
                 TransactionEditor(
                     transaction = editorId?.let { id -> uiState.sortedTransactions.firstOrNull { it.id == id } },
@@ -1834,9 +1834,9 @@ internal fun DataSheetModal(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("data_sheet_modal"),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 content = content,
             )
             snackbarHostState?.let { hostState ->
@@ -1844,8 +1844,8 @@ internal fun DataSheetModal(
                     hostState = hostState,
                     modifier =
                         Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .align(Alignment.CenterHorizontally)
+                            .padding(horizontal = 16.dp),
                 )
             }
         }
@@ -2130,7 +2130,9 @@ private fun FlowMoneyScaffold(
                 WindowInsets(0.dp)
             },
         content = { padding ->
-            val extra = if (snackbarHostState.currentSnackbarData != null) with(density) { snackbarHeight.toDp() } else 0.dp
+            val extra = if (selectedTab != DashboardTab.Overview && snackbarHostState.currentSnackbarData != null) {
+                with(density) { snackbarHeight.toDp() }
+            } else 0.dp
             Box(Modifier.fillMaxSize().padding(bottom = extra)) { content(padding) }
         },
     )
@@ -3616,7 +3618,8 @@ private fun InsightsPage(
         selectedCategoryTotal?.let { MoneyFormatter.formatUsd(it.cents) }
             ?: selectedBucket?.let { MoneyFormatter.formatUsd(it.cents) }
 
-    Box(modifier = modifier) {
+    BoxWithConstraints(modifier = modifier) {
+        val margin = (maxWidth * .0445f).coerceIn(14.dp, 21.dp)
         LazyColumn(
             modifier =
                 Modifier
@@ -3625,7 +3628,7 @@ private fun InsightsPage(
                     .align(Alignment.TopCenter)
                     .testTag("insights_list"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp),
         ) {
             item {
                 Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), shadowElevation = 1.dp) {
