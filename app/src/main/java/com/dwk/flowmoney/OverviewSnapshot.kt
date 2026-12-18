@@ -10,6 +10,7 @@ data class OverviewSnapshot(
     val incomeCents: Long,
     val recent: List<Transaction>,
     val review: List<Transaction>,
+    val suggestions: Map<String, String>,
 ) {
     val spentCents get() = spending.lastOrNull() ?: 0L
     val netCents get() = incomeCents - spentCents
@@ -29,8 +30,16 @@ internal class ReportingIndex(
     private val months = linkedSetOf<YearMonth>()
     private val review = mutableListOf<Transaction>()
     private val recent = rows.take(3)
+    private val suggestions: Map<String, String>
+
+    private fun merchantKey(row: Transaction): Pair<Boolean, String>? {
+        val raw = row.providerMerchant ?: row.merchant
+        if (raw.isBlank()) return null
+        return (row.cents < 0) to (canonicalProviderMerchantKey(raw) ?: normalizedProviderMerchantKey(raw))
+    }
 
     init {
+        val categories = mutableMapOf<Pair<Boolean, String>, String>()
         for (row in rows) {
             val date = row.localDate(zone)
             val day = days.getOrPut(date) {
@@ -39,7 +48,16 @@ internal class ReportingIndex(
             }
             if (row.isUnreviewed) review.add(row)
             if (row.effectiveFlowKind != FlowKind.NORMAL) continue
+            if (row.reviewedAtEpochMillis != null) merchantKey(row)?.let { key ->
+                val category = row.category.trim().ifBlank { "Other" }
+                val existing = categories.putIfAbsent(key, category)
+                if (existing != null && existing != category) categories[key] = ""
+            }
             if (row.cents < 0) day.spending -= row.cents.toLong() else day.income += row.cents
+        }
+        suggestions = review.associate { row ->
+            val learned = merchantKey(row)?.let(categories::get).orEmpty()
+            row.id to learned.ifBlank { row.category.trim().ifBlank { "Other" } }
         }
     }
 
@@ -82,6 +100,6 @@ internal class ReportingIndex(
             }
             baseline
         }
-        return OverviewSnapshot(spending, if (hasBaseline) prior else emptyList(), income, recent, review)
+        return OverviewSnapshot(spending, if (hasBaseline) prior else emptyList(), income, recent, review, suggestions)
     }
 }

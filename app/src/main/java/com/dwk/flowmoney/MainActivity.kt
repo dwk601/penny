@@ -2301,26 +2301,12 @@ internal fun FlowMoneyScreen(
     ) { tab ->
         when (tab) {
             DashboardTab.Overview -> {
-                OverviewPage(
-                    sortedTransactions = uiState.sortedTransactions,
-                    latestSpendingTransactions = uiState.latestSpendingTransactions,
-                    metrics = uiState.metrics,
-                    dateRange = uiState.dateRange,
-                    chartRangeMode = uiState.chartRangeMode,
-                    selectedMonth = uiState.selectedMonth,
-                    availableMonths = uiState.availableMonths,
-                    onChartRangeModeSelected = onChartRangeModeSelected,
-                    onSelectedMonthChange = onSelectedMonthChange,
-                    onEdit = onEdit,
-                    onViewAllTransactions = onViewAllTransactions,
-                    onDelete = onDelete,
-                    onAddTransaction = onAddTransaction,
-                    onData = onData,
-                    simpleFin = uiState.simpleFin,
-                    pendingReviewCount = uiState.overview.review.size,
-                    onReview = onReview,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                OverviewPage(uiState, onSelectedMonthChange, onViewAllTransactions, onReview, reviewOperationBusy,
+                    onAccept = { row, category -> onCategorizeReview(row, category, false) },
+                    empty = { EmptyState(onAddTransaction = onAddTransaction, onData = onData, disconnected = uiState.simpleFin.profile == null && !uiState.simpleFin.isConnectionPending) },
+                ) { row ->
+                    SwipeTransactionRow(row, { onEdit(row) }, { onDelete(row) }, amountWidth = 0, showDate = true, compact = true)
+                }
             }
 
             DashboardTab.Transactions -> {
@@ -2387,119 +2373,6 @@ private fun LoadingState(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-    }
-}
-
-@Composable
-private fun OverviewPage(
-    sortedTransactions: List<Transaction>,
-    latestSpendingTransactions: List<Transaction>,
-    metrics: DashboardMetrics,
-    dateRange: DashboardDateRange,
-    chartRangeMode: ChartRangeMode,
-    selectedMonth: YearMonth,
-    availableMonths: List<YearMonth>,
-    onChartRangeModeSelected: (ChartRangeMode) -> Unit,
-    onSelectedMonthChange: (YearMonth) -> Unit,
-    onEdit: (Transaction) -> Unit,
-    onViewAllTransactions: () -> Unit,
-    onDelete: (Transaction) -> Unit,
-    onAddTransaction: () -> Unit,
-    onData: () -> Unit,
-    simpleFin: SimpleFinUiState,
-    pendingReviewCount: Int,
-    onReview: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val amountWidth = rememberTransactionAmountWidth(latestSpendingTransactions)
-    Box(modifier = modifier) {
-        LazyColumn(
-            modifier =
-                Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .testTag("overview_list"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PagePadding,
-        ) {
-            item {
-                DateRangeControls(
-                    mode = chartRangeMode,
-                    selectedMonth = selectedMonth,
-                    dateRange = dateRange,
-                    availableMonths = availableMonths,
-                    onModeSelected = onChartRangeModeSelected,
-                    onSelectedMonthChange = onSelectedMonthChange,
-                )
-            }
-            if (sortedTransactions.isNotEmpty()) item { SummaryBand(metrics = metrics) }
-            if (pendingReviewCount > 0) {
-                item { OverviewReviewStrip(pendingReviewCount, onReview) }
-            }
-            if (sortedTransactions.isEmpty()) {
-                item {
-                    EmptyState(
-                        onAddTransaction = onAddTransaction,
-                        onData = onData,
-                        disconnected = simpleFin.profile == null && !simpleFin.isConnectionPending,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp),
-                    )
-                }
-            } else {
-                if (latestSpendingTransactions.isEmpty()) {
-                    item { Text("No spending in this period", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
-                } else {
-                item { Text("Latest spending", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-                item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column {
-                            latestSpendingTransactions.forEachIndexed { index, transaction ->
-                                key(transaction.id) {
-                                    SwipeTransactionRow(
-                                        transaction = transaction,
-                                        onEdit = { onEdit(transaction) },
-                                        onDelete = { onDelete(transaction) },
-                                        showDate = true,
-                                        amountWidth = amountWidth,
-                                    )
-                                }
-                                if (index < latestSpendingTransactions.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 14.dp),
-                                        thickness = 1.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                }
-                item {
-                    TextButton(onClick = onViewAllTransactions, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("All transactions")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OverviewReviewStrip(pendingReviewCount: Int, onReview: () -> Unit) {
-    TextButton(
-        onClick = onReview,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("overview_review_action").semantics {
-            contentDescription = "Review $pendingReviewCount synced ${if (pendingReviewCount == 1) "transaction" else "transactions"}"
-        },
-        contentPadding = PaddingValues(horizontal = 12.dp),
-    ) {
-        Text("Review $pendingReviewCount", modifier = Modifier.testTag("overview_pending_review_count"))
     }
 }
 
@@ -5239,30 +5112,6 @@ private fun PickerNavButton(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SummaryBand(metrics: DashboardMetrics) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("Spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(MoneyFormatter.formatUsd(metrics.spentCents), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Income", style = MaterialTheme.typography.bodySmall)
-                Text(MoneyFormatter.formatUsd(metrics.incomeCents), style = MaterialTheme.typography.bodySmall)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Net", style = MaterialTheme.typography.bodySmall)
-                Text(MoneyFormatter.formatUsd(metrics.netCents), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Text(
-            "${metrics.transactionCount} ${if (metrics.transactionCount == 1) "transaction" else "transactions"}" +
-                if (metrics.transferCents > 0) " · Transfers excluded" else "",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
 private fun InsightsHeroSummary(
     totalCents: Long,
     range: DashboardDateRange,
@@ -5691,6 +5540,7 @@ private fun SwipeTransactionRow(
     onDelete: () -> Unit,
     amountWidth: Int,
     showDate: Boolean = false,
+    compact: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val latestOnEdit by rememberUpdatedState(onEdit)
@@ -5728,7 +5578,7 @@ private fun SwipeTransactionRow(
                     .fillMaxWidth()
                     .testTag("transaction_row"),
         ) {
-            TransactionRow(transaction = transaction, onClick = onEdit, onDelete = onDelete, showDate = showDate, amountWidth = amountWidth)
+            TransactionRow(transaction = transaction, onClick = onEdit, onDelete = onDelete, showDate = showDate, amountWidth = amountWidth, compact = compact)
         }
     }
 }
@@ -5781,12 +5631,13 @@ internal fun TransactionRow(
     modifier: Modifier = Modifier,
     onDelete: (() -> Unit)? = null,
     showDate: Boolean = false,
+    compact: Boolean = false,
 ) {
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .background(if (compact) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow)
                 .testTag("transaction_content_${transaction.id}")
                 .clickable(onClickLabel = "Edit", onClick = onClick)
                 .clearAndSetSemantics {
@@ -5810,7 +5661,8 @@ internal fun TransactionRow(
                         }
                 },
     ) {
-        TransactionPresentation(transaction, amountWidth = amountWidth, showDate = showDate, padded = true)
+        if (compact) RecentEntry(transaction)
+        else TransactionPresentation(transaction, amountWidth = amountWidth, showDate = showDate, padded = true)
     }
 }
 

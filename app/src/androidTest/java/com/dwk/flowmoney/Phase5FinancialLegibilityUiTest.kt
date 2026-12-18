@@ -37,10 +37,13 @@ class Phase5FinancialLegibilityUiTest {
                 sortedTransactions = listOf(transaction),
                 latestSpendingTransactions = listOf(transaction),
                 rangeTransactions = listOf(transaction),
-                metrics = DashboardMetrics(
-                    spentCents = 123_456_789,
+                overview = OverviewSnapshot(
+                    spending = listOf(123_456_789L),
                     incomeCents = 987_654_321,
-                    transactionCount = 1,
+                    previous = emptyList(),
+                    recent = listOf(transaction),
+                    review = emptyList(),
+                    suggestions = emptyMap(),
                 ),
             ),
         )
