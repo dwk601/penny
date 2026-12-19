@@ -919,6 +919,7 @@ fun FlowMoneyApp(
 
     suspend fun offerReviewUndo(
         message: String,
+        duration: SnackbarDuration = SnackbarDuration.Indefinite,
         undo: suspend () -> Unit,
     ) {
         bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
@@ -927,7 +928,7 @@ fun FlowMoneyApp(
                 message = message,
                 actionLabel = "Undo",
                 withDismissAction = true,
-                duration = SnackbarDuration.Long,
+                duration = duration,
             )
         if (result == SnackbarResult.ActionPerformed) {
             try {
@@ -1048,6 +1049,7 @@ fun FlowMoneyApp(
         transaction: Transaction,
         category: String,
         useForFuture: Boolean,
+        undoDuration: SnackbarDuration = SnackbarDuration.Indefinite,
     ) {
         if (persistenceBusy || viewModel.mutationBusy.value) return
         if (useForFuture) {
@@ -1062,7 +1064,7 @@ fun FlowMoneyApp(
             try {
                 val token = viewModel.categorizeAndReview(listOf(transaction.id), category)
                 check(token.transactionStates.singleOrNull()?.id == transaction.id) { "Review queue changed" }
-                offerReviewUndo("Reviewed ${transaction.merchant.ifBlank { "transaction" }} as $category") {
+                offerReviewUndo("Reviewed ${transaction.merchant.ifBlank { "transaction" }} as $category", undoDuration) {
                     viewModel.restoreReview(token)
                 }
             } catch (failure: CancellationException) {
@@ -1256,6 +1258,9 @@ fun FlowMoneyApp(
                     )
             },
             onCategorizeReview = ::categorizeAndReview,
+            onOverviewReview = { row, category ->
+                categorizeAndReview(row, category, useForFuture = false, undoDuration = SnackbarDuration.Long)
+            },
             onBulkCategorizeReview = ::bulkCategorizeAndReview,
             onBulkAcceptOther = ::bulkAcceptAsOther,
             reviewOperationBusy = editorMutationBusy,
@@ -2275,6 +2280,7 @@ internal fun FlowMoneyScreen(
     modifier: Modifier = Modifier,
     onReview: () -> Unit = {},
     onCategorizeReview: (Transaction, String, Boolean) -> Unit = { _, _, _ -> },
+    onOverviewReview: (Transaction, String) -> Unit = { row, category -> onCategorizeReview(row, category, false) },
     onBulkCategorizeReview: (List<String>, String) -> Unit = { _, _ -> },
     onBulkAcceptOther: (List<String>) -> Unit = {},
     reviewOperationBusy: Boolean = false,
@@ -2319,7 +2325,7 @@ internal fun FlowMoneyScreen(
         when (tab) {
             DashboardTab.Overview -> {
                 OverviewPage(uiState, onSelectedMonthChange, onViewAllTransactions, onReview, reviewOperationBusy,
-                    onAccept = { row, category -> onCategorizeReview(row, category, false) },
+                    onAccept = onOverviewReview,
                     empty = { EmptyState(onAddTransaction = onAddTransaction, onData = onData, disconnected = uiState.simpleFin.profile == null && !uiState.simpleFin.isConnectionPending) },
                 ) { row ->
                     SwipeTransactionRow(row, { onEdit(row) }, { onDelete(row) }, amountWidth = 0, showDate = true, compact = true)

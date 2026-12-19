@@ -191,8 +191,7 @@ class ReviewWorkflowE2ETest {
             }
             composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Undo").fetchSemanticsNodes().size == 1 }
             assertEquals(setOf("Food"), listOf(row("bulk-new"), row("bulk-old")).map { it.category }.toSet())
-            // Undo must outlast a Short snackbar but remain within the Long timeout.
-            composeRule.mainClock.advanceTimeBy(8_000)
+            composeRule.mainClock.advanceTimeBy(20_000)
             composeRule.onNodeWithText("Undo").assertIsDisplayed().performClick()
 
             composeRule.waitUntil(5_000) {
