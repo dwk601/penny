@@ -62,6 +62,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -91,8 +94,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
@@ -648,15 +654,14 @@ fun FlowMoneyApp(
     val snackbarHostState = appSnackbarHostState ?: rememberedAppSnackbarHostState
     val dataSnackbarHostState = remember { SnackbarHostState() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var unreviewedTransactions by remember(viewModel) { mutableStateOf<List<Transaction>>(emptyList()) }
-    var merchantRules by remember(viewModel) { mutableStateOf<List<MerchantRuleEntity>>(emptyList()) }
+    var merchantRules by remember(viewModel) { mutableStateOf<List<MerchantRuleEntity>?>(null) }
     val viewModelMutationBusy by viewModel.mutationBusy.collectAsStateWithLifecycle()
     val pendingRangeReset by viewModel.pendingRangeReset.collectAsStateWithLifecycle()
     val syncHealthNow = rememberSyncHealthNow(syncHealthClock, uiState.simpleFin.profile)
     var showSheet by rememberSaveable { mutableStateOf(false) }
     var editorSessionId by rememberSaveable { mutableStateOf(0) }
     var showDataSheet by rememberSaveable { mutableStateOf(false) }
-    var geminiKeySaved by remember { mutableStateOf(false) }
+    var geminiKeySaved by remember { mutableStateOf<Boolean?>(null) }
     var geminiStatus by remember { mutableStateOf(GeminiRunStatus()) }
     var navigationState by rememberSaveable(stateSaver = DashboardNavigationStateSaver) {
         mutableStateOf(DashboardNavigationState())
@@ -703,16 +708,9 @@ fun FlowMoneyApp(
         }
     }
 
-    LaunchedEffect(viewModel, uiState.isLoading) {
-        if (!uiState.isLoading) {
-            viewModel.unreviewedTransactions.collect { transactions ->
-                unreviewedTransactions = transactions
-            }
-        }
-    }
-
-    LaunchedEffect(viewModel, uiState.isLoading) {
-        if (!uiState.isLoading) {
+    LaunchedEffect(viewModel, uiState.isLoading, showDataSheet) {
+        merchantRules = null
+        if (!uiState.isLoading && showDataSheet) {
             viewModel.merchantRules.collect { rules -> merchantRules = rules }
         }
     }
@@ -885,7 +883,7 @@ fun FlowMoneyApp(
 
     fun openNewTransactionEditor() {
         editorId = null
-        editorDraft = newEditorDraft()
+        editorDraft = widgetQuickAddDraft(uiState.suggestionHistory)
         originalEditorDraft = editorDraft
         editorSessionId += 1
         showSheet = true
@@ -921,6 +919,7 @@ fun FlowMoneyApp(
 
     suspend fun offerReviewUndo(
         message: String,
+        duration: SnackbarDuration = SnackbarDuration.Indefinite,
         undo: suspend () -> Unit,
     ) {
         bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
@@ -929,7 +928,7 @@ fun FlowMoneyApp(
                 message = message,
                 actionLabel = "Undo",
                 withDismissAction = true,
-                duration = SnackbarDuration.Indefinite,
+                duration = duration,
             )
         if (result == SnackbarResult.ActionPerformed) {
             try {
@@ -1050,6 +1049,7 @@ fun FlowMoneyApp(
         transaction: Transaction,
         category: String,
         useForFuture: Boolean,
+        undoDuration: SnackbarDuration = SnackbarDuration.Indefinite,
     ) {
         if (persistenceBusy || viewModel.mutationBusy.value) return
         if (useForFuture) {
@@ -1063,7 +1063,8 @@ fun FlowMoneyApp(
         scope.launch {
             try {
                 val token = viewModel.categorizeAndReview(listOf(transaction.id), category)
-                offerReviewUndo("Reviewed ${transaction.merchant.ifBlank { "transaction" }} as $category") {
+                check(token.transactionStates.singleOrNull()?.id == transaction.id) { "Review queue changed" }
+                offerReviewUndo("Reviewed ${transaction.merchant.ifBlank { "transaction" }} as $category", undoDuration) {
                     viewModel.restoreReview(token)
                 }
             } catch (failure: CancellationException) {
@@ -1246,7 +1247,7 @@ fun FlowMoneyApp(
                 navigationState = navigationState.copy(selectedTab = DashboardTab.Transactions)
             },
             onDelete = ::requestDelete,
-            onAddTransaction = ::openNewTransactionEditor,
+            onAddTransaction = null, // The shell owns Add, including on empty screens.
             onData = { showDataSheet = true },
             onReview = {
                 navigationState =
@@ -1257,14 +1258,15 @@ fun FlowMoneyApp(
                     )
             },
             onCategorizeReview = ::categorizeAndReview,
+            onOverviewReview = { row, category ->
+                categorizeAndReview(row, category, useForFuture = false, undoDuration = SnackbarDuration.Long)
+            },
             onBulkCategorizeReview = ::bulkCategorizeAndReview,
             onBulkAcceptOther = ::bulkAcceptAsOther,
             reviewOperationBusy = editorMutationBusy,
-            reviewTransactions = unreviewedTransactions,
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
                     .padding(padding)
                     .consumeWindowInsets(padding),
         )
@@ -1291,8 +1293,8 @@ fun FlowMoneyApp(
             ModalBottomSheet(
                 onDismissRequest = ::requestEditorDismissal,
                 sheetState = editorSheetState,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.testTag("editor_sheet"),
+                containerColor = MaterialTheme.colorScheme.background,
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).testTag("editor_sheet"),
             ) {
                 TransactionEditor(
                     transaction = editorId?.let { id -> uiState.sortedTransactions.firstOrNull { it.id == id } },
@@ -1419,6 +1421,7 @@ fun FlowMoneyApp(
     }
 
     LaunchedEffect(showDataSheet) {
+        geminiKeySaved = null
         if (showDataSheet) {
             val (hasKey, status) =
                 withContext(Dispatchers.IO) {
@@ -1438,8 +1441,8 @@ fun FlowMoneyApp(
             DataSheet(
                 simpleFin = uiState.simpleFin,
                 operation = dataOperation,
-                merchantRules = merchantRules,
-                merchantRulesLoading = false,
+                merchantRules = merchantRules.orEmpty(),
+                merchantRulesLoading = merchantRules == null,
                 onDeleteMerchantRule = { normalizedKey ->
                     if (dataOperation != null) return@DataSheet
                     dataOperation = DataOperation.DeleteMerchantRule
@@ -1609,8 +1612,8 @@ fun FlowMoneyApp(
                 onClose = {
                     if (dataOperation == null) showDataSheet = false
                 },
-                geminiKeySaved = geminiKeySaved,
-                geminiStatus = geminiStatus,
+                geminiKeySaved = { geminiKeySaved },
+                geminiStatus = { geminiStatus },
                 onSaveGeminiKey = { key ->
                     scope.launch {
                         runCatching {
@@ -1836,9 +1839,9 @@ internal fun DataSheetModal(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("data_sheet_modal"),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 content = content,
             )
             snackbarHostState?.let { hostState ->
@@ -1846,8 +1849,8 @@ internal fun DataSheetModal(
                     hostState = hostState,
                     modifier =
                         Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .align(Alignment.CenterHorizontally)
+                            .padding(horizontal = 16.dp),
                 )
             }
         }
@@ -2092,7 +2095,15 @@ private fun FlowMoneyScaffold(
     var snackbarHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.background(MaterialTheme.colorScheme.background).background(
+            Brush.radialGradient(
+                listOf(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .72f), Color.Transparent),
+                center = with(density) { androidx.compose.ui.geometry.Offset(80.dp.toPx(), 0f) },
+                radius = with(density) { 480.dp.toPx() },
+            ),
+        ),
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         topBar = {
             FlowMoneyTopAppBar(
                 simpleFin = simpleFin,
@@ -2100,7 +2111,6 @@ private fun FlowMoneyScaffold(
                 syncHealthNowEpochMillis = syncHealthNowEpochMillis,
                 onManualSync = onManualSync,
                 onData = onData,
-                onAddTransaction = onAddTransaction,
             )
         },
         snackbarHost = {
@@ -2111,10 +2121,11 @@ private fun FlowMoneyScaffold(
         },
         bottomBar = {
             if (!isWide) {
-                FlowMoneyNavigationBar(
-                    selectedTab = selectedTab,
-                    onTabSelected = onTabSelected,
-                )
+                PennyDock(selectedTab, onTabSelected, onAddTransaction)
+            } else {
+                Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(8.dp), contentAlignment = Alignment.CenterEnd) {
+                    DockAdd(onAddTransaction, Modifier.size(62.dp))
+                }
             }
         },
         contentWindowInsets =
@@ -2124,7 +2135,9 @@ private fun FlowMoneyScaffold(
                 WindowInsets(0.dp)
             },
         content = { padding ->
-            val extra = if (snackbarHostState.currentSnackbarData != null) with(density) { snackbarHeight.toDp() } else 0.dp
+            val extra = if (selectedTab != DashboardTab.Overview && snackbarHostState.currentSnackbarData != null) {
+                with(density) { snackbarHeight.toDp() }
+            } else 0.dp
             Box(Modifier.fillMaxSize().padding(bottom = extra)) { content(padding) }
         },
     )
@@ -2133,7 +2146,6 @@ private fun FlowMoneyScaffold(
 @Composable
 internal fun FlowMoneyTopAppBar(
     onData: () -> Unit,
-    onAddTransaction: () -> Unit,
     simpleFin: SimpleFinUiState = SimpleFinUiState(),
     operation: DataOperation? = null,
     syncHealthNowEpochMillis: Long = System.currentTimeMillis(),
@@ -2160,7 +2172,9 @@ internal fun FlowMoneyTopAppBar(
                     }.padding(horizontal = 4.dp).testTag("sync_health_action"),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (density.fontScale <= 1.15f) Text("↻ SimpleFIN · ", style = labelStyle, color = MaterialTheme.colorScheme.primary)
+                    Text(
                     text = label,
                     modifier = Modifier.width(with(density) { labelWidth.toDp() } + 2.dp),
                     color =
@@ -2172,18 +2186,26 @@ internal fun FlowMoneyTopAppBar(
                     style = labelStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
+                    )
+                }
             }
         },
         onData = onData,
-        onAddTransaction = onAddTransaction,
     )
 }
 
 @Composable
-private fun FlowMoneyNavigationBar(
+private fun DockAdd(onClick: () -> Unit, modifier: Modifier) {
+    Box(modifier.shadow(3.dp, CircleShape).background(MaterialTheme.colorScheme.primary).clickable(role = Role.Button, onClick = onClick).testTag("add_transaction_fab"), contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_add), "Add transaction", Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary)
+    }
+}
+
+@Composable
+private fun PennyDock(
     selectedTab: DashboardTab,
     onTabSelected: (DashboardTab) -> Unit,
+    onAddTransaction: () -> Unit,
 ) {
     val density = LocalDensity.current
     val style = MaterialTheme.typography.labelMedium
@@ -2191,48 +2213,26 @@ private fun FlowMoneyNavigationBar(
     val longestLabelPx = remember(measurer, style, density) {
         PrimaryDashboardTabs.maxOf { measurer.measure(it.label, style = style.copy(fontSize = 10.sp), softWrap = false).size.width }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val widthPx = with(density) { maxWidth.toPx() }
-        val peerCount = PrimaryDashboardTabs.size - 1
-        // NavigationBar reserves 8dp between items; size weights against the remaining row width.
-        val availablePx = (widthPx - with(density) { (8.dp * peerCount).toPx() }).coerceAtLeast(0f)
-        val requiredPx = longestLabelPx + with(density) { 16.dp.toPx() } + 2f
-        val fallback = requiredPx > availablePx / PrimaryDashboardTabs.size
-        val minimumPeerPx = with(density) { 48.dp.toPx() }
-        val selectedPx = requiredPx.coerceAtLeast(availablePx / PrimaryDashboardTabs.size)
-            .coerceAtMost((availablePx - peerCount * minimumPeerPx).coerceAtLeast(0f))
-        val peerPx = (availablePx - selectedPx) / peerCount
-        NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            windowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
-            modifier = Modifier.testTag("compact_navigation"),
-        ) {
-            val rowScope = this
-            PrimaryDashboardTabs.forEach { tab ->
-                val selected = selectedTab == tab
-                val weight = if (!fallback) 1f else if (selected) selectedPx else peerPx
-                Box(Modifier.weight(weight.coerceAtLeast(1f))) {
-                    rowScope.NavigationBarItem(
-                        selected = selected,
-                        onClick = { onTabSelected(tab) },
-                        alwaysShowLabel = !fallback,
-                        icon = { NavigationTabIcon(tab, if (fallback && !selected) tab.label else null) },
-                        label = {
-                            BasicText(
-                                tab.label,
-                                modifier = Modifier.fillMaxWidth().then(if (fallback && !selected) Modifier.clearAndSetSemantics { } else Modifier),
-                                style = style.copy(color = LocalContentColor.current, textAlign = TextAlign.Center),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize),
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("tab_${tab.name.lowercase(Locale.US)}"),
-                    )
+    val large = density.fontScale >= 1.5f
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val diameter = if (large) 54.dp else (windowHeight * .076f).coerceIn(62.dp, 70.dp)
+    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = if (large) 4.dp else 16.dp).padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (large) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        BoxWithConstraints(Modifier.weight(1f).shadow(1.dp, CircleShape).background(MaterialTheme.colorScheme.surface).testTag("compact_navigation")) {
+            val fallback = longestLabelPx > constraints.maxWidth * .38f || density.fontScale >= 1.5f
+            Row(Modifier.fillMaxWidth().heightIn(min = diameter).selectableGroup()) {
+                PrimaryDashboardTabs.forEach { tab ->
+                    val selected = selectedTab == tab
+                    val showLabel = !fallback || selected
+                    val item = if (fallback && !selected) Modifier.width(48.dp) else Modifier.weight(if (tab == DashboardTab.Transactions) 1.3f else 1f)
+                    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(item.heightIn(min = diameter).selectable(selected, role = Role.Tab, onClick = { onTabSelected(tab) }).testTag("tab_${tab.name.lowercase(Locale.US)}"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(painterResource(tab.iconRes), if (showLabel) null else tab.label, Modifier.size(23.dp), tint)
+                        if (showLabel) BasicText(tab.label, Modifier.fillMaxWidth(), style = style.copy(color = tint, textAlign = TextAlign.Center), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
+                    }
                 }
             }
         }
+        DockAdd(onAddTransaction, Modifier.size(diameter))
     }
 }
 
@@ -2275,15 +2275,15 @@ internal fun FlowMoneyScreen(
     onEdit: (Transaction) -> Unit,
     onViewAllTransactions: () -> Unit,
     onDelete: (Transaction) -> Unit,
-    onAddTransaction: () -> Unit,
+    onAddTransaction: (() -> Unit)?,
     onData: () -> Unit,
     modifier: Modifier = Modifier,
     onReview: () -> Unit = {},
     onCategorizeReview: (Transaction, String, Boolean) -> Unit = { _, _, _ -> },
+    onOverviewReview: (Transaction, String) -> Unit = { row, category -> onCategorizeReview(row, category, false) },
     onBulkCategorizeReview: (List<String>, String) -> Unit = { _, _ -> },
     onBulkAcceptOther: (List<String>) -> Unit = {},
     reviewOperationBusy: Boolean = false,
-    reviewTransactions: List<Transaction>? = null,
 ) {
     if (uiState.isLoading) {
         LoadingState(modifier)
@@ -2324,26 +2324,12 @@ internal fun FlowMoneyScreen(
     ) { tab ->
         when (tab) {
             DashboardTab.Overview -> {
-                OverviewPage(
-                    sortedTransactions = uiState.sortedTransactions,
-                    latestSpendingTransactions = uiState.latestSpendingTransactions,
-                    metrics = uiState.metrics,
-                    dateRange = uiState.dateRange,
-                    chartRangeMode = uiState.chartRangeMode,
-                    selectedMonth = uiState.selectedMonth,
-                    availableMonths = uiState.availableMonths,
-                    onChartRangeModeSelected = onChartRangeModeSelected,
-                    onSelectedMonthChange = onSelectedMonthChange,
-                    onEdit = onEdit,
-                    onViewAllTransactions = onViewAllTransactions,
-                    onDelete = onDelete,
-                    onAddTransaction = onAddTransaction,
-                    onData = onData,
-                    simpleFin = uiState.simpleFin,
-                    pendingReviewCount = uiState.sortedTransactions.count(Transaction::isUnreviewed),
-                    onReview = onReview,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                OverviewPage(uiState, onSelectedMonthChange, onViewAllTransactions, onReview, reviewOperationBusy,
+                    onAccept = onOverviewReview,
+                    empty = { EmptyState(onAddTransaction = onAddTransaction, onData = onData, disconnected = uiState.simpleFin.profile == null && !uiState.simpleFin.isConnectionPending) },
+                ) { row ->
+                    SwipeTransactionRow(row, { onEdit(row) }, { onDelete(row) }, amountWidth = 0, showDate = true, compact = true)
+                }
             }
 
             DashboardTab.Transactions -> {
@@ -2360,6 +2346,7 @@ internal fun FlowMoneyScreen(
 
             DashboardTab.Insights -> {
                 InsightsPage(
+                    metrics = uiState.metrics,
                     dailySpending = uiState.dailySpending,
                     categoryTotals = uiState.categoryTotals,
                     rangeTransactions = uiState.rangeTransactions,
@@ -2371,7 +2358,6 @@ internal fun FlowMoneyScreen(
                     onSelectedMonthChange = onSelectedMonthChange,
                     onEdit = onEdit,
                     onAddTransaction = onAddTransaction,
-                    onData = onData,
                     pendingReviewSummary = uiState.pendingReviewSummary,
                     onReview = onReview,
                     modifier = Modifier.fillMaxSize(),
@@ -2380,11 +2366,7 @@ internal fun FlowMoneyScreen(
 
             DashboardTab.Review -> {
                 ReviewPage(
-                    unreviewedTransactions =
-                        reviewTransactions
-                            ?: uiState.sortedTransactions
-                                .filter(Transaction::isUnreviewed)
-                                .sortedByDescending(Transaction::occurredAtEpochMillis),
+                    unreviewedTransactions = uiState.overview.review,
                     onEdit = onEdit,
                     onCategorize = onCategorizeReview,
                     onBulkCategorize = onBulkCategorizeReview,
@@ -2414,119 +2396,6 @@ private fun LoadingState(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-    }
-}
-
-@Composable
-private fun OverviewPage(
-    sortedTransactions: List<Transaction>,
-    latestSpendingTransactions: List<Transaction>,
-    metrics: DashboardMetrics,
-    dateRange: DashboardDateRange,
-    chartRangeMode: ChartRangeMode,
-    selectedMonth: YearMonth,
-    availableMonths: List<YearMonth>,
-    onChartRangeModeSelected: (ChartRangeMode) -> Unit,
-    onSelectedMonthChange: (YearMonth) -> Unit,
-    onEdit: (Transaction) -> Unit,
-    onViewAllTransactions: () -> Unit,
-    onDelete: (Transaction) -> Unit,
-    onAddTransaction: () -> Unit,
-    onData: () -> Unit,
-    simpleFin: SimpleFinUiState,
-    pendingReviewCount: Int,
-    onReview: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val amountWidth = rememberTransactionAmountWidth(latestSpendingTransactions)
-    Box(modifier = modifier) {
-        LazyColumn(
-            modifier =
-                Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .testTag("overview_list"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PagePadding,
-        ) {
-            item {
-                DateRangeControls(
-                    mode = chartRangeMode,
-                    selectedMonth = selectedMonth,
-                    dateRange = dateRange,
-                    availableMonths = availableMonths,
-                    onModeSelected = onChartRangeModeSelected,
-                    onSelectedMonthChange = onSelectedMonthChange,
-                )
-            }
-            if (sortedTransactions.isNotEmpty()) item { SummaryBand(metrics = metrics) }
-            if (pendingReviewCount > 0) {
-                item { OverviewReviewStrip(pendingReviewCount, onReview) }
-            }
-            if (sortedTransactions.isEmpty()) {
-                item {
-                    EmptyState(
-                        onAddTransaction = onAddTransaction,
-                        onData = onData,
-                        disconnected = simpleFin.profile == null && !simpleFin.isConnectionPending,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp),
-                    )
-                }
-            } else {
-                if (latestSpendingTransactions.isEmpty()) {
-                    item { Text("No spending in this period", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
-                } else {
-                item { Text("Latest spending", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-                item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column {
-                            latestSpendingTransactions.forEachIndexed { index, transaction ->
-                                key(transaction.id) {
-                                    SwipeTransactionRow(
-                                        transaction = transaction,
-                                        onEdit = { onEdit(transaction) },
-                                        onDelete = { onDelete(transaction) },
-                                        showDate = true,
-                                        amountWidth = amountWidth,
-                                    )
-                                }
-                                if (index < latestSpendingTransactions.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 14.dp),
-                                        thickness = 1.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                }
-                item {
-                    TextButton(onClick = onViewAllTransactions, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("All transactions")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OverviewReviewStrip(pendingReviewCount: Int, onReview: () -> Unit) {
-    TextButton(
-        onClick = onReview,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("overview_review_action").semantics {
-            contentDescription = "Review $pendingReviewCount synced ${if (pendingReviewCount == 1) "transaction" else "transactions"}"
-        },
-        contentPadding = PaddingValues(horizontal = 12.dp),
-    ) {
-        Text("Review $pendingReviewCount", modifier = Modifier.testTag("overview_pending_review_count"))
     }
 }
 
@@ -2953,7 +2822,7 @@ private fun TransactionsPage(
     simpleFinAccounts: List<SimpleFinAccountEntity>,
     onEdit: (Transaction) -> Unit,
     onDelete: (Transaction) -> Unit,
-    onAddTransaction: () -> Unit,
+    onAddTransaction: (() -> Unit)?,
     onData: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -3335,12 +3204,13 @@ private fun TransactionFilterBar(
             } else null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            colors = flowTextFieldColors(),
-            shape = MaterialTheme.shapes.large,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .testTag("transaction_where_filter"),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = Color.Transparent,
+            ),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(19.dp),
+            modifier = Modifier.fillMaxWidth().testTag("transaction_where_filter"),
         )
         val filterLabel = if (activeCount > 0) "Filters · $activeCount" else "Filters"
         val labelStyle = MaterialTheme.typography.labelLarge
@@ -3355,10 +3225,12 @@ private fun TransactionFilterBar(
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().testTag("transaction_filter_controls")) {
-            val filterWidth = desiredWidth.coerceAtLeast(48.dp).coerceAtMost((maxWidth - 104.dp).coerceAtLeast(48.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                BoxWithConstraints(Modifier.weight(1f).selectableGroup().testTag("transaction_view_mode_group")) {
-                    val availableLabelPx = with(density) { (maxWidth / 2 - 8.dp).coerceAtLeast(0.dp).toPx() }
+            val stacked = maxWidth < desiredWidth + 120.dp
+            val filterWidth = if (stacked) maxWidth else desiredWidth.coerceAtLeast(48.dp)
+            val modesWidth = if (stacked) maxWidth else maxWidth - filterWidth - 8.dp
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                BoxWithConstraints(Modifier.width(modesWidth).selectableGroup().testTag("transaction_view_mode_group")) {
+                    val availableLabelPx = with(density) { (maxWidth / 2 - 10.dp).coerceAtLeast(0.dp).toPx() }
                     val sharedSize = remember(availableLabelPx, labelStyle, density, measurer) {
                         var size = labelStyle.fontSize.value
                         while (size > 10f && TransactionViewMode.entries.any { mode ->
@@ -3660,6 +3532,7 @@ internal fun collapsedInsightCategories(totals: List<CategoryTotal>, keepOther: 
 
 @Composable
 private fun InsightsPage(
+    metrics: DashboardMetrics,
     dailySpending: List<DailySpend>,
     categoryTotals: List<CategoryTotal>,
     rangeTransactions: List<Transaction>,
@@ -3670,8 +3543,7 @@ private fun InsightsPage(
     onChartRangeModeSelected: (ChartRangeMode) -> Unit,
     onSelectedMonthChange: (YearMonth) -> Unit,
     onEdit: (Transaction) -> Unit,
-    onAddTransaction: () -> Unit,
-    onData: () -> Unit,
+    onAddTransaction: (() -> Unit)?,
     pendingReviewSummary: UnreviewedSpendingSummary,
     onReview: () -> Unit,
     modifier: Modifier = Modifier,
@@ -3683,7 +3555,7 @@ private fun InsightsPage(
         remember(dailySpending, chartRangeMode, dateRange) {
             DashboardAnalytics.spendBuckets(dailySpending, chartRangeMode, dateRange)
         }
-    val totalSpentCents = remember(dailySpending) { dailySpending.sumOf { it.cents } }
+    val totalSpentCents = metrics.spentCents
 
     val selectedBucket =
         remember(buckets, selectedBucketKey) {
@@ -3752,7 +3624,8 @@ private fun InsightsPage(
         selectedCategoryTotal?.let { MoneyFormatter.formatUsd(it.cents) }
             ?: selectedBucket?.let { MoneyFormatter.formatUsd(it.cents) }
 
-    Box(modifier = modifier) {
+    BoxWithConstraints(modifier = modifier) {
+        val margin = (maxWidth * .0445f).coerceIn(14.dp, 21.dp)
         LazyColumn(
             modifier =
                 Modifier
@@ -3761,15 +3634,18 @@ private fun InsightsPage(
                     .align(Alignment.TopCenter)
                     .testTag("insights_list"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PagePadding,
+            contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp),
         ) {
             item {
-                InsightsHeroSummary(
-                    totalCents = totalSpentCents,
-                    range = dateRange,
-                    dayCount = dailySpending.size,
-                    hasTransfers = remember(rangeTransactions) { DashboardAnalytics.metrics(rangeTransactions).transferCents > 0 },
-                )
+                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), shadowElevation = 1.dp) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        InsightsHeroSummary(totalCents = totalSpentCents, range = dateRange, dayCount = dailySpending.size, hasTransfers = metrics.transferCents > 0)
+                        FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Income ${MoneyFormatter.formatUsd(metrics.incomeCents)}", style = MaterialTheme.typography.labelLarge)
+                            Text("Net ${formatNet(metrics.netCents)}", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
             }
             item {
                 DateRangeControls(
@@ -3842,12 +3718,12 @@ private fun PendingReviewInsightsCard(
     Column(modifier = Modifier.fillMaxWidth().testTag("insights_pending_review_card")) {
         val noun = if (summary.transactionCount == 1) "correction" else "corrections"
         Text("${summary.transactionCount} optional $noun · ${MoneyFormatter.formatUsd(summary.spentCents)} · included under Other", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("insights_pending_review_note"))
-        TextButton(onClick = onReview, modifier = Modifier.heightIn(min = 48.dp).testTag("insights_pending_review_action")) { Text("Check & correct") }
+        TextButton(onClick = onReview, modifier = Modifier.heightIn(min = 50.dp).testTag("insights_pending_review_action")) { Text("Check & correct") }
     }
 }
 
 @Composable
-private fun InsightsEmptyState(onAddTransaction: () -> Unit) {
+private fun InsightsEmptyState(onAddTransaction: (() -> Unit)?) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         shape = MaterialTheme.shapes.medium,
@@ -3864,7 +3740,7 @@ private fun InsightsEmptyState(onAddTransaction: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Button(
+            if (onAddTransaction != null) Button(
                 onClick = onAddTransaction,
                 colors = ButtonDefaults.buttonColors(),
                 shape = MaterialTheme.shapes.large,
@@ -3902,8 +3778,8 @@ internal fun DataSheet(
     onClose: () -> Unit,
     onRetryConnection: () -> Unit,
     onCancelPendingConnection: () -> Unit,
-    geminiKeySaved: Boolean = false,
-    geminiStatus: GeminiRunStatus = GeminiRunStatus(),
+    geminiKeySaved: () -> Boolean? = { false },
+    geminiStatus: () -> GeminiRunStatus = { GeminiRunStatus() },
     onSaveGeminiKey: (String) -> Unit = {},
     onClearGeminiKey: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -4378,9 +4254,11 @@ internal fun DataSheet(
                     }
                 }
                 item {
-                    GeminiCategorizeCard(
-                        keySaved = geminiKeySaved,
-                        status = geminiStatus,
+                    val saved = geminiKeySaved()
+                    if (saved == null) Text("Checking auto-categorize status…")
+                    else GeminiCategorizeCard(
+                        keySaved = saved,
+                        status = geminiStatus(),
                         enabled = !isBusy,
                         onSaveKey = onSaveGeminiKey,
                         onClearKey = onClearGeminiKey,
@@ -5047,7 +4925,7 @@ private fun DateRangeControls(
 ) {
     var monthPickerExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(mode) {
-        if (mode != ChartRangeMode.Month) {
+        if (mode == ChartRangeMode.Week) {
             monthPickerExpanded = false
         }
     }
@@ -5063,26 +4941,22 @@ private fun DateRangeControls(
             if (showRangeLabel) {
                 Text(dateRange.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
-            PennyBinaryChoice(
-                    firstLabel = ChartRangeMode.Week.label,
-                    firstSelected = mode == ChartRangeMode.Week,
-                    onFirstClick = {
-                        monthPickerExpanded = false
-                        onModeSelected(ChartRangeMode.Week)
-                    },
-                    firstModifier = Modifier.testTag("range_week"),
-                    secondLabel = ChartRangeMode.Month.label,
-                    secondSelected = mode == ChartRangeMode.Month,
-                    onSecondClick = {
-                        monthPickerExpanded = if (mode == ChartRangeMode.Month) !monthPickerExpanded else true
-                        onModeSelected(ChartRangeMode.Month)
-                    },
-                    secondModifier = Modifier.testTag("range_month"),
-                    modifier = Modifier.testTag("range_mode_group"),
-                )
+            FlowRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.extraLarge).padding(3.dp).selectableGroup().testTag("range_mode_group"), maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.2f) 2 else 4) {
+                ChartRangeMode.entries.forEach { option ->
+                    val selected = option == mode
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                        .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                        .selectable(selected, role = Role.RadioButton) {
+                            monthPickerExpanded = option != ChartRangeMode.Week && (option != mode || !monthPickerExpanded)
+                            onModeSelected(option)
+                        }.testTag("range_${option.name.lowercase(Locale.US)}"), contentAlignment = Alignment.Center) {
+                        Text(option.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
         AnimatedVisibility(
-            visible = mode == ChartRangeMode.Month && monthPickerExpanded,
+            visible = mode != ChartRangeMode.Week && monthPickerExpanded,
             enter =
                 fadeIn(
                     tween(
@@ -5266,30 +5140,6 @@ private fun PickerNavButton(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SummaryBand(metrics: DashboardMetrics) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("Spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(MoneyFormatter.formatUsd(metrics.spentCents), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Income", style = MaterialTheme.typography.bodySmall)
-                Text(MoneyFormatter.formatUsd(metrics.incomeCents), style = MaterialTheme.typography.bodySmall)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Net", style = MaterialTheme.typography.bodySmall)
-                Text(MoneyFormatter.formatUsd(metrics.netCents), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Text(
-            "${metrics.transactionCount} ${if (metrics.transactionCount == 1) "transaction" else "transactions"}" +
-                if (metrics.transferCents > 0) " · Transfers excluded" else "",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
 private fun InsightsHeroSummary(
     totalCents: Long,
     range: DashboardDateRange,
@@ -5317,15 +5167,7 @@ private fun InsightsHeroSummary(
     }
 }
 
-/**
- * Hit targets, stated honestly: at the 360 dp reference width, [PagePadding]
- * (`horizontal = 20.dp`) leaves 320 dp, so a 7-bucket week row gives cells of
- * ≈44 × 112 dp — 4 dp under the 48 dp width guidance. This is a deliberate
- * deviation: the cell is full chart height, the whole cell (not just the drawn
- * bar) is the target, [Arrangement.spacedBy] is kept at 2.dp to maximise it,
- * and every cell carries `selectable` semantics so TalkBack and keyboard focus
- * reach it independently of width. Month buckets (4–5 cells, ≈62 dp) clear 48 dp.
- */
+/** Seven 48 dp cells fit at 360 dp. On narrower windows start at the latest bucket. */
 @Composable
 private fun SpendingBucketsChart(
     buckets: List<SpendBucket>,
@@ -5351,20 +5193,22 @@ private fun SpendingBucketsChart(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("When you spent", fontWeight = FontWeight.SemiBold)
-        Box(
+        BoxWithConstraints(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(112.dp)
+                    .height(86.dp)
                     .semantics { contentDescription = chartSummary }
                     .testTag("spending_timeline_chart"),
         ) {
+            val chartWidth = maxOf(maxWidth, (buckets.size * 48).dp)
             Row(
                 modifier =
                     Modifier
                         .fillMaxSize()
+                        .horizontalScroll(rememberScrollState(), reverseScrolling = true)
+                        .width(chartWidth)
                         .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 buckets.forEach { bucket ->
                     val selected = selectedKey == bucket.key
@@ -5625,7 +5469,7 @@ private fun TransactionsHeader(
 
 @Composable
 private fun EmptyState(
-    onAddTransaction: () -> Unit,
+    onAddTransaction: (() -> Unit)?,
     onData: () -> Unit,
     modifier: Modifier = Modifier,
     disconnected: Boolean = false,
@@ -5656,7 +5500,11 @@ private fun EmptyState(
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
             Spacer(Modifier.height(16.dp))
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (onAddTransaction == null) {
+                Button(onData, Modifier.heightIn(min = 48.dp).testTag("empty_data_action")) {
+                    Text(if (disconnected) "Connect your bank" else "Open Data")
+                }
+            } else BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val addButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                     Button(
                         onClick = onAddTransaction,
@@ -5715,6 +5563,7 @@ private fun SwipeTransactionRow(
     onDelete: () -> Unit,
     amountWidth: Int,
     showDate: Boolean = false,
+    compact: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val latestOnEdit by rememberUpdatedState(onEdit)
@@ -5752,7 +5601,7 @@ private fun SwipeTransactionRow(
                     .fillMaxWidth()
                     .testTag("transaction_row"),
         ) {
-            TransactionRow(transaction = transaction, onClick = onEdit, onDelete = onDelete, showDate = showDate, amountWidth = amountWidth)
+            TransactionRow(transaction = transaction, onClick = onEdit, onDelete = onDelete, showDate = showDate, amountWidth = amountWidth, compact = compact)
         }
     }
 }
@@ -5805,12 +5654,13 @@ internal fun TransactionRow(
     modifier: Modifier = Modifier,
     onDelete: (() -> Unit)? = null,
     showDate: Boolean = false,
+    compact: Boolean = false,
 ) {
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .background(if (compact) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow)
                 .testTag("transaction_content_${transaction.id}")
                 .clickable(onClickLabel = "Edit", onClick = onClick)
                 .clearAndSetSemantics {
@@ -5834,7 +5684,8 @@ internal fun TransactionRow(
                         }
                 },
     ) {
-        TransactionPresentation(transaction, amountWidth = amountWidth, showDate = showDate, padded = true)
+        if (compact) RecentEntry(transaction)
+        else TransactionPresentation(transaction, amountWidth = amountWidth, showDate = showDate, padded = true)
     }
 }
 
@@ -5998,6 +5849,8 @@ internal fun TransactionEditor(
     var locationSuggestion by rememberSaveable { mutableStateOf<String?>(null) }
     var amountInput by rememberSaveable(transaction?.id) { mutableStateOf(draft.amount) }
     val isSynced = draft.source == "simplefin"
+    var details by rememberSaveable(transaction?.id) { mutableStateOf(false) }
+    val quick = !isSynced && transaction == null && !details
     var useForFuture by rememberSaveable(transaction?.id) { mutableStateOf(false) }
     var syncedAdvancedExpanded by rememberSaveable(transaction?.id) { mutableStateOf(false) }
     val editorStateKey = transaction?.id ?: draft.id ?: "new"
@@ -6055,7 +5908,10 @@ internal fun TransactionEditor(
 
                 else -> {
                     val candidate = if (amountInput == "0") key else amountInput + key
-                    candidate.take(10)
+                    if (candidate.substringAfter('.', "").length > 2 || candidate.substringBefore('.').length > 8) return
+                    val cents = candidate.substringBefore('.').toLong() * 100 + candidate.substringAfter('.', "").padEnd(2, '0').toLong()
+                    if (cents > Int.MAX_VALUE) return
+                    candidate
                 }
             }
         amountInput = amount
@@ -6134,7 +5990,21 @@ internal fun TransactionEditor(
                 }
             }
 
-            LazyColumn(
+            if (quick) {
+                QuickEntry(
+                    draft, amountInput, rankedCategories, dateTime.toLocalDate(), this@BoxWithConstraints.maxHeight,
+                    onKey = ::applyAmountKey,
+                    onChange = onDraftChange,
+                    onType = { expense ->
+                        if (expense != draft.isExpense) {
+                            val category = suggestionHistory.categories(expense).firstOrNull()?.label ?: CategoryCatalog.categoriesFor(expense).first()
+                            onDraftChange(draft.copy(isExpense = expense, category = category))
+                        }
+                    },
+                    details = { details = true },
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            } else LazyColumn(
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -6555,7 +6425,7 @@ internal fun TransactionEditor(
                     },
                     enabled = !persistenceBusy,
                     colors = ButtonDefaults.buttonColors(),
-                    shape = MaterialTheme.shapes.large,
+                    shape = CircleShape,
                     modifier =
                         Modifier
                             .weight(1f)
@@ -6826,55 +6696,85 @@ private fun TransactionTypeToggle(
 }
 
 @Composable
+private fun QuickEntry(
+    draft: EditorDraft,
+    amount: String,
+    categories: List<CategoryOption>,
+    date: LocalDate,
+    height: androidx.compose.ui.unit.Dp,
+    onKey: (String) -> Unit,
+    onChange: (EditorDraft) -> Unit,
+    onType: (Boolean) -> Unit,
+    details: () -> Unit,
+    modifier: Modifier,
+) {
+    val available = height - 130.dp
+    val keyHeight = (available * .108f).coerceIn(48.dp, 72.dp)
+    val readout = (available * .17f).coerceIn(76.dp, 119.dp)
+    val formatted = MoneyFormatter.formatUsd(MoneyFormatter.parseAmountToCents(amount))
+    val text = (if (draft.isExpense) "-" else "+") + formatted
+    val options = remember(categories, draft.category) {
+        CategoryCatalog.pickerOptions(categories, draft.category, expanded = false, collapsedLimit = 6).visible
+    }
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("quick_entry"), horizontalAlignment = Alignment.CenterHorizontally) {
+        TransactionTypeToggle(draft.isExpense, onType)
+        Box(Modifier.fillMaxWidth().heightIn(min = readout), contentAlignment = Alignment.Center) {
+            BasicText(text, Modifier.fillMaxWidth().testTag("amount_display"), style = MaterialTheme.typography.displayMedium.copy(color = MaterialTheme.colorScheme.onSurface, fontFeatureSettings = "tnum", textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(14.sp, 56.sp))
+        }
+        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
+            val scroll = rememberScrollState()
+            val chipBackground = MaterialTheme.colorScheme.surface
+            Row(Modifier.weight(1f).drawWithContent {
+                drawContent()
+                val fade = 32.dp.toPx().coerceAtMost(size.width / 2)
+                if (scroll.canScrollForward) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, chipBackground), size.width - fade, size.width))
+                }
+                if (scroll.canScrollBackward) {
+                    drawRect(Brush.horizontalGradient(listOf(chipBackground, Color.Transparent), 0f, fade))
+                }
+            }.horizontalScroll(scroll).selectableGroup()) {
+                options.forEach { option ->
+                    val selected = draft.category == option.label
+                    Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).selectable(selected, role = Role.RadioButton) { onChange(draft.copy(category = option.label)) }.testTag("category_chip_${option.label.toCategoryChipTagSuffix()}").padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                        Text(option.label, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
+                    }
+                }
+            }
+            TextButton(details, Modifier.heightIn(min = 48.dp).testTag("quick_details")) {
+                Text(if (date == LocalDate.now()) "Today · Details ›" else "$date · Details ›", fontSize = 13.sp)
+            }
+        }
+        AmountKeys(keyHeight, onKey, Modifier.padding(vertical = 12.dp))
+    }
+}
+
+@Composable
 private fun AmountPad(
     amount: String,
     isExpense: Boolean,
     onKey: (String) -> Unit,
 ) {
     val parsedAmount = MoneyFormatter.parseAmountToCents(amount).absoluteValue
-    Surface(
-        color = MaterialTheme.colorScheme.inverseSurface,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(
-                text = if (isExpense) "Amount paid" else "Income received",
-                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.72f),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = "${if (isExpense) "-" else "+"}${MoneyFormatter.formatUsd(parsedAmount)}",
-                color = MaterialTheme.colorScheme.inverseOnSurface,
-                style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
-                letterSpacing = 0.sp,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag("amount_display"),
-                textAlign = TextAlign.End,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    listOf("1", "2", "3"),
-                    listOf("4", "5", "6"),
-                    listOf("7", "8", "9"),
-                    listOf(".", "0", "back"),
-                ).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        row.forEach { key ->
-                            KeypadButton(
-                                key = key,
-                                label = if (key == "back") "<" else key,
-                                onClick = { onKey(key) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (isExpense) "Amount paid" else "Income received", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = "${if (isExpense) "-" else "+"}${MoneyFormatter.formatUsd(parsedAmount)}",
+            style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
+            modifier = Modifier.fillMaxWidth().testTag("amount_display"),
+            textAlign = TextAlign.Center,
+        )
+        AmountKeys(50.dp, onKey)
+    }
+}
+
+@Composable
+private fun AmountKeys(keyHeight: Dp, onKey: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(".", "0", "back")).forEach { keys ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                keys.forEach { key ->
+                    KeypadButton(key, { onKey(key) }, Modifier.weight(1f).heightIn(min = keyHeight))
                 }
             }
         }
@@ -6884,9 +6784,8 @@ private fun AmountPad(
 @Composable
 private fun KeypadButton(
     key: String,
-    label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val indication = LocalIndication.current
@@ -6897,7 +6796,7 @@ private fun KeypadButton(
                 .testTag("amount_key_${key.toAmountKeyTagSuffix()}")
                 .pennyPressScale(interactionSource)
                 .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.08f))
+                .background(MaterialTheme.colorScheme.surface)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = indication,
@@ -6908,7 +6807,7 @@ private fun KeypadButton(
                 },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (key == "back") "⌫" else key, color = MaterialTheme.colorScheme.onSurface, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -7106,7 +7005,7 @@ private fun EditorDraft.occurredAtDateTime(): LocalDateTime =
         .atZone(ZoneId.systemDefault())
         .toLocalDateTime()
 
-private fun Transaction.rowMetadata(showDate: Boolean): Triple<String, String, String> {
+internal fun Transaction.rowMetadata(showDate: Boolean): Triple<String, String, String> {
     val categoryLabel = if (effectiveFlowKind == FlowKind.TRANSFER) "Transfer" else category.trim().ifBlank { "Other" }
     val location = listOfNotNull(locationCity?.trim()?.takeIf { it.isNotEmpty() }, locationState?.trim()?.takeIf { it.isNotEmpty() })
         .joinToString(", ").ifBlank { accountName?.trim().orEmpty() }

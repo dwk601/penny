@@ -160,6 +160,7 @@ class Phase2E2ETest {
     @Test
     fun merchantFieldKeepsFocusWhileTypingTransactionRecord() {
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         val merchantField = composeRule.onNodeWithTag("merchant_field").performScrollTo()
 
         merchantField.performTextInput("A")
@@ -177,6 +178,7 @@ class Phase2E2ETest {
         val keypad = composeRule.onNodeWithTag("amount_key_1").fetchSemanticsNode()
         assertTrue(keypad.boundsInRoot.height / composeRule.density.density >= 48f)
         composeRule.onNodeWithTag("amount_key_1").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("New draft merchant")
         val category =
             composeRule
@@ -263,6 +265,7 @@ class Phase2E2ETest {
         val expectedDate = LocalDate.now()
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_4").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Picker merchant")
 
         composeRule

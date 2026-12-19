@@ -148,7 +148,7 @@ class Phase4UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("date_range_controls").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_month").assertIsDisplayed()
         composeRule.onNodeWithTag("empty_add_transaction").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("empty_data_action").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed()
@@ -224,6 +224,7 @@ class Phase4UiTest {
             }
         }
 
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithTag("more_details_toggle").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
@@ -242,7 +243,7 @@ class Phase4UiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         TransactionEditor(transaction = null, draft = draft, suggestionHistory = TransactionSuggestionHistory.Empty,
                             onDraftChange = { draft = it }, onSave = {}, onDelete = {}, onCancel = {}, persistenceBusy = false)
                     }
@@ -277,7 +278,7 @@ class Phase4UiTest {
         var dark by mutableStateOf(false)
         var deletes = 0
         composeRule.setContent {
-            FlowMoneyTheme(darkTheme = dark, dynamicColor = false) {
+            FlowMoneyTheme(darkTheme = dark) {
                 val expenseColor = LocalFinanceColors.current.expense
                 val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                 Surface {
@@ -323,18 +324,22 @@ class Phase4UiTest {
     }
 
     @Test
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     fun selectedActionChipUsesPrimaryColorsAndMoreLessKeepsItsShape() {
         var selected by mutableStateOf(false)
         var expanded by mutableStateOf(false)
         var primary = Color.Unspecified
         var secondary = Color.Unspecified
         composeRule.setContent {
-            FlowMoneyTheme(darkTheme = false, dynamicColor = false) {
+            FlowMoneyTheme(darkTheme = false) {
                 val primaryColor = MaterialTheme.colorScheme.primary
                 val secondaryColor = MaterialTheme.colorScheme.secondaryContainer
                 SideEffect { primary = primaryColor; secondary = secondaryColor }
                 androidx.compose.foundation.layout.Column {
-                    SuggestionChip("Near me", selected = selected, isSelection = false, testTag = "near_me_fixture", onClick = { selected = !selected })
+                    // Sample the container color without the render-thread press overlay.
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalRippleConfiguration provides null) {
+                        SuggestionChip("Near me", selected = selected, isSelection = false, testTag = "near_me_fixture", onClick = { selected = !selected })
+                    }
                     SuggestionChip(if (expanded) "Less" else "More", isSelection = false, testTag = "more_less_fixture", onClick = { expanded = !expanded })
                 }
             }
@@ -350,6 +355,7 @@ class Phase4UiTest {
         assertColor(secondary, centerTop("near_me_fixture"))
         composeRule.onNodeWithTag("near_me_fixture").performClick()
         composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.waitForIdle()
         assertColor(primary, centerTop("near_me_fixture"))
         assertColor(secondary, centerTop("more_less_fixture"))
         composeRule.runOnIdle { expanded = true }
@@ -379,6 +385,7 @@ class Phase4UiTest {
             }
         }
 
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithText("Hide details").assertIsDisplayed()
         composeRule.onNodeWithTag("more_details_toggle").performClick()
@@ -423,6 +430,7 @@ class Phase4UiTest {
             }
         }
 
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithText("Does not repeat", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("more_details_toggle").performClick()
@@ -650,7 +658,6 @@ class Phase4UiTest {
         return MainUiState(
             isLoading = false,
             sortedTransactions = listOf(transaction),
-            latestSpendingTransactions = listOf(transaction),
             rangeTransactions = listOf(transaction),
             metrics = DashboardMetrics(spentCents = 450, incomeCents = 0, transactionCount = 1),
         )

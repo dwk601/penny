@@ -1,7 +1,16 @@
 package com.dwk.flowmoney
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
@@ -51,40 +60,43 @@ import java.time.Clock
 internal fun PennyTopAppBar(
     status: @Composable () -> Unit,
     onData: () -> Unit,
-    onAddTransaction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Layout(
-        modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+        modifier = modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .testTag("penny_top_bar").padding(start = 16.dp),
         content = {
-            Text("Penny", style = MaterialTheme.typography.titleLarge, maxLines = 1)
+            Row(Modifier.testTag("penny_brand"), verticalAlignment = Alignment.CenterVertically) {
+                val ink = MaterialTheme.colorScheme.onPrimary
+                val accent = MaterialTheme.colorScheme.primary
+                Canvas(Modifier.size(31.dp).background(accent, RoundedCornerShape(11.dp))) {
+                    val unit = size.width / 32
+                    val center = Offset(17 * unit, 14 * unit)
+                    drawLine(ink, Offset(10 * unit, 24 * unit), Offset(10 * unit, center.y), 3.5f * unit, StrokeCap.Round)
+                    drawCircle(ink, 7 * unit, center, style = Stroke(3.5f * unit))
+                    drawCircle(Color(0xFF80DACB), 2.8f * unit, center)
+                }
+                Text("Penny", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
             Box(modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) { status() }
-            TextButton(onClick = onData, modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("top_bar_data"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("Data") }
-            IconButton(
-                onClick = onAddTransaction,
-                modifier = Modifier.width(48.dp).heightIn(min = 48.dp).testTag("add_transaction_fab")
-                    .semantics { contentDescription = "Add transaction" },
-            ) { Icon(painter = painterResource(R.drawable.ic_add), contentDescription = null) }
+            TextButton(onClick = onData, modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("top_bar_data"), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 17.dp)) { Text("Data") }
         },
     ) { measurables, constraints ->
         val natural = constraints.copy(minWidth = 0, minHeight = 0)
         val title = measurables[0].measure(natural)
         val statusPlaceable = measurables[1].measure(natural)
         val data = measurables[2].measure(natural)
-        val add = measurables[3].measure(natural)
         val gap = 4.dp.roundToPx()
         val width = constraints.maxWidth
-        val fits = title.width + gap + statusPlaceable.width + data.width + add.width <= width
-        val firstHeight = maxOf(64.dp.roundToPx(), title.height, data.height, add.height, if (fits) statusPlaceable.height else 0)
+        val fits = title.width + gap + statusPlaceable.width + data.width <= width
+        val firstHeight = maxOf(58.dp.roundToPx(), title.height, data.height, if (fits) statusPlaceable.height else 0)
         val secondHeight = if (fits) 0 else statusPlaceable.height
         layout(width, constraints.constrainHeight(firstHeight + secondHeight)) {
             title.placeRelative(0, (firstHeight - title.height) / 2)
-            add.placeRelative(width - add.width, (firstHeight - add.height) / 2)
-            data.placeRelative(width - add.width - data.width, (firstHeight - data.height) / 2)
+            data.placeRelative(width - data.width, (firstHeight - data.height) / 2)
             if (fits) {
-                statusPlaceable.placeRelative(width - add.width - data.width - statusPlaceable.width, (firstHeight - statusPlaceable.height) / 2)
+                statusPlaceable.placeRelative(width - data.width - statusPlaceable.width, (firstHeight - statusPlaceable.height) / 2)
             } else {
                 statusPlaceable.placeRelative((width - statusPlaceable.width - 16.dp.roundToPx()).coerceAtLeast(0), firstHeight)
             }

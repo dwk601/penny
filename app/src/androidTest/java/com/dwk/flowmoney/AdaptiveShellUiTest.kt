@@ -116,9 +116,9 @@ class AdaptiveShellUiTest {
         assertTrue("content=$compactContent navigation=$bottomNavigation", compactContent.bottom <= bottomNavigation.top)
         val fab = bounds("add_transaction_fab")
         val bar = bounds("penny_top_bar")
-        assertTrue("add=$fab bar=$bar", fab.top >= bar.top && fab.bottom <= bar.bottom && fab.right <= bar.right)
-        assertTrue("add=$fab content=$compactContent", fab.bottom <= compactContent.top)
-        assertTrue("add=$fab navigation=$bottomNavigation", fab.bottom <= bottomNavigation.top)
+        assertTrue("add=$fab bar=$bar", fab.top >= bar.bottom && fab.right <= bar.right)
+        assertTrue("add=$fab content=$compactContent", fab.top >= compactContent.bottom)
+        assertTrue("add=$fab navigation=$bottomNavigation", fab.left >= bottomNavigation.right && fab.center.y in bottomNavigation.top..bottomNavigation.bottom)
         composeRule.onAllNodesWithTag("add_transaction_fab").assertCountEquals(1)
         val compactDensity = composeRule.onNodeWithTag("add_transaction_fab").fetchSemanticsNode().layoutInfo.density.density
         assertTrue(fab.width / compactDensity >= 48f && fab.height / compactDensity >= 48f)
@@ -131,8 +131,8 @@ class AdaptiveShellUiTest {
         val wideFab = bounds("add_transaction_fab")
         assertTrue("content=$wideContent root=$root", wideContent.bottom < root.bottom)
         val wideBar = bounds("penny_top_bar")
-        assertTrue("add=$wideFab bar=$wideBar", wideFab.top >= wideBar.top && wideFab.bottom <= wideBar.bottom && wideFab.right <= wideBar.right)
-        assertTrue("add=$wideFab content=$wideContent", wideFab.bottom <= wideContent.top)
+        assertTrue("add=$wideFab bar=$wideBar", wideFab.top >= wideBar.bottom && wideFab.right <= wideBar.right)
+        assertTrue("add=$wideFab content=$wideContent", wideFab.top >= wideContent.bottom)
         val wideDensity = composeRule.onNodeWithTag("add_transaction_fab").fetchSemanticsNode().layoutInfo.density.density
         assertTrue(wideFab.width / wideDensity >= 48f && wideFab.height / wideDensity >= 48f)
         composeRule.onAllNodesWithTag("add_transaction_fab").assertCountEquals(1)
@@ -169,7 +169,7 @@ class AdaptiveShellUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme(dynamicColor = false) { TestShell(selected, { selected = it }) }
+                    FlowMoneyTheme { TestShell(selected, { selected = it }) }
                 }
             }
         }
@@ -211,7 +211,7 @@ class AdaptiveShellUiTest {
             val host = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
             show = { scope.launch { host.showSnackbar("Deleted transaction", actionLabel = "Undo", duration = SnackbarDuration.Indefinite) } }
-            FlowMoneyTheme(dynamicColor = false) {
+            FlowMoneyTheme {
                 AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Insights, snackbarHostState = host, onTabSelected = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize()) { padding ->
                     Box(Modifier.padding(padding).fillMaxSize().testTag("snackbar_safe_content"))
                 }

@@ -67,12 +67,6 @@ interface TransactionDao {
         "SELECT * FROM transactions WHERE source = 'simplefin' " +
             "AND reviewedAtEpochMillis IS NULL ORDER BY occurredAtEpochMillis DESC",
     )
-    fun observeUnreviewedTransactions(): Flow<List<TransactionEntity>>
-
-    @Query(
-        "SELECT * FROM transactions WHERE source = 'simplefin' " +
-            "AND reviewedAtEpochMillis IS NULL ORDER BY occurredAtEpochMillis DESC",
-    )
     suspend fun getUnreviewedTransactions(): List<TransactionEntity>
 
     @Query(
@@ -310,12 +304,18 @@ interface TransactionDao {
                 .chunked(REVIEW_TRANSACTION_BATCH_SIZE)
                 .sumOf { categorizeAndReviewBatch(it, category, reviewedAtEpochMillis) }
         check(changed == rows.size) { "Review queue changed during update" }
-        return ReviewUndoToken(rows.map { it.reviewState() })
+        return ReviewUndoToken(rows.map { it.reviewState() }, category, reviewedAtEpochMillis)
     }
 
     @Transaction
     suspend fun restoreReview(token: ReviewUndoToken) {
+        val current = token.transactionStates.map { it.id }.chunked(REVIEW_TRANSACTION_BATCH_SIZE)
+            .flatMap { transactionsForIds(it) }.associateBy { it.id }
         token.transactionStates.forEach { state ->
+            val row = current[state.id]
+            check(row != null && row.source == "simplefin" && row.category == token.appliedCategory &&
+                row.reviewedAtEpochMillis == token.appliedAt && row.merchantOverride == state.merchantOverride
+            ) { "Reviewed transaction changed since review" }
             check(
                 restoreReviewState(
                     id = state.id,

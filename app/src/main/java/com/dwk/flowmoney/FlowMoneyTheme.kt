@@ -1,6 +1,5 @@
 package com.dwk.flowmoney
 
-import android.os.Build
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -10,8 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -203,7 +200,7 @@ internal fun ColorScheme.resolveFinanceColors(): FinanceColors {
 
 private val FlowMoneyLightColorScheme =
     lightColorScheme(
-        primary = Color(0xFF101613),
+        primary = Color(0xFF006C62),
         onPrimary = Color.White,
         primaryContainer = Color(0xFFD8E8DC),
         onPrimaryContainer = Color(0xFF18211B),
@@ -212,16 +209,16 @@ private val FlowMoneyLightColorScheme =
         onSecondary = Color.White,
         secondaryContainer = Color(0xFFC8F2E3),
         onSecondaryContainer = Color(0xFF00382A),
-        tertiary = Color(0xFF815F00),
+        tertiary = Color(0xFF3460A0),
         onTertiary = Color.White,
         tertiaryContainer = Color(0xFFFFE08A),
         onTertiaryContainer = Color(0xFF281900),
-        background = Color(0xFFF6F7F4),
+        background = Color(0xFFF3F5F8),
         onBackground = Color(0xFF101613),
         surface = Color.White,
-        onSurface = Color(0xFF101613),
+        onSurface = Color(0xFF14232F),
         surfaceVariant = Color(0xFFE1E6E0),
-        onSurfaceVariant = Color(0xFF414942),
+        onSurfaceVariant = Color(0xFF586979),
         surfaceTint = Color(0xFF101613),
         inverseSurface = Color(0xFF2C332E),
         inverseOnSurface = Color(0xFFEEF3ED),
@@ -229,21 +226,21 @@ private val FlowMoneyLightColorScheme =
         onError = Color.White,
         errorContainer = Color(0xFFFFDAD6),
         onErrorContainer = Color(0xFF410002),
-        outline = Color(0xFF727B73),
-        outlineVariant = Color(0xFFC2CBC3),
+        outline = Color(0xFF687A8C),
+        outlineVariant = Color(0xFFE1E8EE),
         scrim = Color.Black,
         surfaceBright = Color(0xFFFFFFFF),
         surfaceDim = Color(0xFFDDE3DD),
-        surfaceContainer = Color(0xFFF0F4EE),
-        surfaceContainerHigh = Color(0xFFEBEFE9),
-        surfaceContainerHighest = Color(0xFFE5EAE4),
-        surfaceContainerLow = Color(0xFFF6F9F4),
+        surfaceContainer = Color(0xFFE6EEF2),
+        surfaceContainerHigh = Color(0xFFE0EBEF),
+        surfaceContainerHighest = Color(0xFFD4E3EA),
+        surfaceContainerLow = Color.White,
         surfaceContainerLowest = Color(0xFFFFFFFF),
     )
 
 private val FlowMoneyDarkColorScheme =
     darkColorScheme(
-        primary = Color(0xFF9CD8BC),
+        primary = Color(0xFF79DFCF),
         onPrimary = Color(0xFF003827),
         primaryContainer = Color(0xFF1E5140),
         onPrimaryContainer = Color(0xFFB8F5D4),
@@ -252,13 +249,13 @@ private val FlowMoneyDarkColorScheme =
         onSecondary = Color(0xFF003828),
         secondaryContainer = Color(0xFF00513C),
         onSecondaryContainer = Color(0xFF92F8D2),
-        tertiary = Color(0xFFFFD568),
+        tertiary = Color(0xFFA5C9FF),
         onTertiary = Color(0xFF423000),
         tertiaryContainer = Color(0xFF5F4600),
         onTertiaryContainer = Color(0xFFFFE08A),
-        background = Color(0xFF101512),
+        background = Color(0xFF0C161B),
         onBackground = Color(0xFFE0E5DE),
-        surface = Color(0xFF101512),
+        surface = Color(0xFF17262C),
         onSurface = Color(0xFFE0E5DE),
         surfaceVariant = Color(0xFF414942),
         onSurfaceVariant = Color(0xFFC2CBC3),
@@ -274,10 +271,10 @@ private val FlowMoneyDarkColorScheme =
         scrim = Color.Black,
         surfaceBright = Color(0xFF363B36),
         surfaceDim = Color(0xFF101512),
-        surfaceContainer = Color(0xFF1C211D),
-        surfaceContainerHigh = Color(0xFF262B27),
-        surfaceContainerHighest = Color(0xFF303631),
-        surfaceContainerLow = Color(0xFF171C18),
+        surfaceContainer = Color(0xFF1E3037),
+        surfaceContainerHigh = Color(0xFF283C45),
+        surfaceContainerHighest = Color(0xFF334951),
+        surfaceContainerLow = Color(0xFF17262C),
         surfaceContainerLowest = Color(0xFF0B0F0C),
     )
 
@@ -379,19 +376,12 @@ private val FlowMoneyShapes =
 @Composable
 internal fun FlowMoneyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val colors: ColorScheme =
-        when {
-            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && darkTheme -> dynamicDarkColorScheme(context)
-            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)
-            else -> flowMoneyStaticColorScheme(darkTheme)
-        }
+    val colors = flowMoneyStaticColorScheme(darkTheme)
     val financeColors = remember(colors) { colors.resolveFinanceColors() }
 
-    CompositionLocalProvider(LocalFinanceColors provides financeColors) {
+    CompositionLocalProvider(LocalFinanceColors provides financeColors, LocalContentColor provides colors.onSurface) {
         MaterialTheme(
             colorScheme = colors,
             typography = PennyTypography,

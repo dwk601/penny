@@ -35,17 +35,19 @@ class Phase5FinancialLegibilityUiTest {
             state = MainUiState(
                 isLoading = false,
                 sortedTransactions = listOf(transaction),
-                latestSpendingTransactions = listOf(transaction),
                 rangeTransactions = listOf(transaction),
-                metrics = DashboardMetrics(
-                    spentCents = 123_456_789,
+                overview = OverviewSnapshot(
+                    spending = listOf(123_456_789L),
                     incomeCents = 987_654_321,
-                    transactionCount = 1,
+                    previous = emptyList(),
+                    recent = listOf(transaction),
+                    review = emptyList(),
+                    suggestions = emptyMap(),
                 ),
             ),
         )
 
-        listOf("\$1,234,567.89", "\$9,876,543.21", "\$8,641,975.32").forEach { amount ->
+        listOf("\$1,234,567.89", "\$9,876,543.21", "+\$8,641,975.32").forEach { amount ->
             assertTextContained(amount, "overview_list")
         }
     }
@@ -77,7 +79,8 @@ class Phase5FinancialLegibilityUiTest {
             tab = DashboardTab.Insights,
             state = MainUiState(
                 isLoading = false,
-                dailySpending = listOf(DailySpend(LocalDate.of(2026, 7, 10), 1_234_567_890)),
+                metrics = DashboardMetrics(totals.sumOf { it.cents }, 0, totals.size),
+                dailySpending = listOf(DailySpend(LocalDate.of(2026, 7, 10), totals.sumOf { it.cents })),
                 categoryTotals = totals,
             ),
         )
@@ -96,7 +99,7 @@ class Phase5FinancialLegibilityUiTest {
             CategoryTotal("Travel", 76_543_210), CategoryTotal("Bills", 54_321_098),
             CategoryTotal("Other", 12_345_678), CategoryTotal("Coffee", 1_234_567),
         )
-        setScreen(DashboardTab.Insights, MainUiState(isLoading = false, dailySpending = listOf(DailySpend(LocalDate.of(2026, 7, 10), totals.sumOf { it.cents })), categoryTotals = totals))
+        setScreen(DashboardTab.Insights, MainUiState(isLoading = false, metrics = DashboardMetrics(totals.sumOf { it.cents }, 0, totals.size), dailySpending = listOf(DailySpend(LocalDate.of(2026, 7, 10), totals.sumOf { it.cents })), categoryTotals = totals))
         composeRule.onNodeWithTag("insight_categories_expand").performScrollTo().performClick()
         totals.forEach { total ->
             val tag = "insight_category_${total.category.lowercase()}"
@@ -116,7 +119,7 @@ class Phase5FinancialLegibilityUiTest {
                 DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp)),
             ) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
-                    FlowMoneyTheme(dynamicColor = false) {
+                    FlowMoneyTheme {
                         FlowMoneyScreen(
                             uiState = state,
                             selectedTab = tab,

@@ -537,7 +537,7 @@ class DataOperationUiTest {
                 )
             viewModel.reportInitializationComplete()
             composeRule.setContent {
-                FlowMoneyTheme(dynamicColor = false) {
+                FlowMoneyTheme {
                     FlowMoneyApp(
                         viewModel = viewModel,
                         coldStartSimpleFinSync = { null },
@@ -551,7 +551,9 @@ class DataOperationUiTest {
 
             composeRule.onNodeWithText("Data").performClick()
             scrollToGeminiCard()
-            composeRule.onNodeWithTag("gemini_key_status").assertTextContains("Auto-categorize on · key saved")
+            composeRule.waitUntil(5_000) {
+                runCatching { composeRule.onNodeWithTag("gemini_key_status").assertTextContains("Auto-categorize on · key saved") }.isSuccess
+            }
             composeRule
                 .onNodeWithText("marked reviewed automatically", substring = true)
                 .assertIsDisplayed()
@@ -565,7 +567,7 @@ class DataOperationUiTest {
 
             // Saving a replacement key resets the recorded run and confirms the state change.
             composeRule.onNodeWithTag("gemini_key_field").performTextInput(REPLACEMENT_GEMINI_KEY)
-            composeRule.onNodeWithTag("gemini_key_save_button").performClick()
+            composeRule.onNodeWithTag("gemini_key_save_button").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
             composeRule.waitUntil(5_000) {
                 runCatching {
                     composeRule
@@ -579,8 +581,7 @@ class DataOperationUiTest {
             assertEquals(REPLACEMENT_GEMINI_KEY, keyStore.read())
             assertEquals(GeminiRunStatus(), statusStore.load())
 
-            // Clearing the key turns auto-categorize off and drops the run line entirely.
-            composeRule.onNodeWithTag("gemini_key_clear_button").performScrollTo().performClick()
+            composeRule.onNodeWithTag("gemini_key_clear_button").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
             composeRule.waitUntil(5_000) {
                 runCatching {
                     composeRule
@@ -616,8 +617,8 @@ class DataOperationUiTest {
                 DataSheet(
                     simpleFin = SimpleFinUiState(),
                     operation = null,
-                    geminiKeySaved = keySaved.value,
-                    geminiStatus = status.value,
+                    geminiKeySaved = { keySaved.value },
+                    geminiStatus = { status.value },
                     onOpenSetup = {},
                     onConnect = {},
                     onSync = {},
@@ -667,9 +668,12 @@ class DataOperationUiTest {
     }
 
     private fun scrollToGeminiCard() {
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("gemini_key_card"))
+        composeRule.waitUntil(5_000) {
+            runCatching {
+                composeRule.onNodeWithTag("data_sheet_list").performScrollToNode(hasTestTag("gemini_key_card"))
+                composeRule.onNodeWithTag("gemini_key_card").assertIsDisplayed()
+            }.isSuccess
+        }
     }
 
     private class GeminiCardGateway : TransactionGateway {

@@ -227,8 +227,7 @@ class SyncFoundationDataPathTest {
                 assertEquals(
                     "queued-1000",
                     dao
-                        .observeUnreviewedTransactions()
-                        .first()
+                        .getUnreviewedTransactions()
                         .first()
                         .id,
                 )

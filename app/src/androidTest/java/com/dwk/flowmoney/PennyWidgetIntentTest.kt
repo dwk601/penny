@@ -1051,6 +1051,8 @@ class PennyWidgetIntentTest {
                     composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
                 }.isSuccess
             }
+            composeRule.onNodeWithTag("category_chip_travel").assertIsSelected()
+            composeRule.onNodeWithTag("quick_details").performClick()
             composeRule.onNodeWithTag("merchant_field").performScrollTo().assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
             )
@@ -1083,7 +1085,9 @@ class PennyWidgetIntentTest {
         try {
             composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
             composeRule.onNodeWithTag("amount_key_1").performClick()
+            composeRule.onNodeWithTag("quick_details").performClick()
             composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Restored widget draft")
+            composeRule.onNodeWithTag("merchant_field").assertTextContains("Restored widget draft")
 
             // Process restoration can recreate the framework's original launch intent, including its route extra.
             scenario.onActivity { activity ->
@@ -1093,9 +1097,8 @@ class PennyWidgetIntentTest {
 
             composeRule.waitUntil(5_000) {
                 runCatching {
-                    composeRule
-                        .onNodeWithTag("merchant_field")
-                        .assertTextContains("Restored widget draft")
+                    composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("merchant_field"))
+                    composeRule.onNodeWithTag("merchant_field").assertTextContains("Restored widget draft")
                 }.isSuccess
             }
             composeRule.onNodeWithText("Discard changes?").assertDoesNotExist()
@@ -1168,6 +1171,7 @@ class PennyWidgetIntentTest {
         }
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
         composeRule.onNodeWithTag("amount_key_1").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Dirty widget draft")
 
         scenario.onActivity { activity ->
@@ -1182,6 +1186,7 @@ class PennyWidgetIntentTest {
         }
         composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
         composeRule.onNodeWithText("Discard").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
         )

@@ -231,6 +231,7 @@ class Phase2AsyncEdgeTest {
 
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_5").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Interrupted save")
         composeRule.onNodeWithTag("save_transaction_button").performClick()
         composeRule.waitUntil(5_000) { firstStarted.isCompleted }
@@ -264,10 +265,13 @@ class Phase2AsyncEdgeTest {
 
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_5").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Retry Cafe")
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 
-        composeRule.onNodeWithText("Could not save transaction.").assertIsDisplayed()
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithText("Could not save transaction.").assertIsDisplayed() }.isSuccess
+        }
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_field").assertTextContains("Retry Cafe")
         composeRule.onNodeWithTag("save_transaction_button").assertIsEnabled()
@@ -303,6 +307,7 @@ class Phase2AsyncEdgeTest {
 
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_5").performClick()
+        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Saved Cafe")
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 
