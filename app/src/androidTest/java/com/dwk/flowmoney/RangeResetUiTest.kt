@@ -98,14 +98,14 @@ class RangeResetUiTest {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
         releaseReset.complete(Unit)
         composeRule.waitUntil(5_000) {
             gateway.rows.value == listOf(outside) && widgetRefreshes.get() == 1
         }
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
-        composeRule.onNodeWithTag("data_sheet_modal").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_screen").assertDoesNotExist()
         composeRule.onNodeWithTag("app_snackbar_host").assertIsDisplayed()
         composeRule.onNodeWithText("Undo").assertIsDisplayed()
         composeRule.runOnIdle {
@@ -157,7 +157,7 @@ class RangeResetUiTest {
                 .fetchSemanticsNode()
                 .config[SemanticsActions.OnClick]
                 .action!!
-        composeRule.onNodeWithTag("tab_transactions").performClick()
+        composeRule.onNodeWithTag("tab_activity").performClick()
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_${editorTarget.id}"))
         composeRule.onNodeWithTag("transaction_content_${editorTarget.id}").performClick()
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
@@ -244,7 +244,7 @@ class RangeResetUiTest {
 
         composeRule.onNodeWithText("Penny data changed. Review the updated count and confirm again.").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeRule.waitUntil(5_000) { gateway.lastCountResult?.affectedCount == 2L }
         composeRule
             .onNodeWithTag("data_sheet_list")
@@ -285,7 +285,7 @@ class RangeResetUiTest {
             .onNodeWithText("These days moved outside SimpleFIN's current 45-day window. Choose the days again.")
             .assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeRule
             .onNodeWithTag("data_sheet_list")
             .performScrollToNode(hasTestTag("simplefin_reset_days_count"))
@@ -319,11 +319,11 @@ class RangeResetUiTest {
             .onNodeWithText("Could not reset these days. Your Penny data was not changed.")
             .assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirm_button").assertIsEnabled()
         composeRule.onNodeWithTag("simplefin_reset_days_cancel_button").assertIsEnabled().performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
         assertEquals(listOf(inRange), gateway.rows.value)
         assertEquals(0, widgetRefreshes.get())
@@ -370,7 +370,7 @@ class RangeResetUiTest {
         }
         if (restoration == null) composeRule.setContent(content) else restoration.setContent(content)
         composeRule.waitUntil(5_000) {
-            runCatching { composeRule.onNodeWithText("Penny").assertIsDisplayed() }.isSuccess
+            runCatching { composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed() }.isSuccess
         }
     }
 
@@ -378,7 +378,7 @@ class RangeResetUiTest {
         gateway: FakeRangeGateway,
         expectedAffectedCount: Long,
     ) {
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule
             .onNodeWithTag("data_sheet_list")
             .performScrollToNode(hasTestTag("simplefin_reset_days_picker_button"))

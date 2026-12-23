@@ -2,7 +2,6 @@ package com.dwk.flowmoney
 
 import android.view.KeyEvent
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,61 +41,33 @@ class ExpressiveCompatUiTest {
     @get:Rule val composeRule = createComposeRule()
 
     @Test
-    fun overviewTopAppBarKeepsCopyAndDataActionAtCompactLargeFont() {
-        var dataClicks = 0
+    fun homeHeaderKeepsStatusAndSettingsActionAtCompactLargeFont() {
+        var settingsClicks = 0
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(320.dp, 360.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
-                    FlowMoneyTheme {
-                        PennyTopAppBar(
-                            status = { Text("Disconnected") },
-                            onData = { dataClicks++ },
-                        )
-                    }
+                    FlowMoneyTheme { SyncHeader(onData = { settingsClicks++ }) }
                 }
             }
         }
 
-        composeRule.onNodeWithText("Penny").assertIsDisplayed()
-        composeRule.onNodeWithText("Disconnected").assertIsDisplayed()
-        composeRule.onNodeWithText("Data").assertIsDisplayed().performClick()
-        composeRule.runOnIdle { assertEquals(1, dataClicks) }
+        composeRule.onNodeWithText("July").assertIsDisplayed()
+        composeRule.onNodeWithText("No bank", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("open_settings").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(1, settingsClicks) }
     }
 
-    @Test
-    fun appLabelAndDataShareTheSameCompactTopBarRow() {
-        composeRule.setContent {
-            FlowMoneyTheme {
-                FlowMoneyTopAppBar(
-                    onData = {},
-                )
-            }
-        }
-
-        val pennyBounds = composeRule.onNodeWithText("Penny").fetchSemanticsNode().boundsInRoot
-        val dataBounds = composeRule.onNodeWithText("Data").fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "Penny and Data should share one row: ${pennyBounds.center.y} vs ${dataBounds.center.y}",
-            kotlin.math.abs(pennyBounds.center.y - dataBounds.center.y) <= 8f,
-        )
-        composeRule.onNodeWithTag("sync_health_action").assertIsDisplayed()
-    }
-
-    @Test fun statusUsesMeasuredSecondRowWithoutTruncation() {
+    @Test fun statusStaysUntruncatedInsideTheHeaderWithFullTargets() {
         var width by mutableStateOf(300)
         var scale by mutableStateOf(1.5f)
         var pending by mutableStateOf(false)
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme {
-                        FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(isConnectionPending = pending))
-                    }
+                    FlowMoneyTheme { SyncHeader(onData = {}, simpleFin = SimpleFinUiState(isConnectionPending = pending)) }
                 }
             }
         }
-        var sawSingle = false
-        var sawSecond = false
         for (screenWidth in listOf(300, 360)) for (fontScale in listOf(1.5f, 2f)) for (isPending in listOf(false, true)) {
             composeRule.runOnIdle { width = screenWidth; scale = fontScale; pending = isPending }
             val text = composeRule.onNodeWithText(if (isPending) "Pending" else "No bank", useUnmergedTree = true).assertIsDisplayed()
@@ -104,26 +75,15 @@ class ExpressiveCompatUiTest {
             text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertFalse("$screenWidth/$fontScale overflow: ${layouts.single()}", layouts.single().hasVisualOverflow)
             assertFalse(layouts.single().isLineEllipsized(0))
-            val title = composeRule.onNodeWithText("Penny").fetchSemanticsNode().boundsInRoot
             val statusNode = composeRule.onNodeWithTag("sync_health_action").assertIsDisplayed().fetchSemanticsNode()
             val status = statusNode.boundsInRoot
-            val data = composeRule.onNodeWithTag("top_bar_data").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            composeRule.onNodeWithTag("add_transaction_fab").assertDoesNotExist()
+            val settings = composeRule.onNodeWithTag("open_settings").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val bar = composeRule.onNodeWithTag("penny_top_bar").fetchSemanticsNode().boundsInRoot
             val density = statusNode.layoutInfo.density.density
-            listOf(status, data).forEach { assertTrue("target $it density=$density", it.width / density >= 47.5f && it.height / density >= 47.5f) }
-            assertTrue(kotlin.math.abs(title.center.y - data.center.y) < 8f)
-            assertTrue(status.left >= bar.left && status.right <= bar.right && status.top >= bar.top && status.bottom <= bar.bottom)
-            val fits = composeRule.onNodeWithTag("penny_brand").fetchSemanticsNode().boundsInRoot.width + status.width + data.width + 20f * density <= bar.width + 1f
-            if (fits) { sawSingle = true; assertTrue("should fit in one row", status.top < title.bottom) }
-            else {
-                sawSecond = true
-                assertTrue("should move to second row", status.top >= data.bottom)
-                assertTrue("second-row status needs end inset", bar.right - status.right >= 15f * density)
-            }
+            listOf(status, settings).forEach { assertTrue("target $it density=$density", it.width / density >= 47.5f && it.height / density >= 47.5f) }
+            assertTrue(status.right <= settings.left + 1f)
+            listOf(status, settings).forEach { assertTrue("$it escapes $bar", it.left >= bar.left && it.right <= bar.right && it.top >= bar.top && it.bottom <= bar.bottom) }
         }
-        assertTrue("expected a fitting configuration", sawSingle)
-        assertTrue("expected a non-fitting configuration", sawSecond)
     }
 
     @Test
@@ -135,15 +95,15 @@ class ExpressiveCompatUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
                     FlowMoneyTheme {
-                        FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
+                        SyncHeader(onData = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
                     }
                 }
             }
         }
         val cases = listOf(
             SimpleFinProfileEntity(automaticSyncsPerDay = 4) to ("Sync now" to "Not synced yet; sync now"),
-            SimpleFinProfileEntity(automaticSyncsPerDay = 4, lastSuccessfulSyncAtEpochMillis = now) to ("Synced" to "Sync completed; cooling down until ${Instant.ofEpochMilli(now + automaticSyncIntervalMillis(4)).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MMM d, h:mm a"))}; open Data"),
-            SimpleFinProfileEntity(automaticSyncsPerDay = 1, lastSuccessfulSyncAtEpochMillis = now - automaticSyncIntervalMillis(1)) to ("Sync now" to "Sync due; automatic sync is once daily; open Data to change cadence"),
+            SimpleFinProfileEntity(automaticSyncsPerDay = 4, lastSuccessfulSyncAtEpochMillis = now) to ("Synced" to "Sync completed; cooling down until ${Instant.ofEpochMilli(now + automaticSyncIntervalMillis(4)).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MMM d, h:mm a"))}; open Settings"),
+            SimpleFinProfileEntity(automaticSyncsPerDay = 1, lastSuccessfulSyncAtEpochMillis = now - automaticSyncIntervalMillis(1)) to ("Sync now" to "Sync due; automatic sync is once daily; open Settings to change cadence"),
         )
         for (fontScale in listOf(1f, 1.5f, 2f)) for ((value, expected) in cases) {
             composeRule.runOnIdle { scale = fontScale; profile = value }

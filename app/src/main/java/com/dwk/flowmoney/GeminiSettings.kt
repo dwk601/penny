@@ -1,5 +1,12 @@
 package com.dwk.flowmoney
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -113,4 +120,65 @@ internal fun GeminiCategorizeCard(
             }
         }
     }
+}
+
+/** Owns the Gemini card's state and operations; [visible] is whether Settings is shown. */
+@Composable
+internal fun rememberGeminiCard(
+    visible: Boolean,
+    enabled: Boolean,
+    showMessage: suspend (String) -> Unit,
+): Pair<GeminiCardState, GeminiCardActions> {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var keySaved by remember { mutableStateOf<Boolean?>(null) }
+    var status by remember { mutableStateOf(GeminiRunStatus()) }
+
+    // Reloads when a data operation ends, because a sync records a new run.
+    LaunchedEffect(visible, enabled) {
+        if (!visible) {
+            keySaved = null
+        } else if (enabled) {
+            val (hasKey, lastRun) =
+                withContext(Dispatchers.IO) { GeminiApiKeyStore(context).hasKey() to GeminiRunStatusStore(context).load() }
+            keySaved = hasKey
+            status = lastRun
+        }
+    }
+
+    fun change(
+        hasKey: Boolean,
+        success: String,
+        failure: String,
+        write: () -> Unit,
+    ) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    write()
+                    GeminiRunStatusStore(context).clear()
+                }
+                keySaved = hasKey
+                status = GeminiRunStatus()
+                showMessage(success)
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                showMessage(failure)
+            }
+        }
+    }
+
+    return GeminiCardState(keySaved = keySaved, status = status) to
+        GeminiCardActions(
+            saveKey = { key ->
+                change(true, "Gemini key saved. Auto-categorize runs after each sync.", "Could not save Gemini key") {
+                    GeminiApiKeyStore(context).save(key.trim())
+                }
+            },
+            clearKey = {
+                change(false, "Gemini key removed. Auto-categorize off.", "Could not remove Gemini key") {
+                    GeminiApiKeyStore(context).delete()
+                }
+            },
+        )
 }

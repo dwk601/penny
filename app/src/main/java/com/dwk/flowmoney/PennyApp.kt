@@ -1,5 +1,11 @@
 package com.dwk.flowmoney
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import android.content.ComponentName
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -7,12 +13,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +25,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -32,13 +35,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -125,10 +126,10 @@ private data class PendingDeleteRequest(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FlowMoneyApp(
+internal fun FlowMoneyApp(
     viewModel: MainViewModel,
-    openAddSheetRequest: Int = 0,
-    openOverviewRequest: Int = 0,
+    destination: PennyDestination? = null,
+    onDestinationHandled: () -> Unit = {},
     transactionWidgetRefresh: suspend (Context) -> Unit = ::refreshPennyWidgets,
     coldStartSimpleFinSync: suspend () -> SimpleFinSyncResult? = viewModel::syncSimpleFinIfStale,
     connectSimpleFin: suspend (String) -> SimpleFinSyncResult = viewModel::connectSimpleFin,
@@ -156,9 +157,6 @@ fun FlowMoneyApp(
     val syncHealthNow = rememberSyncHealthNow(syncHealthClock, uiState.simpleFin.profile)
     var showSheet by rememberSaveable { mutableStateOf(false) }
     var editorSessionId by rememberSaveable { mutableStateOf(0) }
-    var showDataSheet by rememberSaveable { mutableStateOf(false) }
-    var geminiKeySaved by remember { mutableStateOf<Boolean?>(null) }
-    var geminiStatus by remember { mutableStateOf(GeminiRunStatus()) }
     var navigationState by rememberSaveable(stateSaver = DashboardNavigationStateSaver) {
         mutableStateOf(DashboardNavigationState())
     }
@@ -168,7 +166,11 @@ fun FlowMoneyApp(
     var persistenceBusy by remember { mutableStateOf(false) }
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     var pendingWidgetQuickAddAfterDiscard by rememberSaveable { mutableStateOf(false) }
-    var lastHandledOpenAddSheetRequest by remember { mutableStateOf(0) }
+    var pendingQuickAddCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var activityFilter by rememberSaveable(stateSaver = TransactionFilter.Saver) { mutableStateOf(TransactionFilter()) }
+    var limitTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val preferences = remember(context) { PennyPreferences.get(context) }
+    val settings by preferences.settings.collectAsStateWithLifecycle()
     var dataOperation by remember { mutableStateOf<DataOperation?>(null) }
     var showDisconnectConfirmation by rememberSaveable { mutableStateOf(false) }
     var resetDaysConfirmation by remember { mutableStateOf<ResetDaysRequest?>(null) }
@@ -178,35 +180,16 @@ fun FlowMoneyApp(
     var pendingMerchantRuleConflict by remember { mutableStateOf<PendingMerchantRuleConflictRequest?>(null) }
     var pendingDeleteRequest by remember { mutableStateOf<PendingDeleteRequest?>(null) }
     val selectedTab = navigationState.selectedTab
+    val route = navigationState.route
+    val showSettings = route == PennyRoute.Settings
     val editorDirty = editorDraft != originalEditorDraft
     val editorMutationBusy = persistenceBusy || viewModelMutationBusy
     val latestEditorDirty by rememberUpdatedState(editorDirty)
     val latestEditorMutationBusy by rememberUpdatedState(editorMutationBusy)
 
-    LaunchedEffect(openOverviewRequest) {
-        if (openOverviewRequest > 0) {
-            navigationState =
-                navigationState.copy(
-                    selectedTab = DashboardTab.Overview,
-                    coldStartRoutingHandled = true,
-                    externalRouteHandled = true,
-                )
-        }
-    }
-
-    LaunchedEffect(openAddSheetRequest) {
-        if (openAddSheetRequest > 0) {
-            navigationState =
-                navigationState.copy(
-                    coldStartRoutingHandled = true,
-                    externalRouteHandled = true,
-                )
-        }
-    }
-
-    LaunchedEffect(viewModel, uiState.isLoading, showDataSheet) {
+    LaunchedEffect(viewModel, uiState.isLoading, showSettings) {
         merchantRules = null
-        if (!uiState.isLoading && showDataSheet) {
+        if (!uiState.isLoading && showSettings) {
             viewModel.merchantRules.collect { rules -> merchantRules = rules }
         }
     }
@@ -294,22 +277,34 @@ fun FlowMoneyApp(
         }
     }
 
-    LaunchedEffect(openAddSheetRequest, uiState.isLoading) {
-        if (!uiState.isLoading && openAddSheetRequest > lastHandledOpenAddSheetRequest) {
-            while (lastHandledOpenAddSheetRequest < openAddSheetRequest) {
-                lastHandledOpenAddSheetRequest += 1
-                if (showSheet && editorDirty) {
-                    pendingWidgetQuickAddAfterDiscard = true
-                    showDiscardDialog = true
-                } else {
-                    editorId = null
-                    editorDraft = widgetQuickAddDraft(uiState.suggestionHistory)
-                    originalEditorDraft = editorDraft
-                    editorSessionId += 1
-                    showSheet = true
-                }
+    fun openQuickAdd(category: String?) {
+        editorId = null
+        val draft = widgetQuickAddDraft(uiState.suggestionHistory)
+        editorDraft = category?.let { draft.copy(category = it) } ?: draft
+        originalEditorDraft = editorDraft
+        editorSessionId += 1
+        showSheet = true
+    }
+
+    LaunchedEffect(destination, uiState.isLoading) {
+        val requested = destination ?: return@LaunchedEffect
+        navigationState = navigationState.open(requested, YearMonth.from(uiState.budget.today))
+        if (requested is PennyDestination.AddTransaction) {
+            // Suggestions need the loaded history.
+            if (uiState.isLoading) return@LaunchedEffect
+            limitTarget = null
+            if (showSheet && editorDirty) {
+                pendingQuickAddCategory = requested.category
+                pendingWidgetQuickAddAfterDiscard = true
+                showDiscardDialog = true
+            } else {
+                openQuickAdd(requested.category)
             }
+        } else {
+            limitTarget = null
+            if (showSheet && !editorDirty) showSheet = false
         }
+        onDestinationHandled()
     }
 
     LaunchedEffect(Unit) {
@@ -377,14 +372,6 @@ fun FlowMoneyApp(
         }
     }
 
-    fun openNewTransactionEditor() {
-        editorId = null
-        editorDraft = widgetQuickAddDraft(uiState.suggestionHistory)
-        originalEditorDraft = editorDraft
-        editorSessionId += 1
-        showSheet = true
-    }
-
     fun openTransactionEditor(transaction: Transaction) {
         editorId = transaction.id
         editorDraft = transaction.toEditorDraft()
@@ -395,7 +382,8 @@ fun FlowMoneyApp(
 
     fun requestEditorDismissal() {
         if (persistenceBusy || viewModel.mutationBusy.value) return
-        if (editorDirty) showDiscardDialog = true else showSheet = false
+        // Read live: the sheet can hold an earlier composition's reference to this function.
+        if (editorDraft != originalEditorDraft) showDiscardDialog = true else showSheet = false
     }
 
     fun requestDelete(
@@ -606,6 +594,47 @@ fun FlowMoneyApp(
         }
     }
 
+    fun changeLimit(
+        target: BudgetTarget,
+        limitCents: Long?,
+    ) {
+        limitTarget = null
+        val name = (target as? BudgetTarget.Category)?.name
+        scope.launch {
+            try {
+                val token =
+                    if (limitCents == null) viewModel.removeLimit(target) else viewModel.setLimit(target, limitCents)
+                val subject = name?.let { "$it limit" } ?: "Monthly budget"
+                val message =
+                    if (limitCents == null) "$subject removed" else "$subject set to ${MoneyFormatter.formatUsd(limitCents)}"
+                val result =
+                    snackbarHostState.showSnackbar(message = message, actionLabel = "Undo", duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) viewModel.undoLimit(token)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Throwable) {
+                snackbarHostState.showSnackbar("Could not change the budget.")
+            }
+        }
+    }
+
+    fun acceptSuggestions(categoriesById: Map<String, String>) {
+        if (categoriesById.isEmpty() || persistenceBusy || viewModel.mutationBusy.value) return
+        scope.launch {
+            try {
+                val token = viewModel.acceptSuggestions(categoriesById)
+                val count = categoriesById.size
+                offerReviewUndo("Accepted $count ${if (count == 1) "suggestion" else "suggestions"}") {
+                    viewModel.restoreReview(token)
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Throwable) {
+                snackbarHostState.showSnackbar("Could not accept suggestions.")
+            }
+        }
+    }
+
     fun requestManualSimpleFinSync(hostState: SnackbarHostState = snackbarHostState) {
         if (dataOperation != null) return
         dataOperation = DataOperation.Sync
@@ -623,9 +652,6 @@ fun FlowMoneyApp(
                 message = "Bank sync failed"
             } finally {
                 dataOperation = null
-                if (showDataSheet) {
-                    geminiStatus = withContext(Dispatchers.IO) { GeminiRunStatusStore(context).load() }
-                }
             }
             hostState.showSnackbar(message)
         }
@@ -706,98 +732,425 @@ fun FlowMoneyApp(
             }
         }
 
-    BackHandler(enabled = selectedTab == DashboardTab.Review) {
-        navigationState = navigationState.copy(selectedTab = navigationState.reviewOriginTab)
+    fun openRoute(pushed: PennyRoute) {
+        navigationState = navigationState.push(pushed).copy(coldStartRoutingHandled = true)
     }
+
+    fun openActivity(filter: TransactionFilter) {
+        activityFilter = filter
+        navigationState = navigationState.selectTab(DashboardTab.Activity)
+    }
+
+    fun goBack() {
+        navigationState = navigationState.back()
+    }
+
+    val openSettings = { openRoute(PennyRoute.Settings) }
+    val openReview = { openRoute(PennyRoute.Review) }
+    val openCategory = { category: CategoryKey, month: YearMonth -> openRoute(PennyRoute.CategoryDetail(category, month)) }
+    val openLimit = { target: BudgetTarget -> limitTarget = (target as? BudgetTarget.Category)?.name.orEmpty() }
+    val syncHealth = syncHealthUiState(uiState.simpleFin, dataOperation, syncHealthNow)
+    val (geminiState, geminiActions) =
+        rememberGeminiCard(
+            visible = showSettings,
+            enabled = dataOperation == null,
+            showMessage = { dataSnackbarHostState.showSnackbar(it) },
+        )
+
+    val settingsActions =
+        SettingsActions(
+            deleteMerchantRule = deleteMerchantRule@{ normalizedKey ->
+                if (dataOperation != null) return@deleteMerchantRule
+                dataOperation = DataOperation.DeleteMerchantRule
+                scope.launch {
+                    val message =
+                        try {
+                            if (viewModel.deleteMerchantRule(normalizedKey) == null) {
+                                "Merchant rule was already removed"
+                            } else {
+                                "Merchant rule deleted"
+                            }
+                        } catch (failure: CancellationException) {
+                            throw failure
+                        } catch (_: Throwable) {
+                            "Could not delete merchant rule"
+                        } finally {
+                            dataOperation = null
+                        }
+                    dataSnackbarHostState.showSnackbar(message)
+                }
+            },
+            openSetup = openSetup@{
+                if (dataOperation != null) return@openSetup
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SimpleFinCreateUrl))
+                runCatching { context.startActivity(intent) }
+                    .onFailure { scope.launch { dataSnackbarHostState.showSnackbar("Could not open SimpleFIN") } }
+            },
+            connect = connect@{ token ->
+                if (dataOperation != null) return@connect
+                dataOperation = DataOperation.Connect
+                scope.launch {
+                    var message = "Bank connection failed"
+                    try {
+                        val result = connectSimpleFin(token)
+                        if (result is SimpleFinSyncResult.Success && (result.inserted > 0 || result.updated > 0)) {
+                            bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
+                        }
+                        message = result.connectionSnackbarMessage()
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (_: Throwable) {
+                        message = "Bank connection failed"
+                    } finally {
+                        dataOperation = null
+                    }
+                    dataSnackbarHostState.showSnackbar(message)
+                }
+            },
+            retryConnection = retryConnection@{
+                if (dataOperation != null) return@retryConnection
+                dataOperation = DataOperation.Connect
+                scope.launch {
+                    var message = "Bank connection failed"
+                    try {
+                        val result = retryPendingSimpleFinConnection()
+                        if (result is SimpleFinSyncResult.Success && (result.inserted > 0 || result.updated > 0)) {
+                            bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
+                        }
+                        message = result.connectionSnackbarMessage()
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (_: Throwable) {
+                        message = "Bank connection failed"
+                    } finally {
+                        dataOperation = null
+                    }
+                    dataSnackbarHostState.showSnackbar(message)
+                }
+            },
+            cancelPendingConnection = cancelPendingConnection@{
+                if (dataOperation != null) return@cancelPendingConnection
+                dataOperation = DataOperation.StartOver
+                scope.launch {
+                    var message = "Could not start over SimpleFIN"
+                    try {
+                        cancelPendingSimpleFinConnection()
+                        message = "SimpleFIN connection canceled"
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (_: Throwable) {
+                        message = "Could not start over SimpleFIN"
+                    } finally {
+                        dataOperation = null
+                    }
+                    dataSnackbarHostState.showSnackbar(message)
+                }
+            },
+            syncNow = { requestManualSimpleFinSync(dataSnackbarHostState) },
+            changeSyncsPerDay = changeSyncsPerDay@{ count ->
+                if (dataOperation != null) return@changeSyncsPerDay
+                dataOperation = DataOperation.UpdateAutomaticSyncs
+                scope.launch {
+                    var message = "Could not update automatic sync schedule"
+                    try {
+                        viewModel.updateAutomaticSyncsPerDay(count)
+                        message = "Automatic syncs set to $count per day"
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (failure: Throwable) {
+                        message = automaticSyncScheduleUpdateFailureMessage(failure)
+                    } finally {
+                        dataOperation = null
+                    }
+                    dataSnackbarHostState.showSnackbar(message)
+                }
+            },
+            changeSyncTime = changeSyncTime@{ time ->
+                if (dataOperation != null) return@changeSyncTime
+                dataOperation = DataOperation.UpdateAutomaticSyncs
+                scope.launch {
+                    var message = "Could not update automatic sync schedule"
+                    try {
+                        viewModel.updateAutomaticSyncTime(time)
+                        message =
+                            if (time == null) {
+                                "Automatic sync time cleared"
+                            } else {
+                                "Automatic sync time set to ${time.format(TimeFormatter)}"
+                            }
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (failure: Throwable) {
+                        message = automaticSyncScheduleUpdateFailureMessage(failure)
+                    } finally {
+                        dataOperation = null
+                    }
+                    dataSnackbarHostState.showSnackbar(message)
+                }
+            },
+            countResetDays = viewModel::countRange,
+            resetDays = { range, zoneId, count ->
+                if (dataOperation == null && pendingRangeReset == null) {
+                    resetDaysFailure = null
+                    resetDaysConfirmation = ResetDaysRequest(range, zoneId, count)
+                }
+            },
+            importCsv = {
+                if (dataOperation == null) {
+                    dataOperation = DataOperation.Import
+                    runCatching {
+                        importLauncher.launch(arrayOf("text/*", "text/csv", "application/csv"))
+                    }.onFailure {
+                        dataOperation = null
+                        scope.launch { dataSnackbarHostState.showSnackbar("Import failed") }
+                    }
+                }
+            },
+            exportCsv = {
+                if (dataOperation == null) {
+                    dataOperation = DataOperation.Export
+                    runCatching {
+                        exportLauncher.launch("penny-${LocalDate.now()}.csv")
+                    }.onFailure {
+                        dataOperation = null
+                        scope.launch { dataSnackbarHostState.showSnackbar("Export failed") }
+                    }
+                }
+            },
+            disconnect = {
+                if (dataOperation == null) showDisconnectConfirmation = true
+            },
+            back = {
+                if (dataOperation == null) goBack()
+            },
+            chooseTheme = preferences::setThemeMode,
+            setHideWidgetAmounts = { hidden ->
+                preferences.setHideWidgetAmounts(hidden)
+                scope.launch { bestEffortWidgetRefresh { transactionWidgetRefresh(context) } }
+            },
+            addWidget = {
+                val provider = ComponentName(context, PennyWidgetProvider::class.java)
+                if (!AppWidgetManager.getInstance(context).requestPinAppWidget(provider, null, null)) {
+                    scope.launch { dataSnackbarHostState.showSnackbar("Could not add the widget") }
+                }
+            },
+            gemini = geminiActions,
+        )
+
+    val canAddWidget = remember(context) { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
+    val openNewTransaction = { openQuickAdd(null) }
+    val stateHolder = rememberSaveableStateHolder()
+    val liveStateKeys = navigationState.stack.map(PennyRoute::encode)
+    var savedStateKeys by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(liveStateKeys) {
+        (savedStateKeys - liveStateKeys.toSet()).forEach(stateHolder::removeState)
+        savedStateKeys = liveStateKeys
+    }
+
+    // Declared before the screens so that their own back handling takes priority.
+    BackHandler(enabled = navigationState.canGoBack) { goBack() }
 
     AdaptiveFlowMoneyShell(
         selectedTab = selectedTab,
-        reviewOriginTab = navigationState.reviewOriginTab,
-        snackbarHostState = snackbarHostState,
-        onTabSelected = { tab ->
-            navigationState =
-                navigationState.copy(
-                    selectedTab = tab,
-                    userSelectedBeforeLoading =
-                        navigationState.userSelectedBeforeLoading || !navigationState.coldStartRoutingHandled,
-                )
-        },
-        onAddTransaction = ::openNewTransactionEditor,
-        onData = { showDataSheet = true },
-        simpleFin = uiState.simpleFin,
-        operation = dataOperation,
-        syncHealthNowEpochMillis = syncHealthNow,
-        onManualSync = ::requestManualSimpleFinSync,
+        pushed = route != null,
+        snackbarHostState = if (showSettings) dataSnackbarHostState else snackbarHostState,
+        onTabSelected = { tab -> navigationState = navigationState.selectTab(tab) },
+        onAddTransaction = openNewTransaction,
         modifier =
             Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
     ) { padding ->
-        FlowMoneyScreen(
-            uiState = uiState,
-            selectedTab = selectedTab,
-            onChartRangeModeSelected = viewModel::setChartRangeMode,
-            onSelectedMonthChange = viewModel::setSelectedMonth,
-            onEdit = ::openTransactionEditor,
-            onViewAllTransactions = {
-                navigationState = navigationState.copy(selectedTab = DashboardTab.Transactions)
-            },
-            onDelete = ::requestDelete,
-            onAddTransaction = null, // The shell owns Add, including on empty screens.
-            onData = { showDataSheet = true },
-            onReview = {
-                navigationState =
-                    navigationState.copy(
-                        selectedTab = DashboardTab.Review,
-                        reviewOriginTab = selectedTab.takeUnless { it == DashboardTab.Review } ?: DashboardTab.Overview,
-                        coldStartRoutingHandled = true,
+        if (uiState.isLoading) {
+            LoadingState(Modifier.fillMaxSize().padding(padding))
+            return@AdaptiveFlowMoneyShell
+        }
+        PennyDestinationContent(route?.encode() ?: selectedTab.name, stateHolder) { key ->
+            val modifier = Modifier.fillMaxSize().consumeWindowInsets(padding)
+            when (val pushed = PennyRoute.decode(key)) {
+                null ->
+                    when (DashboardTab.valueOf(key)) {
+                        DashboardTab.Home ->
+                            HomeScreen(
+                                state =
+                                    HomeState(
+                                        selectedMonth = uiState.selectedMonth,
+                                        availableMonths = uiState.availableMonths,
+                                        overview = uiState.overview,
+                                        budget = uiState.budget,
+                                        simpleFin = uiState.simpleFin,
+                                        syncHealth = syncHealth,
+                                        syncBusy = dataOperation != null,
+                                        busy = editorMutationBusy,
+                                    ),
+                                actions =
+                                    HomeActions(
+                                        openSettings = openSettings,
+                                        openReview = openReview,
+                                        openActivity = ::openActivity,
+                                        openBudgets = { navigationState = navigationState.selectTab(DashboardTab.Budgets) },
+                                        openCategory = openCategory,
+                                        openLimit = openLimit,
+                                        addTransaction = openNewTransaction,
+                                        editTransaction = ::openTransactionEditor,
+                                        deleteTransaction = ::requestDelete,
+                                        acceptSuggestion = { row, category ->
+                                            categorizeAndReview(row, category, useForFuture = false, undoDuration = SnackbarDuration.Long)
+                                        },
+                                        selectMonth = viewModel::setSelectedMonth,
+                                        retrySync = { requestManualSimpleFinSync() },
+                                    ),
+                                contentPadding = padding,
+                                modifier = modifier,
+                            )
+                        DashboardTab.Activity ->
+                            ActivityScreen(
+                                state = ActivityState(uiState.sortedTransactions, uiState.simpleFin.accounts, activityFilter),
+                                actions =
+                                    ActivityActions(
+                                        changeFilter = { activityFilter = it },
+                                        editTransaction = ::openTransactionEditor,
+                                        deleteTransaction = ::requestDelete,
+                                        openSettings = openSettings,
+                                    ),
+                                contentPadding = padding,
+                                modifier = modifier,
+                            )
+                        DashboardTab.Budgets ->
+                            BudgetsScreen(
+                                state = BudgetsState(uiState.budget),
+                                actions = BudgetsActions(openLimit, openCategory, openReview),
+                                contentPadding = padding,
+                                modifier = modifier,
+                            )
+                        DashboardTab.Insights ->
+                            InsightsScreen(
+                                state =
+                                    InsightsState(
+                                        transactions = uiState.sortedTransactions,
+                                        rangeTransactions = uiState.rangeTransactions,
+                                        metrics = uiState.metrics,
+                                        dailySpending = uiState.dailySpending,
+                                        categoryTotals = uiState.categoryTotals,
+                                        dateRange = uiState.dateRange,
+                                        chartRangeMode = uiState.chartRangeMode,
+                                        selectedMonth = uiState.selectedMonth,
+                                        availableMonths = uiState.availableMonths,
+                                        overview = uiState.overview,
+                                        pendingReviewSummary = uiState.pendingReviewSummary,
+                                    ),
+                                actions =
+                                    InsightsActions(
+                                        selectRange = viewModel::setChartRangeMode,
+                                        selectMonth = viewModel::setSelectedMonth,
+                                        editTransaction = ::openTransactionEditor,
+                                        openReview = openReview,
+                                        openCategory = openCategory,
+                                        openActivity = ::openActivity,
+                                    ),
+                                contentPadding = padding,
+                                modifier = modifier,
+                            )
+                    }
+                PennyRoute.Review ->
+                    ReviewScreen(
+                        state =
+                            ReviewState(
+                                queue = uiState.overview.review,
+                                suggestions = uiState.overview.suggestions,
+                                history = uiState.suggestionHistory,
+                                busy = editorMutationBusy,
+                            ),
+                        actions =
+                            ReviewActions(
+                                back = ::goBack,
+                                editTransaction = ::openTransactionEditor,
+                                categorize = ::categorizeAndReview,
+                                bulkCategorize = ::bulkCategorizeAndReview,
+                                acceptAsOther = ::bulkAcceptAsOther,
+                                acceptSuggestions = ::acceptSuggestions,
+                                openBudgets = { navigationState = navigationState.selectTab(DashboardTab.Budgets) },
+                                openHome = { navigationState = navigationState.selectTab(DashboardTab.Home) },
+                            ),
+                        contentPadding = padding,
+                        modifier = modifier,
                     )
-            },
-            onCategorizeReview = ::categorizeAndReview,
-            onOverviewReview = { row, category ->
-                categorizeAndReview(row, category, useForFuture = false, undoDuration = SnackbarDuration.Long)
-            },
-            onBulkCategorizeReview = ::bulkCategorizeAndReview,
-            onBulkAcceptOther = ::bulkAcceptAsOther,
-            reviewOperationBusy = editorMutationBusy,
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
+                PennyRoute.Settings ->
+                    SettingsScreen(
+                        state =
+                            SettingsState(
+                                simpleFin = uiState.simpleFin,
+                                operation = dataOperation,
+                                merchantRules = merchantRules,
+                                rangeResetPending = pendingRangeReset != null,
+                                resetDaysRecountRequest = resetDaysRecountRequest,
+                                resetDaysReselectRequest = resetDaysReselectRequest,
+                                resetDaysClock = resetDaysClock,
+                                resetDaysZoneId = resetDaysZoneId,
+                                themeMode = settings.themeMode,
+                                hideWidgetAmounts = settings.hideWidgetAmounts,
+                                canAddWidget = canAddWidget,
+                                gemini = geminiState,
+                            ),
+                        actions = settingsActions,
+                        contentPadding = padding,
+                        modifier = modifier,
+                    )
+                is PennyRoute.CategoryDetail ->
+                    CategoryDetailScreen(
+                        state = CategoryDetailState(pushed.category, pushed.month, uiState.sortedTransactions, uiState.budget),
+                        actions =
+                            CategoryDetailActions(
+                                back = ::goBack,
+                                editTransaction = ::openTransactionEditor,
+                                deleteTransaction = ::requestDelete,
+                                openReview = openReview,
+                                openLimit = openLimit,
+                            ),
+                        contentPadding = padding,
+                        modifier = modifier,
+                    )
+            }
+        }
+    }
+
+    limitTarget?.let { name ->
+        val target = if (name.isEmpty()) BudgetTarget.Overall else BudgetTarget.Category(name)
+        LimitSheet(
+            state = LimitState(target, uiState.budget, editorMutationBusy),
+            actions =
+                LimitActions(
+                    setLimit = { cents -> changeLimit(target, cents) },
+                    removeLimit = { changeLimit(target, null) },
+                    openTransactions = {
+                        limitTarget = null
+                        if (target is BudgetTarget.Category) {
+                            openCategory(CategoryKey.Named(target.name), uiState.budget.month)
+                        } else {
+                            openActivity(TransactionFilter(time = TransactionTimeFilter.Month, type = TransactionTypeFilter.Expense))
+                        }
+                    },
+                    dismiss = { limitTarget = null },
+                ),
         )
     }
 
     if (showSheet) {
         key(editorSessionId) {
-            val editorSheetState =
-                rememberModalBottomSheetState(
-                    skipPartiallyExpanded = true,
-                    confirmValueChange = { target ->
-                        if (
-                            target == androidx.compose.material3.SheetValue.Hidden &&
-                            latestEditorDirty &&
-                            !latestEditorMutationBusy
-                        ) {
-                            showDiscardDialog = true
-                            false
-                        } else {
-                            !latestEditorMutationBusy
-                        }
-                    },
-                )
-            ModalBottomSheet(
-                onDismissRequest = ::requestEditorDismissal,
-                sheetState = editorSheetState,
-                containerColor = MaterialTheme.colorScheme.background,
-                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).testTag("editor_sheet"),
-            ) {
-                TransactionEditor(
-                    transaction = editorId?.let { id -> uiState.sortedTransactions.firstOrNull { it.id == id } },
-                    draft = editorDraft,
-                    suggestionHistory = uiState.suggestionHistory,
-                    onDraftChange = { editorDraft = it },
-                    onSave = { transaction ->
+            val edited = editorId?.let { id -> uiState.sortedTransactions.firstOrNull { it.id == id } }
+            TransactionEditorSheet(
+                state =
+                    EditorState(
+                        transaction = edited,
+                        draft = editorDraft,
+                        history = uiState.suggestionHistory,
+                        dirty = editorDirty,
+                        busy = editorMutationBusy,
+                    ),
+                actions =
+                    EditorActions(
+                        changeDraft = { editorDraft = it },
+                    save = { transaction ->
                         if (!persistenceBusy && !viewModel.mutationBusy.value) {
                             val candidateId = editorDraft.id ?: transaction.id
                             val candidateDraft = editorDraft.prepareForEditorSave(candidateId)
@@ -826,7 +1179,7 @@ fun FlowMoneyApp(
                             }
                         }
                     },
-                    onSaveWithFutureRule = { transaction ->
+                    saveWithFutureRule = { transaction ->
                         val candidateId = editorDraft.id ?: transaction.id
                         val candidateDraft = editorDraft.prepareForEditorSave(candidateId)
                         val candidateTransaction = candidateDraft.toTransaction()
@@ -838,315 +1191,38 @@ fun FlowMoneyApp(
                             candidateEditorDraft = candidateDraft,
                         )
                     },
-                    onDelete =
-                        editorId?.let { id ->
-                            uiState.sortedTransactions.firstOrNull { it.id == id }?.let { transaction ->
-                                { requestDelete(transaction, closeEditor = true) }
-                            }
-                        },
-                    onCancel = ::requestEditorDismissal,
-                    persistenceBusy = editorMutationBusy,
-                    modifier = Modifier,
-                )
-            }
+                    delete = edited?.let { transaction -> { requestDelete(transaction, closeEditor = true) } },
+                    dismiss = ::requestEditorDismissal,
+                    ),
+            )
         }
     }
 
     pendingDeleteRequest?.let { request ->
-        AlertDialog(
-            onDismissRequest = {
-                if (!editorMutationBusy) pendingDeleteRequest = null
-            },
-            title = { Text("Delete transaction?") },
-            text = {
-                Text(
-                    "Delete ${request.transaction.deleteDescription()}? " +
-                        "You can restore it with Undo after deletion.",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = ::confirmDelete,
-                    enabled = !editorMutationBusy,
-                    modifier = Modifier.testTag("confirm_delete_transaction"),
-                ) { Text("Delete", color = LocalFinanceColors.current.expense) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { pendingDeleteRequest = null },
-                    enabled = !editorMutationBusy,
-                    modifier = Modifier.testTag("cancel_delete_transaction"),
-                ) { Text("Cancel") }
-            },
-            modifier = Modifier.testTag("delete_transaction_dialog"),
+        DeleteTransactionDialog(
+            transaction = request.transaction,
+            busy = editorMutationBusy,
+            onConfirm = ::confirmDelete,
+            onDismiss = { pendingDeleteRequest = null },
         )
     }
 
     if (showDiscardDialog) {
-        AlertDialog(
-            onDismissRequest = {
+        DiscardChangesDialog(
+            onDiscard = {
+                showDiscardDialog = false
+                if (pendingWidgetQuickAddAfterDiscard) {
+                    pendingWidgetQuickAddAfterDiscard = false
+                    openQuickAdd(pendingQuickAddCategory)
+                } else {
+                    showSheet = false
+                }
+            },
+            onKeepEditing = {
                 showDiscardDialog = false
                 pendingWidgetQuickAddAfterDiscard = false
             },
-            title = { Text("Discard changes?") },
-            text = { Text("Your transaction edits have not been saved.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDiscardDialog = false
-                        if (pendingWidgetQuickAddAfterDiscard) {
-                            pendingWidgetQuickAddAfterDiscard = false
-                            editorId = null
-                            editorDraft = widgetQuickAddDraft(uiState.suggestionHistory)
-                            originalEditorDraft = editorDraft
-                            editorSessionId += 1
-                            showSheet = true
-                        } else {
-                            showSheet = false
-                        }
-                    },
-                ) { Text("Discard", color = LocalFinanceColors.current.expense) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showDiscardDialog = false
-                    pendingWidgetQuickAddAfterDiscard = false
-                }) { Text("Keep editing") }
-            },
         )
-    }
-
-    LaunchedEffect(showDataSheet) {
-        geminiKeySaved = null
-        if (showDataSheet) {
-            val (hasKey, status) =
-                withContext(Dispatchers.IO) {
-                    GeminiApiKeyStore(context).hasKey() to GeminiRunStatusStore(context).load()
-                }
-            geminiKeySaved = hasKey
-            geminiStatus = status
-        }
-    }
-
-    if (showDataSheet) {
-        DataSheetModal(
-            operation = dataOperation,
-            snackbarHostState = dataSnackbarHostState,
-            onDismissRequest = { showDataSheet = false },
-        ) {
-            DataSheet(
-                simpleFin = uiState.simpleFin,
-                operation = dataOperation,
-                merchantRules = merchantRules.orEmpty(),
-                merchantRulesLoading = merchantRules == null,
-                onDeleteMerchantRule = { normalizedKey ->
-                    if (dataOperation != null) return@DataSheet
-                    dataOperation = DataOperation.DeleteMerchantRule
-                    scope.launch {
-                        val message =
-                            try {
-                                if (viewModel.deleteMerchantRule(normalizedKey) == null) {
-                                    "Merchant rule was already removed"
-                                } else {
-                                    "Merchant rule deleted"
-                                }
-                            } catch (failure: CancellationException) {
-                                throw failure
-                            } catch (_: Throwable) {
-                                "Could not delete merchant rule"
-                            } finally {
-                                dataOperation = null
-                            }
-                        dataSnackbarHostState.showSnackbar(message)
-                    }
-                },
-                onOpenSetup = {
-                    if (dataOperation != null) return@DataSheet
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SimpleFinCreateUrl))
-                    runCatching { context.startActivity(intent) }
-                        .onFailure { scope.launch { dataSnackbarHostState.showSnackbar("Could not open SimpleFIN") } }
-                },
-                onConnect = { token ->
-                    if (dataOperation != null) return@DataSheet
-                    dataOperation = DataOperation.Connect
-                    scope.launch {
-                        var message = "Bank connection failed"
-                        try {
-                            val result = connectSimpleFin(token)
-                            if (result is SimpleFinSyncResult.Success && (result.inserted > 0 || result.updated > 0)) {
-                                bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
-                            }
-                            message = result.connectionSnackbarMessage()
-                        } catch (failure: CancellationException) {
-                            throw failure
-                        } catch (_: Throwable) {
-                            message = "Bank connection failed"
-                        } finally {
-                            dataOperation = null
-                        }
-                        dataSnackbarHostState.showSnackbar(message)
-                    }
-                },
-                onRetryConnection = {
-                    if (dataOperation != null) return@DataSheet
-                    dataOperation = DataOperation.Connect
-                    scope.launch {
-                        var message = "Bank connection failed"
-                        try {
-                            val result = retryPendingSimpleFinConnection()
-                            if (result is SimpleFinSyncResult.Success && (result.inserted > 0 || result.updated > 0)) {
-                                bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
-                            }
-                            message = result.connectionSnackbarMessage()
-                        } catch (failure: CancellationException) {
-                            throw failure
-                        } catch (_: Throwable) {
-                            message = "Bank connection failed"
-                        } finally {
-                            dataOperation = null
-                        }
-                        dataSnackbarHostState.showSnackbar(message)
-                    }
-                },
-                onCancelPendingConnection = {
-                    if (dataOperation != null) return@DataSheet
-                    dataOperation = DataOperation.StartOver
-                    scope.launch {
-                        var message = "Could not start over SimpleFIN"
-                        try {
-                            cancelPendingSimpleFinConnection()
-                            message = "SimpleFIN connection canceled"
-                        } catch (failure: CancellationException) {
-                            throw failure
-                        } catch (_: Throwable) {
-                            message = "Could not start over SimpleFIN"
-                        } finally {
-                            dataOperation = null
-                        }
-                        dataSnackbarHostState.showSnackbar(message)
-                    }
-                },
-                onSync = { requestManualSimpleFinSync(dataSnackbarHostState) },
-                onAutomaticSyncsPerDayChange = { count ->
-                    if (dataOperation != null) return@DataSheet
-                    dataOperation = DataOperation.UpdateAutomaticSyncs
-                    scope.launch {
-                        var message = "Could not update automatic sync schedule"
-                        try {
-                            viewModel.updateAutomaticSyncsPerDay(count)
-                            message = "Automatic syncs set to $count per day"
-                        } catch (failure: CancellationException) {
-                            throw failure
-                        } catch (failure: Throwable) {
-                            message = automaticSyncScheduleUpdateFailureMessage(failure)
-                        } finally {
-                            dataOperation = null
-                        }
-                        dataSnackbarHostState.showSnackbar(message)
-                    }
-                },
-                onAutomaticSyncTimeChange = { time ->
-                    if (dataOperation != null) return@DataSheet
-                    dataOperation = DataOperation.UpdateAutomaticSyncs
-                    scope.launch {
-                        var message = "Could not update automatic sync schedule"
-                        try {
-                            viewModel.updateAutomaticSyncTime(time)
-                            message =
-                                if (time == null) {
-                                    "Automatic sync time cleared"
-                                } else {
-                                    "Automatic sync time set to ${time.format(TimeFormatter)}"
-                                }
-                        } catch (failure: CancellationException) {
-                            throw failure
-                        } catch (failure: Throwable) {
-                            message = automaticSyncScheduleUpdateFailureMessage(failure)
-                        } finally {
-                            dataOperation = null
-                        }
-                        dataSnackbarHostState.showSnackbar(message)
-                    }
-                },
-                onCountResetDays = viewModel::countRange,
-                onResetDays = { range, zoneId, count ->
-                    if (dataOperation == null && pendingRangeReset == null) {
-                        resetDaysFailure = null
-                        resetDaysConfirmation = ResetDaysRequest(range, zoneId, count)
-                    }
-                },
-                resetDaysClock = resetDaysClock,
-                resetDaysZoneId = resetDaysZoneId,
-                rangeResetPending = pendingRangeReset != null,
-                resetDaysRecountRequest = resetDaysRecountRequest,
-                resetDaysReselectRequest = resetDaysReselectRequest,
-                onImport = {
-                    if (dataOperation == null) {
-                        dataOperation = DataOperation.Import
-                        runCatching {
-                            importLauncher.launch(arrayOf("text/*", "text/csv", "application/csv"))
-                        }.onFailure {
-                            dataOperation = null
-                            scope.launch { dataSnackbarHostState.showSnackbar("Import failed") }
-                        }
-                    }
-                },
-                onExport = {
-                    if (dataOperation == null) {
-                        dataOperation = DataOperation.Export
-                        runCatching {
-                            exportLauncher.launch("penny-${LocalDate.now()}.csv")
-                        }.onFailure {
-                            dataOperation = null
-                            scope.launch { dataSnackbarHostState.showSnackbar("Export failed") }
-                        }
-                    }
-                },
-                onDisconnect = {
-                    if (dataOperation == null) showDisconnectConfirmation = true
-                },
-                onClose = {
-                    if (dataOperation == null) showDataSheet = false
-                },
-                geminiKeySaved = { geminiKeySaved },
-                geminiStatus = { geminiStatus },
-                onSaveGeminiKey = { key ->
-                    scope.launch {
-                        runCatching {
-                            withContext(Dispatchers.IO) {
-                                GeminiApiKeyStore(context).save(key.trim())
-                                GeminiRunStatusStore(context).clear()
-                            }
-                            geminiKeySaved = true
-                            geminiStatus = GeminiRunStatus()
-                            dataSnackbarHostState.showSnackbar(
-                                "Gemini key saved. Auto-categorize runs after each sync.",
-                            )
-                        }.onFailure { failure ->
-                            if (failure is CancellationException) throw failure
-                            dataSnackbarHostState.showSnackbar("Could not save Gemini key")
-                        }
-                    }
-                },
-                onClearGeminiKey = {
-                    scope.launch {
-                        runCatching {
-                            withContext(Dispatchers.IO) {
-                                GeminiApiKeyStore(context).delete()
-                                GeminiRunStatusStore(context).clear()
-                            }
-                            geminiKeySaved = false
-                            geminiStatus = GeminiRunStatus()
-                            dataSnackbarHostState.showSnackbar("Gemini key removed. Auto-categorize off.")
-                        }.onFailure { failure ->
-                            if (failure is CancellationException) throw failure
-                            dataSnackbarHostState.showSnackbar("Could not remove Gemini key")
-                        }
-                    }
-                },
-                modifier = Modifier.imePadding(),
-            )
-        }
     }
 
     resetDaysConfirmation?.let { request ->
@@ -1201,7 +1277,7 @@ fun FlowMoneyApp(
                     if (committed != null) {
                         resetDaysConfirmation = null
                         resetDaysFailure = null
-                        showDataSheet = false
+                        navigationState = navigationState.copy(stack = navigationState.stack - PennyRoute.Settings)
                     } else if (recoveryMessage != null) {
                         resetDaysConfirmation = null
                         resetDaysFailure = null
@@ -1309,122 +1385,29 @@ fun FlowMoneyApp(
     }
 }
 
+/** Screens rise into place; each keeps its saveable state while another is on top. */
 @Composable
-internal fun FlowMoneyScreen(
-    uiState: MainUiState,
-    selectedTab: DashboardTab,
-    onChartRangeModeSelected: (ChartRangeMode) -> Unit,
-    onSelectedMonthChange: (YearMonth) -> Unit,
-    onEdit: (Transaction) -> Unit,
-    onViewAllTransactions: () -> Unit,
-    onDelete: (Transaction) -> Unit,
-    onAddTransaction: (() -> Unit)?,
-    onData: () -> Unit,
-    modifier: Modifier = Modifier,
-    onReview: () -> Unit = {},
-    onCategorizeReview: (Transaction, String, Boolean) -> Unit = { _, _, _ -> },
-    onOverviewReview: (Transaction, String) -> Unit = { row, category -> onCategorizeReview(row, category, false) },
-    onBulkCategorizeReview: (List<String>, String) -> Unit = { _, _ -> },
-    onBulkAcceptOther: (List<String>) -> Unit = {},
-    reviewOperationBusy: Boolean = false,
+private fun PennyDestinationContent(
+    key: String,
+    stateHolder: SaveableStateHolder,
+    content: @Composable (String) -> Unit,
 ) {
-    if (uiState.isLoading) {
-        LoadingState(modifier)
-        return
-    }
-
+    val rise = with(LocalDensity.current) { 18.dp.roundToPx() }
+    val move = pennyMotionSpec<IntOffset>()
+    val fade = pennyMotionSpec<Float>(fast = true)
     AnimatedContent(
-        targetState = selectedTab,
-        modifier = modifier,
+        targetState = key,
         transitionSpec = {
-            (
-                fadeIn(
-                    animationSpec =
-                        tween(
-                            durationMillis = PennyMotion.DurationMedium,
-                            easing = PennyMotion.StandardDecelerateEasing,
-                        ),
-                ) +
-                    slideInVertically(
-                        animationSpec =
-                            tween(
-                                durationMillis = PennyMotion.DurationMedium,
-                                easing = PennyMotion.StandardEasing,
-                            ),
-                        initialOffsetY = { fullHeight -> fullHeight / 24 },
-                    )
-            ).togetherWith(
-                fadeOut(
-                    animationSpec =
-                        tween(
-                            durationMillis = PennyMotion.DurationShort,
-                            easing = PennyMotion.StandardAccelerateEasing,
-                        ),
-                ),
-            )
+            (fadeIn(fade) + slideInVertically(move) { rise }).togetherWith(fadeOut(fade))
         },
-        label = "dashboard_tab",
-    ) { tab ->
-        when (tab) {
-            DashboardTab.Overview -> {
-                OverviewPage(uiState, onSelectedMonthChange, onViewAllTransactions, onReview, reviewOperationBusy,
-                    onAccept = onOverviewReview,
-                    empty = { EmptyState(onAddTransaction = onAddTransaction, onData = onData, disconnected = uiState.simpleFin.profile == null && !uiState.simpleFin.isConnectionPending) },
-                ) { row ->
-                    SwipeTransactionRow(row, { onEdit(row) }, { onDelete(row) }, amountWidth = 0, showDate = true, compact = true)
-                }
-            }
-
-            DashboardTab.Transactions -> {
-                TransactionsPage(
-                    sortedTransactions = uiState.sortedTransactions,
-                    simpleFinAccounts = uiState.simpleFin.accounts,
-                    onEdit = onEdit,
-                    onDelete = onDelete,
-                    onAddTransaction = onAddTransaction,
-                    onData = onData,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            DashboardTab.Insights -> {
-                InsightsPage(
-                    metrics = uiState.metrics,
-                    dailySpending = uiState.dailySpending,
-                    categoryTotals = uiState.categoryTotals,
-                    rangeTransactions = uiState.rangeTransactions,
-                    dateRange = uiState.dateRange,
-                    chartRangeMode = uiState.chartRangeMode,
-                    selectedMonth = uiState.selectedMonth,
-                    availableMonths = uiState.availableMonths,
-                    onChartRangeModeSelected = onChartRangeModeSelected,
-                    onSelectedMonthChange = onSelectedMonthChange,
-                    onEdit = onEdit,
-                    onAddTransaction = onAddTransaction,
-                    pendingReviewSummary = uiState.pendingReviewSummary,
-                    onReview = onReview,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            DashboardTab.Review -> {
-                ReviewPage(
-                    unreviewedTransactions = uiState.overview.review,
-                    onEdit = onEdit,
-                    onCategorize = onCategorizeReview,
-                    onBulkCategorize = onBulkCategorizeReview,
-                    onBulkAcceptOther = onBulkAcceptOther,
-                    operationBusy = reviewOperationBusy,
-                    isActive = selectedTab == DashboardTab.Review,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
+        label = "destination",
+    ) { destination ->
+        stateHolder.SaveableStateProvider(destination) { content(destination) }
     }
 }
 
 @Composable
-private fun LoadingState(modifier: Modifier = Modifier) {
+internal fun LoadingState(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.testTag("app_loading_state"),
         contentAlignment = Alignment.Center,

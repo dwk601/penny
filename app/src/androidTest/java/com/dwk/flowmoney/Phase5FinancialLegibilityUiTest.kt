@@ -31,7 +31,7 @@ class Phase5FinancialLegibilityUiTest {
     fun compactLargeTextKeepsOverviewAmountsExactAndContained() {
         val transaction = transaction(id = "overview", cents = -100)
         setScreen(
-            tab = DashboardTab.Overview,
+            tab = DashboardTab.Home,
             state = MainUiState(
                 isLoading = false,
                 sortedTransactions = listOf(transaction),
@@ -60,7 +60,7 @@ class Phase5FinancialLegibilityUiTest {
             merchant = "A merchant name that is allowed to yield before the amount",
         )
         setScreen(
-            tab = DashboardTab.Transactions,
+            tab = DashboardTab.Activity,
             state = MainUiState(isLoading = false, sortedTransactions = listOf(transaction)),
         )
 
@@ -120,7 +120,7 @@ class Phase5FinancialLegibilityUiTest {
             ) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
                     FlowMoneyTheme {
-                        FlowMoneyScreen(
+                        TabScreen(
                             uiState = state,
                             selectedTab = tab,
                             onChartRangeModeSelected = {},

@@ -1,5 +1,6 @@
 package com.dwk.flowmoney
 
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.ui.geometry.CornerRadius
@@ -14,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -33,6 +35,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private val homeMonthLabel = DateTimeFormatter.ofPattern("MMMM", Locale.US)
 private val monthLabel = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
 private val shortMonth = DateTimeFormatter.ofPattern("MMM", Locale.US)
 private val cardShape = RoundedCornerShape(24.dp)
@@ -41,18 +44,24 @@ private val LocalRecentHeight = compositionLocalOf { 56.dp }
 internal fun formatNet(cents: Long) = (if (cents > 0) "+" else "") + MoneyFormatter.formatUsd(cents)
 
 @Composable
-internal fun OverviewPage(
-    state: MainUiState,
-    chooseMonth: (YearMonth) -> Unit,
-    seeAll: () -> Unit,
-    review: () -> Unit,
-    busy: Boolean,
-    onAccept: (Transaction, String) -> Unit,
-    empty: @Composable () -> Unit,
-    entry: @Composable (Transaction) -> Unit,
+internal fun HomeScreen(
+    state: HomeState,
+    actions: HomeActions,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    modifier: Modifier = Modifier,
 ) {
     val data = state.overview
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Column(modifier.fillMaxSize().padding(contentPadding), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = 20.dp, end = 8.dp)) {
+        HomeHeader(
+            title = homeMonthLabel.format(state.budget.month),
+            syncHealth = state.syncHealth,
+            syncEnabled = !state.syncBusy,
+            onSync = actions.retrySync,
+            onSettings = actions.openSettings,
+        )
+    }
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         val margin = (maxWidth * .0445f).coerceIn(14.dp, 21.dp)
         val available = maxHeight.coerceIn(500.dp, 690.dp)
         val rowHeight = (available * .096f).coerceIn(48.dp, 68.dp)
@@ -61,16 +70,22 @@ internal fun OverviewPage(
         val reviewHeight = (available * .18f).coerceAtLeast(104.dp)
         val heroHeight = available - heading - rowHeight * 3 - gap - reviewHeight - 4.dp
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("overview_list"), contentPadding = PaddingValues(horizontal = margin)) {
-            item { Hero(state, chooseMonth, heroHeight.coerceAtLeast(190.dp)) }
+            item { Hero(state, actions.selectMonth, heroHeight.coerceAtLeast(190.dp)) }
             if (data.review.isNotEmpty()) item {
                 Spacer(Modifier.height(gap))
-                InlineReview(data, review, busy, onAccept, Modifier.heightIn(min = reviewHeight))
+                InlineReview(data, actions.openReview, state.busy, actions.acceptSuggestion, Modifier.heightIn(min = reviewHeight))
             }
-            if (data.recent.isEmpty()) item { empty() } else {
+            if (data.recent.isEmpty()) item {
+                EmptyState(
+                    onAddTransaction = actions.addTransaction,
+                    onData = actions.openSettings,
+                    disconnected = state.simpleFin.profile == null && !state.simpleFin.isConnectionPending,
+                )
+            } else {
                 item {
                     Row(Modifier.fillMaxWidth().heightIn(min = heading), verticalAlignment = Alignment.CenterVertically) {
                         Text("Recent transactions", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = (-.5).sp)
-                        TextButton(seeAll, Modifier.heightIn(min = 48.dp).testTag("overview_see_all")) { Text("See all") }
+                        TextButton({ actions.openActivity(TransactionFilter()) }, Modifier.heightIn(min = 48.dp).testTag("overview_see_all")) { Text("See all") }
                     }
                 }
                 item {
@@ -79,7 +94,7 @@ internal fun OverviewPage(
                             Column {
                                 data.recent.take(3).forEachIndexed { i, row ->
                                     if (i > 0) HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp))
-                                    key(row.id) { entry(row) }
+                                    key(row.id) { SwipeTransactionRow(row, { actions.editTransaction(row) }, { actions.deleteTransaction(row) }, amountWidth = 0, showDate = true, compact = true) }
                                 }
                             }
                         }
@@ -89,9 +104,10 @@ internal fun OverviewPage(
         }
     }
 }
+}
 
 @Composable
-private fun Hero(state: MainUiState, chooseMonth: (YearMonth) -> Unit, height: androidx.compose.ui.unit.Dp) {
+private fun Hero(state: HomeState, chooseMonth: (YearMonth) -> Unit, height: androidx.compose.ui.unit.Dp) {
     val data = state.overview
     val month = state.selectedMonth
     val large = LocalDensity.current.fontScale > 1.2f
@@ -320,5 +336,63 @@ internal fun RecentEntry(row: Transaction) {
             }
         }
         Text(amount, Modifier.then(if (stack) Modifier.fillMaxWidth() else Modifier), textAlign = androidx.compose.ui.text.style.TextAlign.End, color = if (row.cents > 0 && !transfer) tint else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum", fontSize = minOf(15f, 160f / amount.length).sp))
+    }
+}
+
+@Composable
+internal fun HomeHeader(
+    title: String,
+    syncHealth: SyncHealthUiState,
+    syncEnabled: Boolean,
+    onSync: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val label =
+        when {
+            density.fontScale >= 1.5f && syncHealth.kind == SyncHealthKind.ReconnectRequired -> "Fix"
+            density.fontScale >= 1.5f && syncHealth.kind == SyncHealthKind.Disconnected -> "No bank"
+            else -> syncHealth.label
+        }
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    // An exact width keeps the short status from wrapping or clipping at large font scales.
+    val labelWidth =
+        remember(label, labelStyle, density, measurer) {
+            with(density) { measurer.measure(label, style = labelStyle, softWrap = false).size.width.toDp() } + 2.dp
+        }
+    val failing = syncHealth.kind == SyncHealthKind.Error || syncHealth.kind == SyncHealthKind.ReconnectRequired
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("penny_top_bar"), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Box(
+            Modifier
+                .widthIn(min = 48.dp)
+                .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.small)
+                .clickable(enabled = syncEnabled, role = Role.Button) { if (syncHealth.manualSync) onSync() else onSettings() }
+                .semantics {
+                    contentDescription = "Bank sync status"
+                    stateDescription = syncHealth.stateDescription
+                }.padding(horizontal = 8.dp)
+                .testTag("sync_health_action"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                Modifier.width(labelWidth),
+                color = if (failing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                style = labelStyle,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        PennyIconButton(PennyIcons.Settings, "Settings", onSettings, testTag = "open_settings")
     }
 }

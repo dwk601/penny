@@ -431,6 +431,30 @@ internal fun PennySectionHeader(
     }
 }
 
+/** The title row of a screen; [onBack] adds the back button of a secondary screen. */
+@Composable
+internal fun PennyScreenHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    backEnabled: Boolean = true,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = if (onBack == null) 16.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            PennyIconButton(PennyIcons.Back, "Back", onBack, enabled = backEnabled, testTag = "screen_back")
+        }
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f).semantics { heading() },
+            style = if (onBack == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
 /** Stacks rows with 3dp gaps, 24dp outer corners and the rows' own 6dp inner corners. */
 @Composable
 internal fun PennyGroup(

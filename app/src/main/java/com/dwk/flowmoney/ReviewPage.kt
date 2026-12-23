@@ -1,5 +1,7 @@
 package com.dwk.flowmoney
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -57,6 +59,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
+internal fun ReviewScreen(
+    state: ReviewState,
+    actions: ReviewActions,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxSize().padding(contentPadding)) {
+        PennyScreenHeader("Review", onBack = actions.back)
+        ReviewPage(
+            unreviewedTransactions = state.queue,
+            onEdit = actions.editTransaction,
+            onCategorize = actions.categorize,
+            onBulkCategorize = actions.bulkCategorize,
+            onBulkAcceptOther = actions.acceptAsOther,
+            operationBusy = state.busy,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 internal fun ReviewPage(
     unreviewedTransactions: List<Transaction>,
@@ -66,11 +89,10 @@ internal fun ReviewPage(
     onBulkAcceptOther: (List<String>) -> Unit,
     operationBusy: Boolean,
     modifier: Modifier = Modifier,
-    isActive: Boolean = true,
 ) {
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-    BackHandler(enabled = isActive && selectionMode) {
+    BackHandler(enabled = selectionMode) {
         selectedIds = emptyList()
         selectionMode = false
     }

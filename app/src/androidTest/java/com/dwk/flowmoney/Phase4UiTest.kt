@@ -56,7 +56,7 @@ class Phase4UiTest {
     fun emptyOverviewActionsCallAddAndDataCallbacks() {
         var adds = 0
         var data = 0
-        setEmptyScreen(DashboardTab.Overview, onAdd = { adds++ }, onData = { data++ })
+        setEmptyScreen(DashboardTab.Home, onAdd = { adds++ }, onData = { data++ })
 
         composeRule.onNodeWithTag("empty_add_transaction").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("empty_data_action").assertIsDisplayed().performClick()
@@ -69,7 +69,7 @@ class Phase4UiTest {
     fun emptyTransactionsStateRemainsActionable() {
         var adds = 0
         var data = 0
-        setEmptyScreen(DashboardTab.Transactions, onAdd = { adds++ }, onData = { data++ })
+        setEmptyScreen(DashboardTab.Activity, onAdd = { adds++ }, onData = { data++ })
 
         composeRule.onNodeWithTag("empty_add_transaction").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("empty_data_action").assertIsDisplayed().performClick()
@@ -86,9 +86,9 @@ class Phase4UiTest {
                 val density = LocalDensity.current
                 SideEffect { forcedDensity = density.density }
                 MaterialTheme {
-                    FlowMoneyScreen(
+                    TabScreen(
                         uiState = MainUiState(isLoading = false),
-                        selectedTab = DashboardTab.Overview,
+                        selectedTab = DashboardTab.Home,
                         onChartRangeModeSelected = {},
                         onSelectedMonthChange = {},
                         onEdit = {},
@@ -132,9 +132,9 @@ class Phase4UiTest {
                             onCancelPendingConnection = {},
                         )
                     } else {
-                        FlowMoneyScreen(
+                        TabScreen(
                             uiState = MainUiState(isLoading = false),
-                            selectedTab = DashboardTab.Overview,
+                            selectedTab = DashboardTab.Home,
                             onChartRangeModeSelected = {},
                             onSelectedMonthChange = {},
                             onEdit = {},
@@ -161,9 +161,9 @@ class Phase4UiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.3f)) {
                 MaterialTheme {
-                    FlowMoneyScreen(
+                    TabScreen(
                         uiState = nonEmptyState(),
-                        selectedTab = DashboardTab.Overview,
+                        selectedTab = DashboardTab.Home,
                         onChartRangeModeSelected = {},
                         onSelectedMonthChange = {},
                         onEdit = {},
@@ -485,8 +485,8 @@ class Phase4UiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
                     MaterialTheme {
-                        FlowMoneyScreen(
-                            uiState = MainUiState(isLoading = false), selectedTab = DashboardTab.Transactions,
+                        TabScreen(
+                            uiState = MainUiState(isLoading = false), selectedTab = DashboardTab.Activity,
                             onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {},
                             onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {},
                         )
@@ -515,9 +515,9 @@ class Phase4UiTest {
             MaterialTheme {
                 neutral = MaterialTheme.colorScheme.onSurfaceVariant
                 expenseColor = LocalFinanceColors.current.expense
-                FlowMoneyScreen(
+                TabScreen(
                     uiState = MainUiState(isLoading = false, sortedTransactions = listOf(transfer, income, expense.copy(flowKindOverride = if (overridden) FlowKind.TRANSFER else null))),
-                    selectedTab = DashboardTab.Transactions,
+                    selectedTab = DashboardTab.Activity,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {},
                     onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {},
                 )
@@ -555,7 +555,7 @@ class Phase4UiTest {
         )
         composeRule.setContent {
             MaterialTheme {
-                FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = rows), selectedTab = DashboardTab.Transactions,
+                TabScreen(uiState = MainUiState(isLoading = false, sortedTransactions = rows), selectedTab = DashboardTab.Activity,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
             }
         }
@@ -583,9 +583,9 @@ class Phase4UiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
                     MaterialTheme {
-                        FlowMoneyScreen(
+                        TabScreen(
                             uiState = MainUiState(isLoading = false, sortedTransactions = listOf(income, expense)),
-                            selectedTab = DashboardTab.Transactions,
+                            selectedTab = DashboardTab.Activity,
                             onChartRangeModeSelected = {},
                             onSelectedMonthChange = {},
                             onEdit = { edits++ },
@@ -630,7 +630,7 @@ class Phase4UiTest {
     ) {
         composeRule.setContent {
             MaterialTheme {
-                FlowMoneyScreen(
+                TabScreen(
                     uiState = MainUiState(isLoading = false),
                     selectedTab = tab,
                     onChartRangeModeSelected = {},

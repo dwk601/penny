@@ -131,9 +131,9 @@ class ReviewWorkflowE2ETest {
 
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitUntil(5_000) {
-                runCatching { composeRule.onNodeWithTag("tab_overview").assertIsSelected() }.isSuccess
+                runCatching { composeRule.onNodeWithTag("tab_home").assertIsSelected() }.isSuccess
             }
-            composeRule.onNodeWithTag("tab_transactions").performClick()
+            composeRule.onNodeWithTag("tab_activity").performClick()
             composeRule.onNodeWithTag("transaction_content_editor-rule").assertIsDisplayed().performClick()
             composeRule.onNodeWithTag("category_chip_food").performScrollTo().performClick()
             composeRule.onNodeWithTag("synced_use_future").performScrollTo().performClick()
@@ -205,7 +205,7 @@ class ReviewWorkflowE2ETest {
         composeRule.waitUntil(5_000) {
             runCatching { composeRule.onNodeWithTag("overview_review_action").assertIsDisplayed() }.isSuccess
         }
-        composeRule.onNodeWithTag("tab_overview").assertIsSelected()
+        composeRule.onNodeWithTag("tab_home").assertIsSelected()
         composeRule.onNodeWithTag("tab_review").assertDoesNotExist()
         composeRule.onNodeWithTag("overview_review_action").performClick()
     }

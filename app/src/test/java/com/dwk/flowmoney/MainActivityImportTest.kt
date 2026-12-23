@@ -156,11 +156,11 @@ class MainActivityImportTest {
     @Test fun trueColdStartCompletesOnOverview() {
         val routed =
             completeColdStartNavigation(
-                state = DashboardNavigationState(selectedTab = DashboardTab.Review),
+                state = DashboardNavigationState(stack = listOf(PennyRoute.Review)),
                 isLoading = false,
             )
 
-        assertThat(routed.selectedTab).isEqualTo(DashboardTab.Overview)
+        assertThat(routed.selectedTab).isEqualTo(DashboardTab.Home)
         assertThat(routed.coldStartRoutingHandled).isTrue()
         assertThat(completeColdStartNavigation(routed, isLoading = false)).isEqualTo(routed)
     }
@@ -169,8 +169,8 @@ class MainActivityImportTest {
         val protectedStates =
             listOf(
                 DashboardNavigationState(selectedTab = DashboardTab.Insights, restoredNavigation = true),
-                DashboardNavigationState(selectedTab = DashboardTab.Transactions, userSelectedBeforeLoading = true),
-                DashboardNavigationState(selectedTab = DashboardTab.Review, externalRouteHandled = true),
+                DashboardNavigationState(selectedTab = DashboardTab.Activity, userSelectedBeforeLoading = true),
+                DashboardNavigationState(stack = listOf(PennyRoute.Review), externalRouteHandled = true),
             )
 
         protectedStates.forEach { state ->

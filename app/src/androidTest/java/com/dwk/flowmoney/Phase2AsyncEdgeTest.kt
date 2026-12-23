@@ -68,7 +68,7 @@ class Phase2AsyncEdgeTest {
         )
 
         composeRule.waitUntil(5_000) { syncCalls.get() == 1 }
-        composeRule.onNodeWithText("Penny").assertIsDisplayed()
+        composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
     }
@@ -86,7 +86,7 @@ class Phase2AsyncEdgeTest {
         )
 
         composeRule.waitUntil(5_000) { widgetRefreshCalls.get() == 1 }
-        composeRule.onNodeWithText("Penny").assertIsDisplayed()
+        composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
     }
@@ -107,7 +107,7 @@ class Phase2AsyncEdgeTest {
             },
         )
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule.onNodeWithTag("simplefin_setup_token").performScrollTo().performTextInput("setup-token")
         composeRule.onNodeWithText("Connect").performClick()
 
@@ -152,7 +152,7 @@ class Phase2AsyncEdgeTest {
             transactionWidgetRefresh = { widgetRefreshCalls.incrementAndGet() },
         )
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("simplefin_retry_connection_button").fetchSemanticsNodes().isNotEmpty()
         }
@@ -174,7 +174,7 @@ class Phase2AsyncEdgeTest {
             simpleFinRepository = backend.repository(FlowMoneyDatabase.get(context)),
         )
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("simplefin_cancel_pending_button").fetchSemanticsNodes().isNotEmpty()
         }
@@ -202,7 +202,7 @@ class Phase2AsyncEdgeTest {
             },
         )
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("simplefin_sync_button").fetchSemanticsNodes().isNotEmpty()
         }
@@ -623,7 +623,7 @@ class Phase2AsyncEdgeTest {
             }
         }
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Penny").fetchSemanticsNodes().isNotEmpty() &&
+            composeRule.onAllNodesWithTag("penny_top_bar").fetchSemanticsNodes().isNotEmpty() &&
                 expectedTransactionIds.all { id ->
                     composeRule
                         .onAllNodesWithTag("transaction_content_$id")

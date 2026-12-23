@@ -28,15 +28,16 @@ one into the other, and don't rename the DB file (`flow_money.db`).
   `com.dwk.flowmoney`; dependencies are constructed at use sites;
   `FlowMoneyDatabase.get(context)` is a hand-rolled double-checked singleton.
   Match that, or extract deliberately — don't half-introduce a framework.
-- **`MainActivity.kt` is ~6,900 lines** and holds nearly all Compose UI. New
-  screens go there unless you are deliberately extracting one.
+- **One file per screen (`*Page.kt`).** `PennyApp.kt` is the composition root
+  (persistence, snackbars, undo, navigation); screens only see their state and
+  callbacks in `PennyScreenContracts.kt`.
 - **AGP 9.2.1 with `android.newDsl=false` and `android.builtInKotlin=false`.**
   The opt-out is on purpose: keep the classic `android { compileOptions /
   kotlinOptions }` blocks and the standalone Kotlin plugin.
 - **Material3 is pinned `strictly("1.5.0-alpha23")` on a Compose BOM alpha.**
   `ExpressiveCompat.kt` exists to absorb that churn. New expressive M3 usages
   (`MediumFlexibleTopAppBar`, `ButtonGroup`, `RichTimePickerDialog`, …) go in
-  `ExpressiveCompat.kt`, not inline in `MainActivity`.
+  `ExpressiveCompat.kt`, not inline in a screen.
 - **Untrusted bytes go through `StrictUtf8Reader`** — CSV imports and SimpleFIN
   response bodies. It enforces size caps and rejects malformed UTF-8. Route any
   new external input through it too.

@@ -40,7 +40,7 @@ class Phase2UiTest {
 
     @Test
     fun filtersExposeExpandedSemantics() {
-        setScreen(DashboardTab.Transactions)
+        setScreen(DashboardTab.Activity)
         composeRule.onNodeWithTag("transaction_where_filter").assertIsDisplayed()
         composeRule.onNodeWithTag("transaction_filter_toggle").performClick().assert(
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"),
@@ -57,7 +57,7 @@ class Phase2UiTest {
 
     @Test
     fun transactionRowsExposeNamedEditAndDeleteActions() {
-        setScreen(DashboardTab.Overview)
+        setScreen(DashboardTab.Home)
 
         composeRule.onNodeWithTag("transaction_content_tx-phase2").assert(
             SemanticsMatcher("has named transaction actions") { node ->
@@ -117,7 +117,7 @@ class Phase2UiTest {
         )
         composeRule.setContent {
             MaterialTheme {
-                FlowMoneyScreen(
+                TabScreen(
                     uiState = state,
                     selectedTab = tab,
                     onChartRangeModeSelected = {},

@@ -94,7 +94,7 @@ class FlowMoneyE2ETest {
         val widgetComponent = ComponentName(context, PennyWidgetProvider::class.java)
         assertNotNull("Penny widget component should resolve", context.packageManager.getReceiverInfo(widgetComponent, 0))
 
-        composeRule.onNodeWithText("Penny").assertIsDisplayed()
+        composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_setup_token").assertDoesNotExist()
         composeRule.onNodeWithTag("simplefin_reconnect_message").assertDoesNotExist()
         composeRule.onNodeWithTag("tab_insights").performClick()
@@ -104,7 +104,7 @@ class FlowMoneyE2ETest {
 
     @Test
     fun simpleFinFlowReachesSetupTokenEntryWithoutCredentials() {
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
 
         val localData = composeRule.onNodeWithTag("local_data_card").assertIsDisplayed().fetchSemanticsNode()
         val csvImport = composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed().fetchSemanticsNode()
@@ -124,7 +124,7 @@ class FlowMoneyE2ETest {
         seedSimpleFinProfile(isPaused = false, accountName = accountName)
         composeRule.activityRule.scenario.recreate()
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule.onNodeWithTag("bank_sync_card").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_sync_button").assertIsDisplayed()
         // The connected card is tall enough that the cards below it are not composed yet, so walk
@@ -146,7 +146,7 @@ class FlowMoneyE2ETest {
         seedSimpleFinProfile(isPaused = false, automaticSyncsPerDay = 4)
         composeRule.activityRule.scenario.recreate()
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule
             .onNodeWithTag("simplefin_auto_sync_frequency_value")
             .performScrollTo()
@@ -179,7 +179,7 @@ class FlowMoneyE2ETest {
         seedSimpleFinProfile(isPaused = false, automaticSyncsPerDay = 4)
         composeRule.activityRule.scenario.recreate()
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule
             .onNodeWithTag("simplefin_sync_time_value")
             .performScrollTo()
@@ -232,7 +232,7 @@ class FlowMoneyE2ETest {
         seedSimpleFinProfile(isPaused = true)
         composeRule.activityRule.scenario.recreate()
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule.onNodeWithTag("simplefin_setup_card").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reconnect_message").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_setup_token").performScrollTo().assertIsDisplayed()
@@ -254,7 +254,7 @@ class FlowMoneyE2ETest {
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput(merchant)
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 
-        composeRule.onNodeWithTag("tab_transactions").performClick()
+        composeRule.onNodeWithTag("tab_activity").performClick()
         waitForMerchant(merchant)
         composeRule.activityRule.scenario.recreate()
         waitForMerchant(merchant)

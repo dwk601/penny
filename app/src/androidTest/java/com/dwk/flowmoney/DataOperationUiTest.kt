@@ -1,5 +1,9 @@
 package com.dwk.flowmoney
 
+import java.time.ZoneId
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.activity.compose.BackHandler
+import android.view.KeyEvent
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.layout.padding
@@ -27,8 +31,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -481,7 +483,7 @@ class DataOperationUiTest {
     }
 
     @Test
-    fun activeSuspendedOperationKeepsMaterialSheetVisibleAfterSwipeTowardHidden() {
+    fun activeSuspendedOperationKeepsSettingsOpenOnBack() {
         var dismissed = false
         composeRule.setContent {
             val operation = remember { mutableStateOf<DataOperation?>(null) }
@@ -490,29 +492,34 @@ class DataOperationUiTest {
                 awaitCancellation()
             }
             MaterialTheme {
-                DataSheetModal(operation = operation.value, onDismissRequest = { dismissed = true }) {
-                    DataSheet(
-                        simpleFin = SimpleFinUiState(),
-                        operation = operation.value,
-                        onOpenSetup = {},
-                        onConnect = {},
-                        onSync = {},
-                        onImport = {},
-                        onExport = {},
-                        onDisconnect = {},
-                        onClose = {},
-                        onRetryConnection = {},
-                        onCancelPendingConnection = {},
-                    )
-                }
+                BackHandler { dismissed = true }
+                SettingsScreen(
+                    state =
+                        SettingsState(
+                            simpleFin = SimpleFinUiState(),
+                            operation = operation.value,
+                            merchantRules = emptyList(),
+                            rangeResetPending = false,
+                            resetDaysRecountRequest = 0,
+                            resetDaysReselectRequest = 0,
+                            resetDaysClock = Clock.systemDefaultZone(),
+                            resetDaysZoneId = ZoneId.systemDefault(),
+                            themeMode = PennyThemeMode.System,
+                            hideWidgetAmounts = false,
+                            canAddWidget = false,
+                            gemini = GeminiCardState(keySaved = false),
+                        ),
+                    actions = SettingsActions(back = { dismissed = true }),
+                )
             }
         }
 
-        composeRule.onNodeWithTag("data_sheet_modal").performTouchInput { swipeDown() }
+        composeRule.onNodeWithTag("screen_back").assertIsNotEnabled()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
 
         assertFalse(dismissed)
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("data_operation_status").assertIsDisplayed()
     }
 
@@ -546,10 +553,10 @@ class DataOperationUiTest {
                 }
             }
             composeRule.waitUntil(5_000) {
-                runCatching { composeRule.onNodeWithText("Penny").assertIsDisplayed() }.isSuccess
+                runCatching { composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed() }.isSuccess
             }
 
-            composeRule.onNodeWithText("Data").performClick()
+            composeRule.onNodeWithTag("open_settings").performClick()
             scrollToGeminiCard()
             composeRule.waitUntil(5_000) {
                 runCatching { composeRule.onNodeWithTag("gemini_key_status").assertTextContains("Auto-categorize on · key saved") }.isSuccess

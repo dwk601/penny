@@ -192,7 +192,7 @@ class SyncFirstWorkflowUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 533.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
                     FlowMoneyTheme {
-                        AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Review, snackbarHostState = remember { SnackbarHostState() }, onTabSelected = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize()) { padding ->
+                        AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Home, pushed = true, snackbarHostState = remember { SnackbarHostState() }, onTabSelected = {}, onAddTransaction = {}, modifier = Modifier.fillMaxSize()) { padding ->
                             ReviewPage(rows, onEdit = {}, onCategorize = { _, _, _ -> }, onBulkCategorize = { _, _ -> }, onBulkAcceptOther = {}, operationBusy = false, modifier = Modifier.fillMaxSize().padding(padding))
                         }
                     }
@@ -417,14 +417,14 @@ class SyncFirstWorkflowUiTest {
             )
         composeRule.setContent {
             FlowMoneyTheme {
-                FlowMoneyScreen(
+                TabScreen(
                     uiState =
                         MainUiState(
                             isLoading = false,
                             sortedTransactions = listOf(synced) + manual,
                             simpleFin = SimpleFinUiState(accounts = accounts),
                         ),
-                    selectedTab = DashboardTab.Transactions,
+                    selectedTab = DashboardTab.Activity,
                     onChartRangeModeSelected = {},
                     onSelectedMonthChange = {},
                     onEdit = {},
@@ -469,8 +469,8 @@ class SyncFirstWorkflowUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(fontScale)) {
                     FlowMoneyTheme {
-                        FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(transaction), simpleFin = SimpleFinUiState(accounts = accounts)),
-                            selectedTab = DashboardTab.Transactions, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
+                        TabScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(transaction), simpleFin = SimpleFinUiState(accounts = accounts)),
+                            selectedTab = DashboardTab.Activity, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                     }
                 }
             }
@@ -550,7 +550,7 @@ class SyncFirstWorkflowUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
                     FlowMoneyTheme {
-                        FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(row)), selectedTab = DashboardTab.Transactions,
+                        TabScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(row)), selectedTab = DashboardTab.Activity,
                             onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                     }
                 }
@@ -603,7 +603,7 @@ class SyncFirstWorkflowUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
                     FlowMoneyTheme {
-                        FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(row)), selectedTab = DashboardTab.Transactions,
+                        TabScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(row)), selectedTab = DashboardTab.Activity,
                             onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                     }
                 }
@@ -627,7 +627,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
                 FlowMoneyTheme {
-                    FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(row)), selectedTab = DashboardTab.Transactions,
+                    TabScreen(uiState = MainUiState(isLoading = false, sortedTransactions = listOf(row)), selectedTab = DashboardTab.Activity,
                         onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                 }
             }
@@ -653,7 +653,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
                 FlowMoneyTheme {
-                    FlowMoneyTopAppBar(onData = { dataClicks++ }, simpleFin = SimpleFinUiState(isConnectionPending = pending), operation = if (busy) DataOperation.Import else null)
+                    SyncHeader(onData = { dataClicks++ }, simpleFin = SimpleFinUiState(isConnectionPending = pending), operation = if (busy) DataOperation.Import else null)
                 }
             }
         }
@@ -661,7 +661,7 @@ class SyncFirstWorkflowUiTest {
             composeRule.runOnIdle { scale = fontScale; pending = isPending; busy = false }
             val label = if (isPending) "Pending" else if (fontScale >= 1.5f) "No bank" else "Disconnected"
             composeRule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-            val description = if (isPending) "Connection pending; open Data to retry" else "Bank sync disconnected; open Data to connect"
+            val description = if (isPending) "Connection pending; open Settings to retry" else "Bank sync disconnected; open Settings to connect"
             composeRule.onNodeWithTag("sync_health_action").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, description)).performClick()
         }
         composeRule.runOnIdle { assertEquals(6, dataClicks); busy = true }
@@ -676,7 +676,7 @@ class SyncFirstWorkflowUiTest {
         var syncClicks = 0
         composeRule.setContent {
             MaterialTheme {
-                FlowMoneyTopAppBar(
+                SyncHeader(
                     onData = { dataClicks++ },
                     simpleFin = simpleFin,
                     syncHealthNowEpochMillis = now,
@@ -776,7 +776,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 val now = rememberSyncHealthNow(clock, profile)
-                FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
+                SyncHeader(onData = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
             }
         }
         composeRule.mainClock.advanceTimeByFrame()
@@ -1113,22 +1113,22 @@ class SyncFirstWorkflowUiTest {
         fun assertNoOverviewSyncActions() {
             composeRule.onAllNodesWithContentDescription("Bank sync status").assertCountEquals(1)
             composeRule.onNodeWithText("Connect bank").assertDoesNotExist()
-            composeRule.onNodeWithText("Open Data").assertDoesNotExist()
+            composeRule.onNodeWithText("Open Settings").assertDoesNotExist()
             composeRule.onNodeWithText("Adjust sync cadence", substring = true).assertDoesNotExist()
         }
         runBlocking { dao.upsertProfile(healthy.copy(isPaused = true, lastError = "SimpleFIN reconnect required")) }
         composeRule.waitUntil(5_000) {
-            runCatching { composeRule.onNodeWithTag("sync_health_action").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Bank reconnect required; open Data")) }.isSuccess
+            runCatching { composeRule.onNodeWithTag("sync_health_action").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Bank reconnect required; open Settings")) }.isSuccess
         }
         assertNoOverviewSyncActions()
         runBlocking { dao.clearProfile() }
         composeRule.waitUntil(5_000) {
-            runCatching { composeRule.onNodeWithTag("sync_health_action").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Bank sync disconnected; open Data to connect")) }.isSuccess
+            runCatching { composeRule.onNodeWithTag("sync_health_action").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Bank sync disconnected; open Settings to connect")) }.isSuccess
         }
         assertNoOverviewSyncActions()
         runBlocking { dao.upsertProfile(healthy.copy(automaticSyncsPerDay = 1, lastSuccessfulSyncAtEpochMillis = 1, lastSyncAttemptAtEpochMillis = 1)) }
         composeRule.waitUntil(5_000) {
-            runCatching { composeRule.onNodeWithTag("sync_health_action").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Sync due; automatic sync is once daily; open Data to change cadence")) }.isSuccess
+            runCatching { composeRule.onNodeWithTag("sync_health_action").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Sync due; automatic sync is once daily; open Settings to change cadence")) }.isSuccess
         }
         assertNoOverviewSyncActions()
         composeRule.onNodeWithTag("overview_pending_review_count", useUnmergedTree = true).assertTextEquals("1 of 2 →")

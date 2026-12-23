@@ -84,7 +84,7 @@ internal fun EmptyState(
                 if (disconnected) {
                     "Connect your bank to track synced spending, or add a transaction manually."
                 } else {
-                    "Add your first transaction, or import a CSV from Data."
+                    "Add your first transaction, or import a CSV from Settings."
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
@@ -94,7 +94,7 @@ internal fun EmptyState(
             Spacer(Modifier.height(16.dp))
             if (onAddTransaction == null) {
                 Button(onData, Modifier.heightIn(min = 48.dp).testTag("empty_data_action")) {
-                    Text(if (disconnected) "Connect your bank" else "Open Data")
+                    Text(if (disconnected) "Connect your bank" else "Open Settings")
                 }
             } else BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val addButton: @Composable (Modifier) -> Unit = { buttonModifier ->
@@ -127,7 +127,7 @@ internal fun EmptyState(
                             },
                         shape = MaterialTheme.shapes.large,
                         modifier = buttonModifier.heightIn(min = 48.dp).testTag("empty_data_action"),
-                    ) { Text(if (disconnected) "Connect your bank" else "Import from Data") }
+                    ) { Text(if (disconnected) "Connect your bank" else "Import from Settings") }
                 }
                 val primary = if (disconnected) dataButton else addButton
                 val secondary = if (disconnected) addButton else dataButton

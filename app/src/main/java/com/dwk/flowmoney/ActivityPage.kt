@@ -1,5 +1,6 @@
 package com.dwk.flowmoney
 
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -97,32 +98,22 @@ internal fun transactionDayGroups(transactions: List<Transaction>): List<Transac
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-internal fun TransactionsPage(
-    sortedTransactions: List<Transaction>,
-    simpleFinAccounts: List<SimpleFinAccountEntity>,
-    onEdit: (Transaction) -> Unit,
-    onDelete: (Transaction) -> Unit,
-    onAddTransaction: (() -> Unit)?,
-    onData: () -> Unit,
+internal fun ActivityScreen(
+    state: ActivityState,
+    actions: ActivityActions,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier,
 ) {
-    var timeFilterName by rememberSaveable { mutableStateOf(TransactionTimeFilter.All.name) }
-    var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
-    var whereFilter by rememberSaveable { mutableStateOf("") }
-    var sourceFilterName by rememberSaveable { mutableStateOf(TransactionSourceFilter.All.name) }
-    var selectedAccountKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var unreviewedOnly by rememberSaveable { mutableStateOf(false) }
-    var selectedCity by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedState by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedCountry by rememberSaveable { mutableStateOf<String?>(null) }
+    val sortedTransactions = state.transactions
+    val filter = state.filter
+    val currentFilter by rememberUpdatedState(filter)
+    fun change(update: (TransactionFilter) -> TransactionFilter) = actions.changeFilter(update(currentFilter))
     var viewModeName by rememberSaveable { mutableStateOf(TransactionViewMode.List.name) }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val timeFilter = remember(timeFilterName) { TransactionTimeFilter.valueOf(timeFilterName) }
-    val sourceFilter = remember(sourceFilterName) { TransactionSourceFilter.valueOf(sourceFilterName) }
     val viewMode = remember(viewModeName) { TransactionViewMode.valueOf(viewModeName) }
     val categories = remember(sortedTransactions) { TransactionFilters.categories(sortedTransactions) }
-    val accountOptions = remember(simpleFinAccounts) { TransactionFilters.accountOptions(simpleFinAccounts) }
+    val accountOptions = remember(state.accounts) { TransactionFilters.accountOptions(state.accounts) }
     val cityOptions = remember(sortedTransactions) { TransactionFilters.cityOptions(sortedTransactions) }
     val stateOptions = remember(sortedTransactions) { TransactionFilters.stateOptions(sortedTransactions) }
     val countryOptions = remember(sortedTransactions) { TransactionFilters.countryOptions(sortedTransactions) }
@@ -133,128 +124,88 @@ internal fun TransactionsPage(
                 context = context,
             )
         }
-    val filter =
-        remember(
-            timeFilter,
-            selectedCategory,
-            whereFilter,
-            sourceFilter,
-            selectedAccountKey,
-            unreviewedOnly,
-            selectedCity,
-            selectedState,
-            selectedCountry,
-        ) {
-            TransactionFilter(
-                time = timeFilter,
-                category = selectedCategory,
-                where = whereFilter,
-                source = sourceFilter,
-                accountKey = selectedAccountKey,
-                unreviewedOnly = unreviewedOnly,
-                city = selectedCity,
-                state = selectedState,
-                country = selectedCountry,
-            )
-        }
     val filteredTransactions =
         remember(sortedTransactions, filter) {
             TransactionFilters.apply(sortedTransactions, filter)
         }
 
-    LaunchedEffect(categories) {
-        if (selectedCategory != null && categories.none { it == selectedCategory }) selectedCategory = null
-    }
-    LaunchedEffect(accountOptions) {
-        if (selectedAccountKey != null && accountOptions.none { it.accountKey == selectedAccountKey }) {
-            selectedAccountKey = null
-        }
-    }
-    LaunchedEffect(cityOptions, selectedCity, selectedState, selectedCountry) {
-        if (selectedCity != null &&
-            cityOptions.none { option ->
-                option.city == selectedCity &&
-                    (selectedState == null || option.state == selectedState) &&
-                    (selectedCountry == null || option.country == selectedCountry)
-            }
-        ) {
-            selectedCity = null
-        }
-    }
-    LaunchedEffect(stateOptions) {
-        if (selectedState != null && stateOptions.none { it == selectedState }) selectedState = null
-    }
-    LaunchedEffect(countryOptions) {
-        if (selectedCountry != null && countryOptions.none { it == selectedCountry }) selectedCountry = null
+    LaunchedEffect(filter, categories, accountOptions, cityOptions, stateOptions, countryOptions) {
+        // Options disappear with their last transaction; a filter on one would be stuck.
+        val pruned =
+            filter.copy(
+                category = filter.category?.takeIf { it in categories },
+                accountKey = filter.accountKey?.takeIf { key -> accountOptions.any { it.accountKey == key } },
+                city =
+                    filter.city?.takeIf { city ->
+                        cityOptions.any { option ->
+                            option.city == city &&
+                                (filter.state == null || option.state == filter.state) &&
+                                (filter.country == null || option.country == filter.country)
+                        }
+                    },
+                state = filter.state?.takeIf { it in stateOptions },
+                country = filter.country?.takeIf { it in countryOptions },
+            )
+        if (pruned != filter) actions.changeFilter(pruned)
     }
     val dayGroups = remember(filteredTransactions) { transactionDayGroups(filteredTransactions) }
     val amountWidth = rememberTransactionAmountWidth(filteredTransactions)
 
     val filteredMetrics = remember(filteredTransactions) { DashboardAnalytics.metrics(filteredTransactions) }
     val clearFilters: () -> Unit = {
-        timeFilterName = TransactionTimeFilter.All.name
-        selectedCategory = null
-        whereFilter = ""
-        sourceFilterName = TransactionSourceFilter.All.name
-        selectedAccountKey = null
-        unreviewedOnly = false
-        selectedCity = null
-        selectedState = null
-        selectedCountry = null
+        actions.changeFilter(TransactionFilter())
         filtersExpanded = false
     }
     val filterBar: @Composable () -> Unit = {
         TransactionFilterBar(
-            timeFilter = timeFilter,
-            selectedCategory = selectedCategory,
+            timeFilter = filter.time,
+            selectedCategory = filter.category,
             categories = categories,
-            whereFilter = whereFilter,
-            sourceFilter = sourceFilter,
-            selectedAccountKey = selectedAccountKey,
+            whereFilter = filter.where,
+            sourceFilter = filter.source,
+            typeFilter = filter.type,
+            selectedAccountKey = filter.accountKey,
             accountOptions = accountOptions,
-            unreviewedOnly = unreviewedOnly,
-            selectedCity = selectedCity,
-            selectedState = selectedState,
-            selectedCountry = selectedCountry,
+            unreviewedOnly = filter.unreviewedOnly,
+            selectedCity = filter.city,
+            selectedState = filter.state,
+            selectedCountry = filter.country,
             cityOptions = cityOptions,
             stateOptions = stateOptions,
             countryOptions = countryOptions,
             viewMode = viewMode,
             isExpanded = filtersExpanded,
             onExpandedChange = { filtersExpanded = it },
-            onTimeFilterChange = { timeFilterName = it.name },
-            onCategoryChange = { selectedCategory = it },
-            onWhereFilterChange = { whereFilter = it },
-            onSourceFilterChange = { sourceFilterName = it.name },
-            onAccountChange = { selectedAccountKey = it },
-            onUnreviewedOnlyChange = { unreviewedOnly = it },
+            onTimeFilterChange = { time -> change { it.copy(time = time) } },
+            onCategoryChange = { category -> change { it.copy(category = category) } },
+            onWhereFilterChange = { where -> change { it.copy(where = where) } },
+            onSourceFilterChange = { source -> change { it.copy(source = source) } },
+            onTypeFilterChange = { type -> change { it.copy(type = type) } },
+            onAccountChange = { key -> change { it.copy(accountKey = key) } },
+            onUnreviewedOnlyChange = { only -> change { it.copy(unreviewedOnly = only) } },
             onCityOptionChange = { option ->
-                if (option == null) {
-                    selectedCity = null
-                } else {
-                    val duplicate = cityOptions.count { it.city == option.city } > 1
-                    selectedCity = option.city
-                    if (duplicate) {
-                        selectedState = option.state
-                        selectedCountry = option.country
-                    } else {
-                        if (selectedState != null && selectedState != option.state) {
-                            selectedState = null
-                        }
-                        if (selectedCountry != null && selectedCountry != option.country) {
-                            selectedCountry = null
-                        }
+                change { current ->
+                    when {
+                        option == null -> current.copy(city = null)
+                        cityOptions.count { it.city == option.city } > 1 ->
+                            current.copy(city = option.city, state = option.state, country = option.country)
+                        else ->
+                            current.copy(
+                                city = option.city,
+                                state = current.state?.takeIf { it == option.state },
+                                country = current.country?.takeIf { it == option.country },
+                            )
                     }
                 }
             },
-            onStateChange = { selectedState = it },
-            onCountryChange = { selectedCountry = it },
+            onStateChange = { value -> change { it.copy(state = value) } },
+            onCountryChange = { value -> change { it.copy(country = value) } },
             onViewModeChange = { viewModeName = it.name },
             onClear = clearFilters,
         )
     }
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.padding(contentPadding)) {
         LazyColumn(
             modifier =
                 Modifier
@@ -285,7 +236,7 @@ internal fun TransactionsPage(
                     TransactionMap(
                         transactions = filteredTransactions,
                         geocoder = geocoder,
-                        onEdit = onEdit,
+                        onEdit = actions.editTransaction,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
@@ -297,8 +248,8 @@ internal fun TransactionsPage(
             if (sortedTransactions.isEmpty()) {
                 item {
                     EmptyState(
-                        onAddTransaction = onAddTransaction,
-                        onData = onData,
+                        onAddTransaction = actions.addTransaction,
+                        onData = actions.openSettings,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
@@ -336,8 +287,8 @@ internal fun TransactionsPage(
                                     key(transaction.id) {
                                         SwipeTransactionRow(
                                             transaction = transaction,
-                                            onEdit = { onEdit(transaction) },
-                                            onDelete = { onDelete(transaction) },
+                                            onEdit = { actions.editTransaction(transaction) },
+                                            onDelete = { actions.deleteTransaction(transaction) },
                                             amountWidth = amountWidth,
                                         )
                                     }
@@ -408,6 +359,7 @@ private fun TransactionFilterBar(
     categories: List<String>,
     whereFilter: String,
     sourceFilter: TransactionSourceFilter,
+    typeFilter: TransactionTypeFilter,
     selectedAccountKey: String?,
     accountOptions: List<TransactionAccountOption>,
     unreviewedOnly: Boolean,
@@ -424,6 +376,7 @@ private fun TransactionFilterBar(
     onCategoryChange: (String?) -> Unit,
     onWhereFilterChange: (String) -> Unit,
     onSourceFilterChange: (TransactionSourceFilter) -> Unit,
+    onTypeFilterChange: (TransactionTypeFilter) -> Unit,
     onAccountChange: (String?) -> Unit,
     onUnreviewedOnlyChange: (Boolean) -> Unit,
     onCityOptionChange: (TransactionCityOption?) -> Unit,
@@ -445,6 +398,7 @@ private fun TransactionFilterBar(
         timeFilter != TransactionTimeFilter.All, selectedCategory != null,
         sourceFilter != TransactionSourceFilter.All, selectedAccountKey != null, unreviewedOnly,
         selectedCity != null || selectedState != null || selectedCountry != null,
+        typeFilter != TransactionTypeFilter.All,
     ).count { it }
     val hasActiveFilter = activeCount > 0 || whereFilter.isNotBlank()
     val summary =
@@ -454,6 +408,7 @@ private fun TransactionFilterBar(
                 TransactionTimeFilter.Week -> "Last 7 days"
                 TransactionTimeFilter.Month -> "This month"
             })
+            if (typeFilter != TransactionTypeFilter.All) add(typeFilter.label)
             selectedCategory?.let { add(it) }
             if (sourceFilter != TransactionSourceFilter.All) add(sourceFilter.label)
             selectedAccountLabel?.let { add(it) }
@@ -618,6 +573,21 @@ private fun TransactionFilterBar(
                             selected = timeFilter == filter,
                             testTag = "transaction_filter_${filter.name.lowercase(Locale.US)}",
                             onClick = { onTimeFilterChange(filter) },
+                        )
+                    }
+                }
+                SectionLabel("Type")
+                FlowRow(
+                    modifier = Modifier.selectableGroup().testTag("transaction_type_filter_group"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TransactionTypeFilter.entries.forEach { type ->
+                        SuggestionChip(
+                            label = type.label,
+                            selected = typeFilter == type,
+                            testTag = "transaction_type_filter_${type.name.lowercase(Locale.US)}",
+                            onClick = { onTypeFilterChange(type) },
                         )
                     }
                 }

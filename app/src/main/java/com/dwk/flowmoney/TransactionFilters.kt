@@ -1,5 +1,6 @@
 package com.dwk.flowmoney
 
+import androidx.compose.runtime.saveable.listSaver
 import java.text.Normalizer
 import java.time.LocalDate
 import java.time.ZoneId
@@ -14,6 +15,14 @@ enum class TransactionTimeFilter(
     All("All"),
     Week("Week"),
     Month("Month"),
+}
+
+enum class TransactionTypeFilter(
+    val label: String,
+) {
+    All("All"),
+    Expense("Expenses"),
+    Income("Income"),
 }
 
 enum class TransactionSourceFilter(
@@ -34,7 +43,32 @@ data class TransactionFilter(
     val city: String? = null,
     val state: String? = null,
     val country: String? = null,
-)
+    val type: TransactionTypeFilter = TransactionTypeFilter.All,
+) {
+    internal companion object {
+        val Saver =
+            listSaver<TransactionFilter, String?>(
+                save = {
+                    listOf(it.time.name, it.category, it.where, it.source.name, it.accountKey,
+                        it.unreviewedOnly.toString(), it.city, it.state, it.country, it.type.name)
+                },
+                restore = {
+                    TransactionFilter(
+                        time = TransactionTimeFilter.valueOf(checkNotNull(it[0])),
+                        category = it[1],
+                        where = it[2].orEmpty(),
+                        source = TransactionSourceFilter.valueOf(checkNotNull(it[3])),
+                        accountKey = it[4],
+                        unreviewedOnly = it[5].toBoolean(),
+                        city = it[6],
+                        state = it[7],
+                        country = it[8],
+                        type = TransactionTypeFilter.valueOf(checkNotNull(it[9])),
+                    )
+                },
+            )
+    }
+}
 
 data class TransactionAccountOption(
     val accountKey: String,
@@ -72,6 +106,7 @@ object TransactionFilters {
         return transactions.filter { transaction ->
             transaction.matchesTime(filter.time, today, zoneId) &&
                 transaction.matchesSource(filter.source) &&
+                transaction.matchesType(filter.type) &&
                 (category == null || transaction.category.searchKey() == category) &&
                 (filter.accountKey == null || transaction.accountKey == filter.accountKey) &&
                 (!filter.unreviewedOnly || transaction.isUnreviewed) &&
@@ -144,6 +179,13 @@ private fun Transaction.matchesTime(
         TransactionTimeFilter.Month -> date.year == today.year && date.month == today.month
     }
 }
+
+private fun Transaction.matchesType(filter: TransactionTypeFilter): Boolean =
+    when (filter) {
+        TransactionTypeFilter.All -> true
+        TransactionTypeFilter.Expense -> cents < 0
+        TransactionTypeFilter.Income -> cents > 0
+    }
 
 private fun Transaction.matchesSource(filter: TransactionSourceFilter): Boolean =
     when (filter) {

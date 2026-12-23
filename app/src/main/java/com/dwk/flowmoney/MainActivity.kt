@@ -18,8 +18,7 @@ import kotlinx.coroutines.launch
 import android.graphics.Color as AndroidColor
 
 class MainActivity : ComponentActivity() {
-    private val openAddSheetRequests = MutableStateFlow(0)
-    private val openOverviewRequests = MutableStateFlow(0)
+    private val destinationRequest = MutableStateFlow<PennyDestination?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,10 +26,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
         )
-        if (savedInstanceState == null) {
-            requestAddSheetFrom(intent)
-            requestOverviewFrom(intent)
-        }
+        if (savedInstanceState == null) requestDestinationFrom(intent)
         val db = FlowMoneyDatabase.get(applicationContext)
         val repository = TransactionRepository(db.transactionDao())
         val simpleFinRepository = SimpleFinSyncRepository(applicationContext)
@@ -46,14 +42,15 @@ class MainActivity : ComponentActivity() {
                 ),
             ).get(MainViewModel::class.java)
         migrateLegacyPreferencesIfNeeded(viewModel)
+        val preferences = PennyPreferences.get(applicationContext)
         setContent {
-            val openAddSheetRequest by openAddSheetRequests.collectAsStateWithLifecycle()
-            val openOverviewRequest by openOverviewRequests.collectAsStateWithLifecycle()
-            FlowMoneyTheme {
+            val destination by destinationRequest.collectAsStateWithLifecycle()
+            val settings by preferences.settings.collectAsStateWithLifecycle()
+            FlowMoneyTheme(darkTheme = settings.themeMode.isDark()) {
                 FlowMoneyApp(
                     viewModel = viewModel,
-                    openAddSheetRequest = openAddSheetRequest,
-                    openOverviewRequest = openOverviewRequest,
+                    destination = destination,
+                    onDestinationHandled = { destinationRequest.value = null },
                 )
             }
         }
@@ -62,8 +59,7 @@ class MainActivity : ComponentActivity() {
     public override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        requestAddSheetFrom(intent)
-        requestOverviewFrom(intent)
+        requestDestinationFrom(intent)
     }
 
     private fun migrateLegacyPreferencesIfNeeded(viewModel: MainViewModel) {
@@ -98,18 +94,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestAddSheetFrom(intent: Intent?) {
-        if (intent?.getBooleanExtra(PennyWidgetProvider.EXTRA_OPEN_ADD_TRANSACTION, false) == true) {
-            openAddSheetRequests.value = openAddSheetRequests.value + 1
-            intent?.removeExtra(PennyWidgetProvider.EXTRA_OPEN_ADD_TRANSACTION)
-        }
-    }
-
-    private fun requestOverviewFrom(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_OVERVIEW, false) == true) {
-            openOverviewRequests.value = openOverviewRequests.value + 1
-            intent?.removeExtra(EXTRA_OPEN_OVERVIEW)
-        }
+    private fun requestDestinationFrom(intent: Intent?) {
+        intent?.takePennyDestination()?.let { destinationRequest.value = it }
     }
 
     private companion object {
@@ -118,5 +104,3 @@ class MainActivity : ComponentActivity() {
         const val KEY_ROOM_MIGRATED = "room_migrated"
     }
 }
-
-internal const val EXTRA_OPEN_OVERVIEW = "com.dwk.flowmoney.OPEN_OVERVIEW"

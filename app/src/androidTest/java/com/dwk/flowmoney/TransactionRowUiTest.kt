@@ -137,7 +137,7 @@ class TransactionRowUiTest {
         composeRule.setContent {
             FlowMoneyTheme {
                 val state = MainUiState(isLoading = false, sortedTransactions = rows)
-                FlowMoneyScreen(uiState = state.copy(overview = state.overview.copy(recent = recent)), selectedTab = DashboardTab.Overview,
+                TabScreen(uiState = state.copy(overview = state.overview.copy(recent = recent)), selectedTab = DashboardTab.Home,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
             }
         }
@@ -195,7 +195,7 @@ class TransactionRowUiTest {
         var current by mutableStateOf(rows)
         composeRule.setContent {
             FlowMoneyTheme {
-                FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = current), selectedTab = DashboardTab.Transactions,
+                TabScreen(uiState = MainUiState(isLoading = false, sortedTransactions = current), selectedTab = DashboardTab.Activity,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
             }
         }
@@ -403,9 +403,9 @@ class TransactionRowUiTest {
                         val reservation = rememberTransactionAmountWidth(transactions)
                         val density = LocalDensity.current.density
                         SideEffect { onReservation(reservation, density) }
-                        FlowMoneyScreen(
+                        TabScreen(
                             uiState = MainUiState(isLoading = false, sortedTransactions = transactions),
-                            selectedTab = DashboardTab.Transactions,
+                            selectedTab = DashboardTab.Activity,
                             onChartRangeModeSelected = {},
                             onSelectedMonthChange = {},
                             onEdit = {},

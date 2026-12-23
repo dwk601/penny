@@ -35,7 +35,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -49,8 +48,9 @@ class AdaptiveShellUiTest {
 
     private val primaryTabs =
         listOf(
-            DashboardTab.Overview,
-            DashboardTab.Transactions,
+            DashboardTab.Home,
+            DashboardTab.Activity,
+            DashboardTab.Budgets,
             DashboardTab.Insights,
         )
 
@@ -61,7 +61,7 @@ class AdaptiveShellUiTest {
             var width by remember { mutableStateOf(599.dp) }
             resize = { width = it }
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width, 800.dp))) {
-                MaterialTheme { TestShell(DashboardTab.Overview, {}) }
+                MaterialTheme { TestShell(DashboardTab.Home, {}) }
             }
         }
         composeRule.onAllNodesWithTag("compact_navigation").assertCountEquals(1)
@@ -85,7 +85,7 @@ class AdaptiveShellUiTest {
         var widen: () -> Unit = {}
         composeRule.setContent {
             var width by remember { mutableStateOf(599.dp) }
-            var selected by remember { mutableStateOf(DashboardTab.Overview) }
+            var selected by remember { mutableStateOf(DashboardTab.Home) }
             widen = { width = 600.dp }
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width, 800.dp))) {
                 MaterialTheme {
@@ -94,11 +94,11 @@ class AdaptiveShellUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("tab_transactions").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("tab_activity").performClick().assertIsSelected()
         composeRule.runOnIdle(widen)
         composeRule.onAllNodesWithTag("compact_navigation").assertCountEquals(0)
         composeRule.onAllNodesWithTag("wide_navigation").assertCountEquals(1)
-        composeRule.onNodeWithTag("tab_transactions").assertIsSelected()
+        composeRule.onNodeWithTag("tab_activity").assertIsSelected()
     }
 
     @Test
@@ -108,15 +108,13 @@ class AdaptiveShellUiTest {
             var width by remember { mutableStateOf(599.dp) }
             resize = { width = it }
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width, 800.dp))) {
-                MaterialTheme { TestShell(DashboardTab.Overview, {}) }
+                MaterialTheme { TestShell(DashboardTab.Home, {}) }
             }
         }
         val compactContent = bounds("destination_content")
         val bottomNavigation = bounds("compact_navigation")
         assertTrue("content=$compactContent navigation=$bottomNavigation", compactContent.bottom <= bottomNavigation.top)
         val fab = bounds("add_transaction_fab")
-        val bar = bounds("penny_top_bar")
-        assertTrue("add=$fab bar=$bar", fab.top >= bar.bottom && fab.right <= bar.right)
         assertTrue("add=$fab content=$compactContent", fab.top >= compactContent.bottom)
         assertTrue("add=$fab navigation=$bottomNavigation", fab.left >= bottomNavigation.right && fab.center.y in bottomNavigation.top..bottomNavigation.bottom)
         composeRule.onAllNodesWithTag("add_transaction_fab").assertCountEquals(1)
@@ -127,45 +125,40 @@ class AdaptiveShellUiTest {
         val wideContent = bounds("destination_content")
         val rail = bounds("wide_navigation")
         assertTrue("rail=$rail content=$wideContent", rail.right <= wideContent.left)
-        val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
         val wideFab = bounds("add_transaction_fab")
-        assertTrue("content=$wideContent root=$root", wideContent.bottom < root.bottom)
-        val wideBar = bounds("penny_top_bar")
-        assertTrue("add=$wideFab bar=$wideBar", wideFab.top >= wideBar.bottom && wideFab.right <= wideBar.right)
-        assertTrue("add=$wideFab content=$wideContent", wideFab.top >= wideContent.bottom)
+        assertTrue("add=$wideFab rail=$rail", wideFab.left >= rail.left && wideFab.right <= rail.right)
+        assertTrue("add=$wideFab content=$wideContent", wideFab.right <= wideContent.left)
         val wideDensity = composeRule.onNodeWithTag("add_transaction_fab").fetchSemanticsNode().layoutInfo.density.density
         assertTrue(wideFab.width / wideDensity >= 48f && wideFab.height / wideDensity >= 48f)
         composeRule.onAllNodesWithTag("add_transaction_fab").assertCountEquals(1)
     }
 
     @Test
-    fun reviewDestinationStaysHiddenFromCompactAndRailNavigation() {
+    fun pushedScreensHideTheDockAndKeepTheRailSelection() {
         var resize: (Dp) -> Unit = {}
         composeRule.setContent {
             var width by remember { mutableStateOf(599.dp) }
             resize = { width = it }
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width, 800.dp))) {
-                MaterialTheme { TestShell(DashboardTab.Review, {}, reviewOriginTab = DashboardTab.Insights) }
+                MaterialTheme { TestShell(DashboardTab.Insights, {}, pushed = true) }
             }
         }
 
-        composeRule.onAllNodesWithTag("tab_review").assertCountEquals(0)
-        composeRule.onNodeWithTag("tab_insights").assertIsSelected()
-        composeRule.onNodeWithTag("tab_overview").assertIsNotSelected()
-        composeRule.onNodeWithTag("tab_transactions").assertIsNotSelected()
+        composeRule.onAllNodesWithTag("compact_navigation").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("add_transaction_fab").assertCountEquals(0)
         composeRule.onNodeWithTag("destination_content").assertIsDisplayed()
         composeRule.runOnIdle { resize(600.dp) }
-        composeRule.onAllNodesWithTag("tab_review").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("add_transaction_fab").assertCountEquals(0)
         composeRule.onNodeWithTag("tab_insights").assertIsSelected()
-        composeRule.onNodeWithTag("tab_overview").assertIsNotSelected()
-        composeRule.onNodeWithTag("tab_transactions").assertIsNotSelected()
+        composeRule.onNodeWithTag("tab_home").assertIsNotSelected()
+        composeRule.onNodeWithTag("tab_activity").assertIsNotSelected()
         composeRule.onNodeWithTag("destination_content").assertIsDisplayed()
     }
 
     @Test fun bottomNavigationLabelsFitAtTwoX() {
         var width by mutableStateOf(360)
         var scale by mutableStateOf(1f)
-        var selected by mutableStateOf(DashboardTab.Overview)
+        var selected by mutableStateOf(DashboardTab.Home)
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
@@ -212,7 +205,7 @@ class AdaptiveShellUiTest {
             val scope = rememberCoroutineScope()
             show = { scope.launch { host.showSnackbar("Deleted transaction", actionLabel = "Undo", duration = SnackbarDuration.Indefinite) } }
             FlowMoneyTheme {
-                AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Insights, snackbarHostState = host, onTabSelected = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize()) { padding ->
+                AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Insights, snackbarHostState = host, onTabSelected = {}, onAddTransaction = {}, modifier = Modifier.fillMaxSize()) { padding ->
                     Box(Modifier.padding(padding).fillMaxSize().testTag("snackbar_safe_content"))
                 }
             }
@@ -226,7 +219,7 @@ class AdaptiveShellUiTest {
     @Test
     fun regularAddFabRemainsReachableOnPrimaryTabs() {
         composeRule.setContent {
-            var selected by remember { mutableStateOf(DashboardTab.Overview) }
+            var selected by remember { mutableStateOf(DashboardTab.Home) }
             MaterialTheme { TestShell(selected, { selected = it }) }
         }
 
@@ -248,13 +241,12 @@ class AdaptiveShellUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(700.dp, 360.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.3f)) {
-                    MaterialTheme { TestShell(DashboardTab.Overview, {}) }
+                    MaterialTheme { TestShell(DashboardTab.Home, {}) }
                 }
             }
         }
 
         composeRule.onNodeWithTag("wide_navigation").assertIsDisplayed()
-        composeRule.onNodeWithText("Data").assertIsDisplayed()
         composeRule.onNodeWithTag("add_transaction_fab").assertIsDisplayed()
         composeRule.onNodeWithTag("destination_content").assertIsDisplayed()
         composeRule.onAllNodesWithTag("compact_navigation").assertCountEquals(0)
@@ -267,15 +259,14 @@ class AdaptiveShellUiTest {
 private fun TestShell(
     selectedTab: DashboardTab,
     onTabSelected: (DashboardTab) -> Unit,
-    reviewOriginTab: DashboardTab = DashboardTab.Overview,
+    pushed: Boolean = false,
 ) {
     AdaptiveFlowMoneyShell(
         selectedTab = selectedTab,
-        reviewOriginTab = reviewOriginTab,
+        pushed = pushed,
         snackbarHostState = remember { SnackbarHostState() },
         onTabSelected = onTabSelected,
         onAddTransaction = {},
-        onData = {},
         modifier = Modifier.fillMaxSize(),
     ) { padding: PaddingValues ->
         Box(

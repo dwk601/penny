@@ -84,6 +84,32 @@ internal fun collapsedInsightCategories(totals: List<CategoryTotal>, keepUncateg
 }
 
 @Composable
+internal fun InsightsScreen(
+    state: InsightsState,
+    actions: InsightsActions,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    modifier: Modifier = Modifier,
+) {
+    InsightsPage(
+        metrics = state.metrics,
+        dailySpending = state.dailySpending,
+        categoryTotals = state.categoryTotals,
+        rangeTransactions = state.rangeTransactions,
+        dateRange = state.dateRange,
+        chartRangeMode = state.chartRangeMode,
+        selectedMonth = state.selectedMonth,
+        availableMonths = state.availableMonths,
+        onChartRangeModeSelected = actions.selectRange,
+        onSelectedMonthChange = actions.selectMonth,
+        onEdit = actions.editTransaction,
+        onAddTransaction = actions.addTransaction,
+        pendingReviewSummary = state.pendingReviewSummary,
+        onReview = actions.openReview,
+        modifier = modifier.padding(contentPadding),
+    )
+}
+
+@Composable
 internal fun InsightsPage(
     metrics: DashboardMetrics,
     dailySpending: List<DailySpend>,

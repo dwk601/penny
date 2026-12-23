@@ -156,7 +156,7 @@ class MainViewModelReadinessTest {
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithTag("app_loading_state").fetchSemanticsNodes().isEmpty()
             }
-            composeRule.onNodeWithTag("tab_transactions").performClick()
+            composeRule.onNodeWithTag("tab_activity").performClick()
             composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasContentDescription(legacy.merchant, substring = true))
             composeRule.onAllNodesWithText(legacy.merchant, useUnmergedTree = true).onFirst().assertIsDisplayed()
             composeRule.onNodeWithTag("app_loading_state").assertDoesNotExist()

@@ -19,7 +19,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -91,11 +90,11 @@ class Phase2E2ETest {
             )
         seed(original)
         composeRule.waitUntil(5_000) {
-            runCatching { composeRule.onNodeWithTag("tab_overview").assertIsSelected() }.isSuccess
+            runCatching { composeRule.onNodeWithTag("tab_home").assertIsSelected() }.isSuccess
         }
-        composeRule.onNodeWithTag("tab_overview").assertIsSelected()
+        composeRule.onNodeWithTag("tab_home").assertIsSelected()
         composeRule.onNodeWithTag("tab_review").assertDoesNotExist()
-        composeRule.onNodeWithTag("tab_transactions").performClick()
+        composeRule.onNodeWithTag("tab_activity").performClick()
         waitForMerchant(original.merchant)
         composeRule.onNodeWithTag("transaction_content_${original.id}").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("RAW PROVIDER DESCRIPTION").assertIsDisplayed()
@@ -301,7 +300,7 @@ class Phase2E2ETest {
                 cents = -1_234,
             )
         seed(original)
-        composeRule.onNodeWithTag("tab_transactions").performClick()
+        composeRule.onNodeWithTag("tab_activity").performClick()
         waitForMerchant(original.merchant)
 
         composeRule.onNodeWithTag("transaction_content_${original.id}").performClick()
@@ -328,7 +327,7 @@ class Phase2E2ETest {
                 cents = -2_345,
             )
         seed(original)
-        composeRule.onNodeWithTag("tab_transactions").performClick()
+        composeRule.onNodeWithTag("tab_activity").performClick()
         waitForMerchant(original.merchant)
         val action =
             composeRule

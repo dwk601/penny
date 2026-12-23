@@ -503,7 +503,7 @@ class TransactionLocationUiTest {
     private fun setTransactionsTab() {
         composeRule.setContent {
             MaterialTheme {
-                FlowMoneyScreen(
+                TabScreen(
                     uiState =
                         MainUiState(
                             isLoading = false,
@@ -519,7 +519,7 @@ class TransactionLocationUiTest {
                             selectedMonth = YearMonth.of(2026, 7),
                             availableMonths = listOf(YearMonth.of(2026, 7)),
                         ),
-                    selectedTab = DashboardTab.Transactions,
+                    selectedTab = DashboardTab.Activity,
                     onChartRangeModeSelected = {},
                     onSelectedMonthChange = {},
                     onEdit = {},

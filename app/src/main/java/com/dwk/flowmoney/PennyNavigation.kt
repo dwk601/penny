@@ -1,38 +1,138 @@
 package com.dwk.flowmoney
 
+import android.content.Intent
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.ui.graphics.vector.ImageVector
+import java.time.YearMonth
+
+/** The four primary destinations. */
+internal enum class DashboardTab(
+    val label: String,
+) {
+    Home("Home"),
+    Activity("Activity"),
+    Budgets("Budgets"),
+    Insights("Insights"),
+    ;
+
+    val icon: ImageVector
+        get() =
+            when (this) {
+                Home -> PennyIcons.Home
+                Activity -> PennyIcons.Activity
+                Budgets -> PennyIcons.Budgets
+                Insights -> PennyIcons.Insights
+            }
+}
+
+/** A screen pushed over a tab. */
+internal sealed interface PennyRoute {
+    data object Review : PennyRoute
+
+    data object Settings : PennyRoute
+
+    data class CategoryDetail(
+        val category: CategoryKey,
+        val month: YearMonth,
+    ) : PennyRoute
+
+    fun encode(): String =
+        when (this) {
+            Review -> "review"
+            Settings -> "settings"
+            is CategoryDetail ->
+                when (category) {
+                    CategoryKey.Uncategorized -> "category:$month"
+                    is CategoryKey.Named -> "category:$month:${category.label}"
+                }
+        }
+
+    companion object {
+        fun decode(encoded: String): PennyRoute? {
+            val parts = encoded.split(':', limit = 3)
+            return when (parts[0]) {
+                "review" -> Review
+                "settings" -> Settings
+                "category" -> {
+                    val month = parts.getOrNull(1)?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: return null
+                    CategoryDetail(parts.getOrNull(2)?.let(CategoryKey::Named) ?: CategoryKey.Uncategorized, month)
+                }
+                else -> null
+            }
+        }
+    }
+}
 
 internal data class DashboardNavigationState(
-    val selectedTab: DashboardTab = DashboardTab.Overview,
+    val selectedTab: DashboardTab = DashboardTab.Home,
+    val stack: List<PennyRoute> = emptyList(),
     val coldStartRoutingHandled: Boolean = false,
     val restoredNavigation: Boolean = false,
     val userSelectedBeforeLoading: Boolean = false,
     val externalRouteHandled: Boolean = false,
-    val reviewOriginTab: DashboardTab = DashboardTab.Overview,
-)
+) {
+    /** Null while a tab is showing. */
+    val route: PennyRoute? get() = stack.lastOrNull()
+
+    val canGoBack: Boolean get() = stack.isNotEmpty() || selectedTab != DashboardTab.Home
+
+    fun push(route: PennyRoute): DashboardNavigationState = copy(stack = stack - route + route)
+
+    /** Pushed screen to its tab, then any tab to Home. */
+    fun back(): DashboardNavigationState =
+        if (stack.isNotEmpty()) copy(stack = stack.dropLast(1)) else copy(selectedTab = DashboardTab.Home)
+
+    fun selectTab(tab: DashboardTab): DashboardNavigationState =
+        copy(
+            selectedTab = tab,
+            stack = emptyList(),
+            userSelectedBeforeLoading = userSelectedBeforeLoading || !coldStartRoutingHandled,
+        )
+
+    /** Applies a destination requested from outside the app. */
+    fun open(
+        destination: PennyDestination,
+        month: YearMonth,
+    ): DashboardNavigationState {
+        val handled = copy(coldStartRoutingHandled = true, externalRouteHandled = true)
+
+        fun show(
+            tab: DashboardTab,
+            vararg routes: PennyRoute,
+        ) = handled.copy(selectedTab = tab, stack = routes.toList())
+
+        return when (destination) {
+            PennyDestination.Home -> show(DashboardTab.Home)
+            PennyDestination.Activity -> show(DashboardTab.Activity)
+            PennyDestination.Budgets -> show(DashboardTab.Budgets)
+            PennyDestination.Review -> show(DashboardTab.Home, PennyRoute.Review)
+            is PennyDestination.Category ->
+                show(DashboardTab.Budgets, PennyRoute.CategoryDetail(destination.category, month))
+            is PennyDestination.AddTransaction -> handled
+        }
+    }
+}
 
 internal val DashboardNavigationStateSaver =
     Saver<DashboardNavigationState, Any>(
         save = { state ->
-            listOf(
+            arrayListOf(
                 state.selectedTab.name,
                 state.coldStartRoutingHandled,
                 state.userSelectedBeforeLoading,
                 state.externalRouteHandled,
-                state.reviewOriginTab.name,
+                ArrayList(state.stack.map(PennyRoute::encode)),
             )
         },
         restore = { saved ->
-            // The String branch restores process state written before Review navigation existed.
-            val values = saved as? List<*>
-            val selectedName = (values?.getOrNull(0) as? String) ?: (saved as? String)
+            val values = saved as List<*>
             DashboardNavigationState(
-                selectedTab = DashboardTab.entries.firstOrNull { it.name == selectedName } ?: DashboardTab.Overview,
-                coldStartRoutingHandled = (values?.getOrNull(1) as? Boolean) ?: true,
+                selectedTab = DashboardTab.entries.firstOrNull { it.name == values[0] } ?: DashboardTab.Home,
+                coldStartRoutingHandled = values[1] as Boolean,
                 restoredNavigation = true,
-                userSelectedBeforeLoading = (values?.getOrNull(2) as? Boolean) ?: false,
-                externalRouteHandled = (values?.getOrNull(3) as? Boolean) ?: false,
-                reviewOriginTab = DashboardTab.entries.firstOrNull { it.name == values?.getOrNull(4) && it != DashboardTab.Review } ?: DashboardTab.Overview,
+                userSelectedBeforeLoading = values[2] as Boolean,
+                externalRouteHandled = values[3] as Boolean,
+                stack = (values[4] as List<*>).mapNotNull { PennyRoute.decode(it as String) },
             )
         },
     )
@@ -47,24 +147,79 @@ internal fun completeColdStartNavigation(
             !state.userSelectedBeforeLoading &&
             !state.externalRouteHandled
     return state.copy(
-        selectedTab = if (isTrueColdStart) DashboardTab.Overview else state.selectedTab,
+        selectedTab = if (isTrueColdStart) DashboardTab.Home else state.selectedTab,
         coldStartRoutingHandled = true,
     )
 }
 
-internal enum class DashboardTab(
-    val label: String,
-    val iconRes: Int,
-) {
-    Overview("Overview", R.drawable.ic_nav_overview),
-    Transactions("Transactions", R.drawable.ic_nav_transactions),
-    Insights("Insights", R.drawable.ic_nav_insights),
-    Review("Review", R.drawable.ic_nav_review),
+/** Where a launcher or widget intent wants the app to go. */
+internal sealed interface PennyDestination {
+    data object Home : PennyDestination
+
+    data object Activity : PennyDestination
+
+    data object Budgets : PennyDestination
+
+    data object Review : PennyDestination
+
+    /** The category's detail for the current month. */
+    data class Category(
+        val category: CategoryKey,
+    ) : PennyDestination
+
+    /** The editor for a new expense, optionally with its category chosen. */
+    data class AddTransaction(
+        val category: String? = null,
+    ) : PennyDestination
 }
 
-internal val PrimaryDashboardTabs =
-    listOf(
-        DashboardTab.Overview,
-        DashboardTab.Transactions,
-        DashboardTab.Insights,
-    )
+internal const val EXTRA_OPEN_OVERVIEW = "com.dwk.flowmoney.OPEN_OVERVIEW"
+private const val EXTRA_DESTINATION = "com.dwk.flowmoney.DESTINATION"
+private const val EXTRA_CATEGORY = "com.dwk.flowmoney.CATEGORY"
+
+/**
+ * Extras do not distinguish PendingIntents, so each destination and category needs its own
+ * request code or data URI.
+ */
+internal fun Intent.putPennyDestination(destination: PennyDestination): Intent {
+    when (destination) {
+        PennyDestination.Home -> putExtra(EXTRA_OPEN_OVERVIEW, true)
+        PennyDestination.Activity -> putExtra(EXTRA_DESTINATION, "activity")
+        PennyDestination.Budgets -> putExtra(EXTRA_DESTINATION, "budgets")
+        PennyDestination.Review -> putExtra(EXTRA_DESTINATION, "review")
+        is PennyDestination.Category -> {
+            putExtra(EXTRA_DESTINATION, "category")
+            (destination.category as? CategoryKey.Named)?.let { putExtra(EXTRA_CATEGORY, it.label) }
+        }
+        is PennyDestination.AddTransaction -> {
+            putExtra(PennyWidgetProvider.EXTRA_OPEN_ADD_TRANSACTION, true)
+            destination.category?.let { putExtra(EXTRA_CATEGORY, it) }
+        }
+    }
+    return this
+}
+
+/** Reads and removes the destination so that it is delivered once. */
+internal fun Intent.takePennyDestination(): PennyDestination? {
+    val category = getStringExtra(EXTRA_CATEGORY)
+    val destination =
+        when {
+            getBooleanExtra(PennyWidgetProvider.EXTRA_OPEN_ADD_TRANSACTION, false) ->
+                PennyDestination.AddTransaction(category)
+            getBooleanExtra(EXTRA_OPEN_OVERVIEW, false) -> PennyDestination.Home
+            else ->
+                when (getStringExtra(EXTRA_DESTINATION)) {
+                    "activity" -> PennyDestination.Activity
+                    "budgets" -> PennyDestination.Budgets
+                    "review" -> PennyDestination.Review
+                    "category" ->
+                        PennyDestination.Category(category?.let(CategoryKey::Named) ?: CategoryKey.Uncategorized)
+                    else -> null
+                }
+        } ?: return null
+    removeExtra(PennyWidgetProvider.EXTRA_OPEN_ADD_TRANSACTION)
+    removeExtra(EXTRA_OPEN_OVERVIEW)
+    removeExtra(EXTRA_DESTINATION)
+    removeExtra(EXTRA_CATEGORY)
+    return destination
+}

@@ -308,7 +308,7 @@ class DataOperationE2ETest {
                     FlowMoneyDatabase.get(context).simpleFinIdentityDao().tombstones() == listOf(outsideTombstone)
             }
         }
-        composeRule.onNodeWithTag("data_sheet_modal").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_screen").assertDoesNotExist()
         assertEquals(
             listOf(outside),
             runBlocking { FlowMoneyDatabase.get(context).transactionDao().getAll() },
@@ -358,7 +358,7 @@ class DataOperationE2ETest {
     }
 
     private fun openData() {
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule.onNodeWithTag("local_data_card").assertIsDisplayed()
     }
 

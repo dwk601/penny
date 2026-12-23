@@ -2,6 +2,7 @@ package com.dwk.flowmoney
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,67 +11,74 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import kotlinx.coroutines.delay
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 internal enum class SyncHealthKind {
     Connected,
@@ -125,15 +133,15 @@ internal fun syncHealthUiState(
         return SyncHealthUiState(SyncHealthKind.Syncing, "Bank sync in progress")
     }
     if (simpleFin.isConnectionPending) {
-        return SyncHealthUiState(SyncHealthKind.Pending, "Connection pending; open Data to retry")
+        return SyncHealthUiState(SyncHealthKind.Pending, "Connection pending; open Settings to retry")
     }
     val profile =
         simpleFin.profile
-            ?: return SyncHealthUiState(SyncHealthKind.Disconnected, "Bank sync disconnected; open Data to connect")
+            ?: return SyncHealthUiState(SyncHealthKind.Disconnected, "Bank sync disconnected; open Settings to connect")
     if (profile.isPaused) {
         return SyncHealthUiState(
             SyncHealthKind.ReconnectRequired,
-            "Bank reconnect required; open Data",
+            "Bank reconnect required; open Settings",
         )
     }
 
@@ -153,11 +161,11 @@ internal fun syncHealthUiState(
             kind = if (failedAttempt) SyncHealthKind.Error else SyncHealthKind.CoolingDown,
             stateDescription =
                 if (failedAttempt) {
-                    "Sync error; cooling down until $next; open Data"
+                    "Sync error; cooling down until $next; open Settings"
                 } else if (lastAttemptSucceeded) {
-                    "Sync completed; cooling down until $next; open Data"
+                    "Sync completed; cooling down until $next; open Settings"
                 } else {
-                    "Last sync didn’t finish; retry after $next; open Data"
+                    "Last sync didn’t finish; retry after $next; open Settings"
                 },
             completed = lastAttemptSucceeded && !failedAttempt,
         )
@@ -173,9 +181,9 @@ internal fun syncHealthUiState(
         return SyncHealthUiState(
             SyncHealthKind.Connected,
             when {
-                attempt == null && success == null -> "Not synced yet; automatic sync is once daily; open Data to change cadence"
-                !lastAttemptSucceeded -> "Last sync didn’t finish; automatic sync is once daily; open Data to change cadence"
-                else -> "Sync due; automatic sync is once daily; open Data to change cadence"
+                attempt == null && success == null -> "Not synced yet; automatic sync is once daily; open Settings to change cadence"
+                !lastAttemptSucceeded -> "Last sync didn’t finish; automatic sync is once daily; open Settings to change cadence"
+                else -> "Sync due; automatic sync is once daily; open Settings to change cadence"
             },
         )
     }
@@ -216,254 +224,6 @@ internal fun rememberSyncHealthNow(clock: Clock, profile: SimpleFinProfileEntity
     return now
 }
 
-@Composable
-internal fun AdaptiveFlowMoneyShell(
-    selectedTab: DashboardTab,
-    snackbarHostState: SnackbarHostState,
-    onTabSelected: (DashboardTab) -> Unit,
-    onAddTransaction: () -> Unit,
-    onData: () -> Unit,
-    simpleFin: SimpleFinUiState = SimpleFinUiState(),
-    operation: DataOperation? = null,
-    syncHealthNowEpochMillis: Long = System.currentTimeMillis(),
-    onManualSync: () -> Unit = {},
-    modifier: Modifier = Modifier,
-    reviewOriginTab: DashboardTab = DashboardTab.Overview,
-    content: @Composable (PaddingValues) -> Unit,
-) {
-    val navigationTab = if (selectedTab == DashboardTab.Review) reviewOriginTab.takeUnless { it == DashboardTab.Review } ?: DashboardTab.Overview else selectedTab
-    BoxWithConstraints(modifier = modifier) {
-        val isWide = maxWidth >= NavigationBreakpoint
-        if (isWide) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                FlowMoneyNavigationRail(
-                    selectedTab = navigationTab,
-                    onTabSelected = onTabSelected,
-                )
-                FlowMoneyScaffold(
-                    selectedTab = navigationTab,
-                    isWide = true,
-                    snackbarHostState = snackbarHostState,
-                    onTabSelected = onTabSelected,
-                    onAddTransaction = onAddTransaction,
-                    onData = onData,
-                    simpleFin = simpleFin,
-                    operation = operation,
-                    syncHealthNowEpochMillis = syncHealthNowEpochMillis,
-                    onManualSync = onManualSync,
-                    modifier = Modifier.weight(1f),
-                    content = content,
-                )
-            }
-        } else {
-            FlowMoneyScaffold(
-                selectedTab = navigationTab,
-                isWide = false,
-                snackbarHostState = snackbarHostState,
-                onTabSelected = onTabSelected,
-                onAddTransaction = onAddTransaction,
-                onData = onData,
-                simpleFin = simpleFin,
-                operation = operation,
-                syncHealthNowEpochMillis = syncHealthNowEpochMillis,
-                onManualSync = onManualSync,
-                modifier = Modifier.fillMaxSize(),
-                content = content,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FlowMoneyScaffold(
-    selectedTab: DashboardTab,
-    isWide: Boolean,
-    snackbarHostState: SnackbarHostState,
-    onTabSelected: (DashboardTab) -> Unit,
-    onAddTransaction: () -> Unit,
-    onData: () -> Unit,
-    simpleFin: SimpleFinUiState,
-    operation: DataOperation?,
-    syncHealthNowEpochMillis: Long,
-    onManualSync: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable (PaddingValues) -> Unit,
-) {
-    var snackbarHeight by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    Scaffold(
-        modifier = modifier.background(MaterialTheme.colorScheme.background).background(
-            Brush.radialGradient(
-                listOf(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .72f), Color.Transparent),
-                center = with(density) { androidx.compose.ui.geometry.Offset(80.dp.toPx(), 0f) },
-                radius = with(density) { 480.dp.toPx() },
-            ),
-        ),
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        topBar = {
-            FlowMoneyTopAppBar(
-                simpleFin = simpleFin,
-                operation = operation,
-                syncHealthNowEpochMillis = syncHealthNowEpochMillis,
-                onManualSync = onManualSync,
-                onData = onData,
-            )
-        },
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.testTag("app_snackbar_host").onSizeChanged { snackbarHeight = it.height },
-            )
-        },
-        bottomBar = {
-            if (!isWide) {
-                PennyDock(selectedTab, onTabSelected, onAddTransaction)
-            } else {
-                Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(8.dp), contentAlignment = Alignment.CenterEnd) {
-                    DockAdd(onAddTransaction, Modifier.size(62.dp))
-                }
-            }
-        },
-        contentWindowInsets =
-            if (isWide) {
-                WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
-            } else {
-                WindowInsets(0.dp)
-            },
-        content = { padding ->
-            val extra = if (selectedTab != DashboardTab.Overview && snackbarHostState.currentSnackbarData != null) {
-                with(density) { snackbarHeight.toDp() }
-            } else 0.dp
-            Box(Modifier.fillMaxSize().padding(bottom = extra)) { content(padding) }
-        },
-    )
-}
-
-@Composable
-internal fun FlowMoneyTopAppBar(
-    onData: () -> Unit,
-    simpleFin: SimpleFinUiState = SimpleFinUiState(),
-    operation: DataOperation? = null,
-    syncHealthNowEpochMillis: Long = System.currentTimeMillis(),
-    onManualSync: () -> Unit = {},
-) {
-    val syncHealth = syncHealthUiState(simpleFin, operation, syncHealthNowEpochMillis)
-    val syncActionEnabled = operation == null
-    val density = LocalDensity.current
-    val label = if (density.fontScale >= 1.5f && syncHealth.kind == SyncHealthKind.ReconnectRequired) "Fix"
-        else if (density.fontScale >= 1.5f && syncHealth.kind == SyncHealthKind.Disconnected) "No bank"
-        else syncHealth.label
-    val labelStyle = MaterialTheme.typography.labelSmall
-    val measurer = rememberTextMeasurer()
-    val labelWidth = remember(label, labelStyle, density, measurer) { measurer.measure(label, style = labelStyle, softWrap = false).size.width }
-    PennyTopAppBar(
-        status = {
-            Box(
-                modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
-                    .clickable(enabled = syncActionEnabled, role = Role.Button) {
-                        if (syncHealth.manualSync) onManualSync() else onData()
-                    }.semantics {
-                        contentDescription = "Bank sync status"
-                        stateDescription = syncHealth.stateDescription
-                    }.padding(horizontal = 4.dp).testTag("sync_health_action"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (density.fontScale <= 1.15f) Text("↻ SimpleFIN · ", style = labelStyle, color = MaterialTheme.colorScheme.primary)
-                    Text(
-                    text = label,
-                    modifier = Modifier.width(with(density) { labelWidth.toDp() } + 2.dp),
-                    color =
-                        if (syncHealth.kind == SyncHealthKind.Error || syncHealth.kind == SyncHealthKind.ReconnectRequired) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                    style = labelStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        },
-        onData = onData,
-    )
-}
-
-@Composable
-private fun DockAdd(onClick: () -> Unit, modifier: Modifier) {
-    Box(modifier.shadow(3.dp, CircleShape).background(MaterialTheme.colorScheme.primary).clickable(role = Role.Button, onClick = onClick).testTag("add_transaction_fab"), contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_add), "Add transaction", Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary)
-    }
-}
-
-@Composable
-private fun PennyDock(
-    selectedTab: DashboardTab,
-    onTabSelected: (DashboardTab) -> Unit,
-    onAddTransaction: () -> Unit,
-) {
-    val density = LocalDensity.current
-    val style = MaterialTheme.typography.labelMedium
-    val measurer = rememberTextMeasurer()
-    val longestLabelPx = remember(measurer, style, density) {
-        PrimaryDashboardTabs.maxOf { measurer.measure(it.label, style = style.copy(fontSize = 10.sp), softWrap = false).size.width }
-    }
-    val large = density.fontScale >= 1.5f
-    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val diameter = if (large) 54.dp else (windowHeight * .076f).coerceIn(62.dp, 70.dp)
-    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = if (large) 4.dp else 16.dp).padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (large) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        BoxWithConstraints(Modifier.weight(1f).shadow(1.dp, CircleShape).background(MaterialTheme.colorScheme.surface).testTag("compact_navigation")) {
-            val fallback = longestLabelPx > constraints.maxWidth * .38f || density.fontScale >= 1.5f
-            Row(Modifier.fillMaxWidth().heightIn(min = diameter).selectableGroup()) {
-                PrimaryDashboardTabs.forEach { tab ->
-                    val selected = selectedTab == tab
-                    val showLabel = !fallback || selected
-                    val item = if (fallback && !selected) Modifier.width(48.dp) else Modifier.weight(if (tab == DashboardTab.Transactions) 1.3f else 1f)
-                    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    Column(item.heightIn(min = diameter).selectable(selected, role = Role.Tab, onClick = { onTabSelected(tab) }).testTag("tab_${tab.name.lowercase(Locale.US)}"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(painterResource(tab.iconRes), if (showLabel) null else tab.label, Modifier.size(23.dp), tint)
-                        if (showLabel) BasicText(tab.label, Modifier.fillMaxWidth(), style = style.copy(color = tint, textAlign = TextAlign.Center), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
-                    }
-                }
-            }
-        }
-        DockAdd(onAddTransaction, Modifier.size(diameter))
-    }
-}
-
-@Composable
-private fun FlowMoneyNavigationRail(
-    selectedTab: DashboardTab,
-    onTabSelected: (DashboardTab) -> Unit,
-) {
-    NavigationRail(
-        modifier =
-            Modifier
-                .fillMaxHeight()
-                .testTag("wide_navigation"),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
-    ) {
-        PrimaryDashboardTabs.forEach { tab ->
-            NavigationRailItem(
-                selected = selectedTab == tab,
-                onClick = { onTabSelected(tab) },
-                icon = { NavigationTabIcon(tab) },
-                label = { Text(tab.label, maxLines = 1) },
-                modifier = Modifier.testTag("tab_${tab.name.lowercase(Locale.US)}"),
-            )
-        }
-    }
-}
-
-@Composable
-private fun NavigationTabIcon(tab: DashboardTab, contentDescription: String? = null) {
-    Icon(painter = painterResource(tab.iconRes), contentDescription = contentDescription)
-}
-
 internal fun Long?.toSyncTime(): String =
     this?.let {
         Instant
@@ -474,3 +234,221 @@ internal fun Long?.toSyncTime(): String =
     } ?: "Never"
 
 private val NavigationBreakpoint = 600.dp
+private val FullDockBarWidth = 270.dp
+private val DockFadeHeight = 40.dp
+
+/**
+ * Lays out the tab dock or rail, the Add button and the snackbar around [content]. The dock hides
+ * on pushed screens, and [content] is given the space they occupy as padding.
+ */
+@Composable
+internal fun AdaptiveFlowMoneyShell(
+    selectedTab: DashboardTab,
+    snackbarHostState: SnackbarHostState,
+    onTabSelected: (DashboardTab) -> Unit,
+    onAddTransaction: () -> Unit,
+    modifier: Modifier = Modifier,
+    pushed: Boolean = false,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    BoxWithConstraints(modifier = modifier.background(MaterialTheme.colorScheme.background)) {
+        val wide = maxWidth >= NavigationBreakpoint
+        Row(Modifier.fillMaxSize()) {
+            if (wide) PennyRail(selectedTab, onTabSelected, if (pushed) null else onAddTransaction)
+            var snackbarHeight by remember { mutableIntStateOf(0) }
+            val density = LocalDensity.current
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                snackbarHost = {
+                    PennySnackbarHost(snackbarHostState, Modifier.onSizeChanged { snackbarHeight = it.height })
+                },
+                bottomBar = { if (!wide && !pushed) PennyDock(selectedTab, onTabSelected, onAddTransaction) },
+                contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
+            ) { padding ->
+                // Home stays put while its inline review offers Undo.
+                val coveredByContent = selectedTab == DashboardTab.Home && !pushed
+                val snackbar =
+                    if (coveredByContent || snackbarHostState.currentSnackbarData == null) {
+                        0.dp
+                    } else {
+                        with(density) { snackbarHeight.toDp() }
+                    }
+                val direction = LocalLayoutDirection.current
+                content(
+                    PaddingValues(
+                        start = padding.calculateStartPadding(direction),
+                        top = padding.calculateTopPadding(),
+                        end = padding.calculateEndPadding(direction),
+                        bottom = padding.calculateBottomPadding() + snackbar,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PennySnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
+    SnackbarHost(hostState, modifier.testTag("app_snackbar_host")) { data ->
+        Snackbar(
+            snackbarData = data,
+            modifier = Modifier.widthIn(max = 560.dp),
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            actionColor = MaterialTheme.colorScheme.inversePrimary,
+            dismissActionContentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        )
+    }
+}
+
+@Composable
+private fun PennyDock(
+    selectedTab: DashboardTab,
+    onTabSelected: (DashboardTab) -> Unit,
+    onAddTransaction: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val labelStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
+    val measurer = rememberTextMeasurer()
+    val longestLabelPx =
+        remember(measurer, labelStyle, density) {
+            DashboardTab.entries.maxOf { measurer.measure(it.label, style = labelStyle, softWrap = false).size.width }
+        }
+    val fade = MaterialTheme.colorScheme.background
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val top = -DockFadeHeight.toPx()
+                drawRect(
+                    brush = Brush.verticalGradient(0f to Color.Transparent, 0.62f to fade, startY = top, endY = size.height),
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, size.height - top),
+                )
+            }.windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = if (density.fontScale >= 1.5f) 4.dp else 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val narrow = maxWidth < 364.dp
+        val large = density.fontScale >= 1.5f
+        val fabSize = if (large) 52.dp else if (narrow) 64.dp else 68.dp
+        val gap = if (narrow || large) 4.dp else 8.dp
+        val barWidth = minOf(maxWidth - fabSize - gap, FullDockBarWidth)
+        // Only the selected tab keeps its label when four labels cannot fit.
+        val compact = large || with(density) { longestLabelPx.toDp() } > (barWidth - 14.dp) / 4
+        Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .width(barWidth)
+                    .clip(RoundedCornerShape(34.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(4.dp)
+                    .selectableGroup()
+                    .testTag("compact_navigation"),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp),
+            ) {
+                DashboardTab.entries.forEach { tab ->
+                    val selected = selectedTab == tab
+                    DockItem(
+                        tab = tab,
+                        selected = selected,
+                        showLabel = !compact || selected,
+                        labelStyle = labelStyle,
+                        onClick = { onTabSelected(tab) },
+                        modifier = if (compact && !selected) Modifier.width(48.dp) else Modifier.weight(1f),
+                    )
+                }
+            }
+            AddButton(onAddTransaction, fabSize)
+        }
+    }
+}
+
+@Composable
+private fun DockItem(
+    tab: DashboardTab,
+    selected: Boolean,
+    showLabel: Boolean,
+    labelStyle: TextStyle,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val radius = pennyPressRadius(interactionSource, if (selected) 20.dp else 30.dp, 14.dp)
+    val colors = MaterialTheme.colorScheme
+    val tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+    Column(
+        modifier
+            .heightIn(min = 60.dp)
+            .clip(RoundedCornerShape(radius))
+            .background(if (selected) colors.primaryContainer else Color.Transparent)
+            .selectable(selected, interactionSource, ripple(), role = Role.Tab, onClick = onClick)
+            .testTag("tab_${tab.name.lowercase(Locale.US)}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+    ) {
+        Icon(tab.icon, if (showLabel) null else tab.label, Modifier.size(23.dp), tint)
+        if (showLabel) {
+            BasicText(
+                tab.label,
+                Modifier.fillMaxWidth(),
+                style = labelStyle.copy(color = tint, textAlign = TextAlign.Center),
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = labelStyle.fontSize),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddButton(
+    onClick: () -> Unit,
+    size: Dp,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val radius = pennyPressRadius(interactionSource, 24.dp, 34.dp)
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(radius))
+            .background(MaterialTheme.colorScheme.primary)
+            .clickable(interactionSource, ripple(), role = Role.Button, onClick = onClick)
+            .testTag("add_transaction_fab"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(PennyIcons.Add, "Add transaction", Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onPrimary)
+    }
+}
+
+@Composable
+private fun PennyRail(
+    selectedTab: DashboardTab,
+    onTabSelected: (DashboardTab) -> Unit,
+    onAddTransaction: (() -> Unit)?,
+) {
+    NavigationRail(
+        modifier = Modifier.fillMaxHeight().testTag("wide_navigation"),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        header = onAddTransaction?.let { add -> { AddButton(add, 56.dp) } },
+        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            DashboardTab.entries.forEach { tab ->
+                NavigationRailItem(
+                    selected = selectedTab == tab,
+                    onClick = { onTabSelected(tab) },
+                    icon = { Icon(tab.icon, contentDescription = null) },
+                    label = { Text(tab.label, maxLines = 1) },
+                    modifier = Modifier.testTag("tab_${tab.name.lowercase(Locale.US)}"),
+                )
+            }
+        }
+    }
+}

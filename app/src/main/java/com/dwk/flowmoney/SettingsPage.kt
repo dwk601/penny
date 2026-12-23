@@ -1,15 +1,16 @@
 package com.dwk.flowmoney
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,16 +24,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,45 +54,72 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DataSheetModal(
-    operation: DataOperation?,
-    onDismissRequest: () -> Unit,
-    snackbarHostState: SnackbarHostState? = null,
-    content: @Composable ColumnScope.() -> Unit,
+internal fun SettingsScreen(
+    state: SettingsState,
+    actions: SettingsActions,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    modifier: Modifier = Modifier,
 ) {
-    val sheetState =
-        rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { target ->
-                canDismissDataSheet(
-                    isHiding = target == androidx.compose.material3.SheetValue.Hidden,
-                    operation = operation,
-                )
-            },
+    // A running data operation keeps Settings open so its result is seen.
+    BackHandler(enabled = state.operation != null) {}
+    DataSheet(
+        simpleFin = state.simpleFin,
+        operation = state.operation,
+        merchantRules = state.merchantRules.orEmpty(),
+        merchantRulesLoading = state.merchantRules == null,
+        onDeleteMerchantRule = actions.deleteMerchantRule,
+        onOpenSetup = actions.openSetup,
+        onConnect = actions.connect,
+        onSync = actions.syncNow,
+        onAutomaticSyncsPerDayChange = actions.changeSyncsPerDay,
+        onAutomaticSyncTimeChange = actions.changeSyncTime,
+        onCountResetDays = actions.countResetDays,
+        onResetDays = actions.resetDays,
+        resetDaysClock = state.resetDaysClock,
+        resetDaysZoneId = state.resetDaysZoneId,
+        rangeResetPending = state.rangeResetPending,
+        resetDaysRecountRequest = state.resetDaysRecountRequest,
+        resetDaysReselectRequest = state.resetDaysReselectRequest,
+        onImport = actions.importCsv,
+        onExport = actions.exportCsv,
+        onDisconnect = actions.disconnect,
+        onClose = actions.back,
+        onRetryConnection = actions.retryConnection,
+        onCancelPendingConnection = actions.cancelPendingConnection,
+        geminiKeySaved = { state.gemini.keySaved },
+        geminiStatus = { state.gemini.status },
+        onSaveGeminiKey = actions.gemini.saveKey,
+        onClearGeminiKey = actions.gemini.clearKey,
+        preferences = { AppearanceSettings(state, actions) },
+        modifier = modifier.padding(contentPadding).imePadding().testTag("settings_screen"),
+    )
+}
+
+@Composable
+private fun AppearanceSettings(
+    state: SettingsState,
+    actions: SettingsActions,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        DataSheetSectionHeader("Theme")
+        PennySegmentedControl(
+            options = PennyThemeMode.entries.map { it.name },
+            selectedIndex = state.themeMode.ordinal,
+            onSelect = { actions.chooseTheme(PennyThemeMode.entries[it]) },
+            testTag = "settings_theme",
         )
-    ModalBottomSheet(
-        onDismissRequest = {
-            if (operation == null) onDismissRequest()
-        },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.testTag("data_sheet_modal"),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                content = content,
+        DataSheetSectionHeader("Widgets")
+        PennyGroup {
+            PennySwitchRow(
+                title = "Hide amounts",
+                supporting = "On home screen widgets",
+                checked = state.hideWidgetAmounts,
+                onCheckedChange = actions.setHideWidgetAmounts,
+                testTag = "settings_hide_amounts",
             )
-            snackbarHostState?.let { hostState ->
-                SnackbarHost(
-                    hostState = hostState,
-                    modifier =
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(horizontal = 16.dp),
-                )
+            if (state.canAddWidget) {
+                PennyRow(title = "Add widget to home screen", onClick = actions.addWidget, testTag = "settings_add_widget")
             }
         }
     }
@@ -134,6 +157,7 @@ internal fun DataSheet(
     geminiStatus: () -> GeminiRunStatus = { GeminiRunStatus() },
     onSaveGeminiKey: (String) -> Unit = {},
     onClearGeminiKey: () -> Unit = {},
+    preferences: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val profile = simpleFin.profile
@@ -221,8 +245,7 @@ internal fun DataSheet(
     Box(
         modifier =
             modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.88f),
+                .fillMaxSize(),
     ) {
         Column(
             modifier =
@@ -232,13 +255,7 @@ internal fun DataSheet(
                     .align(Alignment.TopCenter)
                     .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Data", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = onClose, enabled = !isBusy) { Text("Close") }
-            }
+            PennyScreenHeader("Settings", onBack = onClose, backEnabled = !isBusy)
 
             operation?.let {
                 Text(
@@ -263,6 +280,7 @@ internal fun DataSheet(
                         .fillMaxWidth()
                         .testTag("data_sheet_list"),
             ) {
+                item { preferences() }
                 when {
                     simpleFin.isConnectionPending -> {
                         item { bankSyncSectionHeader() }

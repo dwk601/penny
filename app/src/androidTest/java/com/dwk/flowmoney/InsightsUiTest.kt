@@ -114,8 +114,8 @@ class InsightsUiTest {
             val scope = rememberCoroutineScope()
             show = { scope.launch { host.showSnackbar("Deleted", actionLabel = "Undo", duration = SnackbarDuration.Indefinite) } }
             FlowMoneyTheme {
-                AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Insights, snackbarHostState = host, onTabSelected = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize()) { padding ->
-                    FlowMoneyScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize().padding(padding))
+                AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Insights, snackbarHostState = host, onTabSelected = {}, onAddTransaction = {}, modifier = Modifier.fillMaxSize()) { padding ->
+                    TabScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize().padding(padding))
                 }
             }
         }
@@ -156,7 +156,7 @@ class InsightsUiTest {
         composeRule.setContent {
             FlowMoneyTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    FlowMoneyScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
+                    TabScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                 }
             }
         }
@@ -251,7 +251,7 @@ class InsightsUiTest {
                 outline = MaterialTheme.colorScheme.outline
                 expense = LocalFinanceColors.current.expense
                 Surface(color = background) {
-                    FlowMoneyScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
+                    TabScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                 }
             }
         }
@@ -362,7 +362,7 @@ class InsightsUiTest {
     fun overviewRangeCountExcludesTransfers() {
         setScreen(
             uiState = reportingState(),
-            selectedTab = DashboardTab.Overview,
+            selectedTab = DashboardTab.Home,
         )
 
         composeRule.onNodeWithContentDescription("2 transactions · Transfers excluded", substring = true).performScrollTo().assertIsDisplayed()
@@ -373,7 +373,7 @@ class InsightsUiTest {
     @Test fun emptyRangeExplainsMissingLatestSpending() {
         val state = reportingState()
         val month = state.selectedMonth.minusMonths(1)
-        setScreen(uiState = state.copy(selectedMonth = month, overview = ReportingIndex(state.sortedTransactions).overview(month, DAY)), selectedTab = DashboardTab.Overview)
+        setScreen(uiState = state.copy(selectedMonth = month, overview = ReportingIndex(state.sortedTransactions).overview(month, DAY)), selectedTab = DashboardTab.Home)
         composeRule.onNodeWithText("No spending in this period").assertIsDisplayed()
         composeRule.onNodeWithText("Latest spending").assertDoesNotExist()
     }
@@ -384,7 +384,7 @@ class InsightsUiTest {
     }
 
     @Test fun transactionsDisclosesExcludedTransfers() {
-        setScreen(uiState = reportingState(), selectedTab = DashboardTab.Transactions)
+        setScreen(uiState = reportingState(), selectedTab = DashboardTab.Activity)
         composeRule.onNodeWithText("Transfers excluded", substring = true).assertIsDisplayed()
     }
 
@@ -398,7 +398,7 @@ class InsightsUiTest {
         composeRule.setContent {
             FlowMoneyTheme {
               Surface(color = MaterialTheme.colorScheme.background) {
-                FlowMoneyScreen(
+                TabScreen(
                     uiState = uiState,
                     selectedTab = selectedTab,
                     onChartRangeModeSelected = {},

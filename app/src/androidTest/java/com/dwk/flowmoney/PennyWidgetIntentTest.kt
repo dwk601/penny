@@ -1129,7 +1129,7 @@ class PennyWidgetIntentTest {
         val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.overviewIntent(context))
 
         try {
-            composeRule.onNodeWithTag("tab_transactions").performClick().assertIsSelected()
+            composeRule.onNodeWithTag("tab_activity").performClick().assertIsSelected()
 
             // Mirror a process-restored launch intent rather than the in-process object whose extra was removed.
             scenario.onActivity { activity ->
@@ -1137,11 +1137,11 @@ class PennyWidgetIntentTest {
             }
             scenario.recreate()
 
-            composeRule.onNodeWithTag("tab_transactions").assertIsSelected()
+            composeRule.onNodeWithTag("tab_activity").assertIsSelected()
             scenario.onActivity { activity ->
                 activity.onNewIntent(PennyWidgetProvider.overviewIntent(activity))
             }
-            composeRule.onNodeWithTag("tab_overview").assertIsSelected()
+            composeRule.onNodeWithTag("tab_home").assertIsSelected()
         } finally {
             scenario.close()
             FlowMoneyDatabase.resetForTest()
@@ -1161,11 +1161,11 @@ class PennyWidgetIntentTest {
             .commit()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
 
-        composeRule.onNodeWithTag("tab_transactions").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("tab_activity").performClick().assertIsSelected()
         scenario.onActivity { activity ->
             activity.onNewIntent(PennyWidgetProvider.overviewIntent(activity))
         }
-        composeRule.onNodeWithTag("tab_overview").assertIsSelected()
+        composeRule.onNodeWithTag("tab_home").assertIsSelected()
         scenario.onActivity { activity ->
             activity.onNewIntent(PennyWidgetProvider.addTransactionIntent(activity))
         }

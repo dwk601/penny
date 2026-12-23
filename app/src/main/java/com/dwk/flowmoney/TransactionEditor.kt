@@ -10,6 +10,11 @@ import android.location.Location
 import android.location.LocationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.AlertDialog
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -116,6 +121,96 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
 import kotlin.math.absoluteValue
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TransactionEditorSheet(
+    state: EditorState,
+    actions: EditorActions,
+) {
+    val latestState by rememberUpdatedState(state)
+    val latestActions by rememberUpdatedState(actions)
+    val sheetState =
+        rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { target ->
+                if (target == SheetValue.Hidden && latestState.dirty && !latestState.busy) {
+                    latestActions.dismiss()
+                    false
+                } else {
+                    !latestState.busy
+                }
+            },
+        )
+    ModalBottomSheet(
+        onDismissRequest = actions.dismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).testTag("editor_sheet"),
+    ) {
+        TransactionEditor(
+            transaction = state.transaction,
+            draft = state.draft,
+            suggestionHistory = state.history,
+            onDraftChange = actions.changeDraft,
+            onSave = actions.save,
+            onSaveWithFutureRule = actions.saveWithFutureRule,
+            onDelete = actions.delete,
+            onCancel = actions.dismiss,
+            persistenceBusy = state.busy,
+            modifier = Modifier,
+        )
+    }
+}
+
+@Composable
+internal fun DeleteTransactionDialog(
+    transaction: Transaction,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Delete transaction?") },
+        text = {
+            Text("Delete ${transaction.deleteDescription()}? You can restore it with Undo after deletion.")
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                enabled = !busy,
+                modifier = Modifier.testTag("confirm_delete_transaction"),
+            ) { Text("Delete", color = LocalFinanceColors.current.expense) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !busy,
+                modifier = Modifier.testTag("cancel_delete_transaction"),
+            ) { Text("Cancel") }
+        },
+        modifier = Modifier.testTag("delete_transaction_dialog"),
+    )
+}
+
+@Composable
+internal fun DiscardChangesDialog(
+    onDiscard: () -> Unit,
+    onKeepEditing: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onKeepEditing,
+        title = { Text("Discard changes?") },
+        text = { Text("Your transaction edits have not been saved.") },
+        confirmButton = {
+            TextButton(onClick = onDiscard) { Text("Discard", color = LocalFinanceColors.current.expense) }
+        },
+        dismissButton = {
+            TextButton(onClick = onKeepEditing) { Text("Keep editing") }
+        },
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
