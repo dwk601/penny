@@ -288,9 +288,12 @@ private fun TransactionSubtitle(
             transaction.rowDetails(if (showDate) transaction.dayLabel(day.today) else null)
         }
 
-    fun line(account: String?): AnnotatedString =
+    fun line(
+        account: String?,
+        extras: List<String> = details.extras,
+    ): AnnotatedString =
         buildAnnotatedString {
-            val rest = (details.beforeAccount + listOfNotNull(account) + details.afterAccount).joinToString(", ")
+            val rest = (details.beforeAccount + listOfNotNull(account, details.time) + extras).joinToString(", ")
             if (needsReview) {
                 withStyle(SpanStyle(color = colors.tertiary, fontWeight = FontWeight.SemiBold)) {
                     append("Review: ${suggestion?.let { "$it?" } ?: "choose category"}")
@@ -332,7 +335,13 @@ private fun TransactionSubtitle(
                 val measurer = rememberTextMeasurer()
                 val shown =
                     remember(transaction, suggestion, details, constraints.maxWidth, style, colors) {
-                        line(fittingAccount(account) { measurer.measure(line(it), style, softWrap = false).size.width <= constraints.maxWidth })
+                        // The place and the note end the line, so they are cut before the account is.
+                        val cutExtras = if (details.extras.isEmpty()) emptyList() else listOf("…")
+                        line(
+                            fittingAccount(account) {
+                                measurer.measure(line(it, cutExtras), style, softWrap = false).size.width <= constraints.maxWidth
+                            },
+                        )
                     }
                 text(shown)
             }
@@ -430,7 +439,8 @@ private data class RowDetails(
     val beforeAccount: List<String>,
     /** Stands in for a missing place in lists without dates, and tells the two ends of a transfer apart. */
     val account: String?,
-    val afterAccount: List<String>,
+    val time: String?,
+    val extras: List<String>,
 )
 
 private fun Transaction.rowDetails(day: String?): RowDetails {
@@ -444,7 +454,8 @@ private fun Transaction.rowDetails(day: String?): RowDetails {
     return RowDetails(
         beforeAccount = listOfNotNull(day, category),
         account = accountName?.trim()?.ifEmpty { null }.takeIf { isTransfer || (day == null && place == null) },
-        afterAccount = listOfNotNull(if (day == null) timeLabel() else null, place, note.trim().ifEmpty { null }),
+        time = if (day == null) timeLabel() else null,
+        extras = listOfNotNull(place, note.trim().ifEmpty { null }),
     )
 }
 

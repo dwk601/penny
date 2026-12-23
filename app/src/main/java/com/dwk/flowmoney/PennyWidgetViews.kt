@@ -284,6 +284,10 @@ internal class PennyWidgetViews(
                 .sortedByDescending { it.progress.spentCents.toDouble() / checkNotNull(it.progress.limitCents) }
                 .take(rowLimit)
         views.setViewVisibility(R.id.widget_categories, visible(rows.isNotEmpty()))
+        // The rows share a tall widget's spare height; unused slots keep one row from taking it all.
+        repeat(rowLimit - rows.size) {
+            views.addView(R.id.widget_categories, RemoteViews(context.packageName, R.layout.widget_penny_row_space))
+        }
         rows.forEachIndexed { index, row ->
             views.addView(R.id.widget_categories, categoryRow(row, first = index == 0, last = index == rows.lastIndex))
         }

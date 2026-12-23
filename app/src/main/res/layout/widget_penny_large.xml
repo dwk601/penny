@@ -43,7 +43,7 @@
                 <TextView
                     android:id="@+id/widget_amount"
                     android:layout_width="match_parent"
-                    android:layout_height="61dp"
+                    android:layout_height="60dp"
                     android:autoSizeMaxTextSize="52sp"
                     android:autoSizeMinTextSize="8dp"
                     android:autoSizeTextType="uniform"
@@ -119,6 +119,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
+            android:layout_weight="2"
             android:orientation="vertical" />
         <LinearLayout
             android:layout_width="match_parent"
