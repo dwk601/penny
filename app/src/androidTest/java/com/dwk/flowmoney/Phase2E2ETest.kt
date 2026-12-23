@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -172,6 +173,32 @@ class Phase2E2ETest {
         }
 
         composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$123.00")
+    }
+
+    @Test
+    fun changesToEveryFieldWithinOneFrameAllSurvive() {
+        composeRule.onNodeWithTag("add_transaction_fab").performClick()
+        val five = clickAction("amount_key_5")
+        val groceries = clickAction("category_chip_groceries")
+        val merchant = setTextAction("merchant_field")
+        val note = setTextAction("note_field")
+
+        composeRule.runOnIdle {
+            five()
+            groceries()
+            merchant(AnnotatedString("Pantry Nine"))
+            note(AnnotatedString("Shared"))
+            five()
+        }
+        composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$55.00")
+        composeRule.onNodeWithTag("save_transaction_button").performClick()
+
+        awaitRows { it.size == 1 }
+        val saved = rows().single()
+        assertEquals(-5_500, saved.cents)
+        assertEquals("Groceries", saved.category)
+        assertEquals("Pantry Nine", saved.merchant)
+        assertEquals("Shared", saved.note)
     }
 
     @Test
@@ -347,6 +374,12 @@ class Phase2E2ETest {
         composeRule.onNodeWithText("Undo").assertIsDisplayed()
         awaitRows { it.isEmpty() }
     }
+
+    private fun clickAction(tag: String): () -> Boolean =
+        checkNotNull(composeRule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+    private fun setTextAction(tag: String): (AnnotatedString) -> Boolean =
+        checkNotNull(composeRule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsActions.SetText].action)
 
     private fun closeKeyboard() {
         composeRule.onNodeWithTag("amount_display").performTouchInput { click() }

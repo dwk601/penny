@@ -193,7 +193,7 @@ class Phase4UiTest {
                     MaterialTheme {
                         TransactionEditor(
                             transaction = null,
-                            draft = newEditorDraft(),
+                            draft = { newEditorDraft() },
                             suggestionHistory = TransactionSuggestionHistory.Empty,
                             onDraftChange = {},
                             onSave = {},
@@ -223,8 +223,8 @@ class Phase4UiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
                     FlowMoneyTheme {
-                        TransactionEditor(transaction = null, draft = draft, suggestionHistory = TransactionSuggestionHistory.Empty,
-                            onDraftChange = { draft = it }, onSave = {}, onDelete = {}, onCancel = {}, persistenceBusy = false)
+                        TransactionEditor(transaction = null, draft = { draft }, suggestionHistory = TransactionSuggestionHistory.Empty,
+                            onDraftChange = { draft = it(draft) }, onSave = {}, onDelete = {}, onCancel = {}, persistenceBusy = false)
                     }
                 }
             }
@@ -271,7 +271,7 @@ class Phase4UiTest {
                 val disabledColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
                 Surface {
                     Box {
-                        TransactionEditor(transaction = null, draft = newEditorDraft().copy(amount = "12.50"), suggestionHistory = TransactionSuggestionHistory.Empty,
+                        TransactionEditor(transaction = null, draft = { newEditorDraft().copy(amount = "12.50") }, suggestionHistory = TransactionSuggestionHistory.Empty,
                             onDraftChange = {}, onSave = {}, onDelete = { deletes++ }, onCancel = {}, persistenceBusy = busy)
                         Box(Modifier.size(12.dp).background(expenseColor).testTag("expense_reference"))
                         Box(Modifier.offset(x = 16.dp).size(12.dp).background(MaterialTheme.colorScheme.surface).background(disabledColor).testTag("disabled_reference"))
@@ -362,9 +362,9 @@ class Phase4UiTest {
             MaterialTheme {
                 TransactionEditor(
                     transaction = null,
-                    draft = draftState.value,
+                    draft = { draftState.value },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
-                    onDraftChange = { draftState.value = it },
+                    onDraftChange = { draftState.value = it(draftState.value) },
                     onSave = {},
                     onDelete = null,
                     onCancel = {},
@@ -414,7 +414,7 @@ class Phase4UiTest {
             MaterialTheme {
                 TransactionEditor(
                     transaction = null,
-                    draft = newEditorDraft(),
+                    draft = { newEditorDraft() },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
                     onDraftChange = {},
                     onSave = {},
@@ -457,7 +457,7 @@ class Phase4UiTest {
                             cents = -100_000,
                             recurringInterval = RecurrenceInterval.Monthly,
                         ),
-                    draft = advancedDraft,
+                    draft = { advancedDraft },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
                     onDraftChange = {},
                     onSave = {},

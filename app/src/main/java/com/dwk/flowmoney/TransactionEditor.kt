@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -57,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -165,15 +168,21 @@ internal fun DiscardChangesDialog(
     )
 }
 
-/** Below this height the amount and the number pad scroll with the form instead of staying put. */
+/** Below this height the amount and the number pad cannot stay above and below the form. */
 private val PinnedKeypadMinHeight = 620.dp
+
+/** A short window this large, such as a phone in landscape, puts them beside the form instead. */
+private val SideKeypadMinHeight = 280.dp
+private val SideKeypadMinWidth = 560.dp
+
+/** [draft] reads the live draft, and [onDraftChange] applies an update to whatever it holds by then. */
 
 @Composable
 internal fun TransactionEditor(
     transaction: Transaction?,
-    draft: EditorDraft,
+    draft: () -> EditorDraft,
     suggestionHistory: TransactionSuggestionHistory,
-    onDraftChange: (EditorDraft) -> Unit,
+    onDraftChange: ((EditorDraft) -> EditorDraft) -> Unit,
     onSave: (Transaction) -> Unit,
     onDelete: (() -> Unit)?,
     onCancel: () -> Unit,
@@ -182,14 +191,13 @@ internal fun TransactionEditor(
     onSaveWithFutureRule: ((Transaction) -> Unit)? = null,
     failure: String? = null,
 ) {
-    val isSynced = draft.source == "simplefin"
-    val isTransfer = draft.effectiveFlowKind == FlowKind.TRANSFER
-    val dateTime = remember(draft.occurredAtEpochMillis) { draft.occurredAtDateTime() }
-    var amountInput by rememberSaveable(transaction?.id) { mutableStateOf(draft.amount) }
+    val shown = draft()
+    val isSynced = shown.source == "simplefin"
+    val dateTime = remember(shown.occurredAtEpochMillis) { shown.occurredAtDateTime() }
     // The first key typed over a stored amount replaces it.
     var freshAmount by rememberSaveable(transaction?.id) { mutableStateOf(transaction != null) }
     var detailsExpanded by rememberSaveable(transaction?.id) {
-        mutableStateOf(draft.recurringIntervalName.isNotBlank())
+        mutableStateOf(shown.recurringIntervalName.isNotBlank())
     }
     var advancedExpanded by rememberSaveable(transaction?.id) { mutableStateOf(false) }
     var useForFuture by rememberSaveable(transaction?.id) { mutableStateOf(false) }
@@ -202,8 +210,6 @@ internal fun TransactionEditor(
     val focusManager = LocalFocusManager.current
     val providerEditable = !isSynced || advancedExpanded
 
-    LaunchedEffect(draft.amount) { amountInput = draft.amount }
-    LaunchedEffect(draft.amount, draft.category, draft.isExpense) { error = null }
     LaunchedEffect(rejections) {
         if (rejections > 0 && !reducedMotion) {
             shake.animateTo(
@@ -219,40 +225,45 @@ internal fun TransactionEditor(
         }
     }
 
-    fun pressKey(key: PennyKey) {
-        val current = if (freshAmount && key != PennyKey.Delete) "" else amountInput
-        freshAmount = false
-        val next = editorAmountAfter(current, key) ?: return
-        amountInput = next
+    fun change(update: (EditorDraft) -> EditorDraft) {
         error = null
-        onDraftChange(draft.copy(amount = next))
+        onDraftChange(update)
     }
 
-    val cents = MoneyFormatter.parseAmountToCents(amountInput).absoluteValue
-    val savingRule = isSynced && useForFuture && onSaveWithFutureRule != null
-    val needsCategory = draft.category.isBlank() && !isTransfer && (draft.pendingCategory == null || savingRule)
+    fun pressKey(key: PennyKey) {
+        val replace = freshAmount && key != PennyKey.Delete
+        freshAmount = false
+        change { it.copy(amount = editorAmountAfter(if (replace) "" else it.amount, key)) }
+    }
+
+    fun savesRule() = isSynced && useForFuture && onSaveWithFutureRule != null
+
+    fun missing(entry: EditorDraft): MissingEntry? =
+        when {
+            entry.amountCents == 0 -> MissingEntry.Amount
+            entry.category.isBlank() && entry.effectiveFlowKind != FlowKind.TRANSFER &&
+                (entry.pendingCategory == null || savesRule()) -> MissingEntry.Category
+            else -> null
+        }
+
+    val missing = missing(shown)
     val saveLabel =
         when {
-            cents == 0 -> "Enter an amount"
-            needsCategory -> "Choose a category"
-            transaction != null -> "Save changes ${MoneyFormatter.formatUsd(cents)}"
-            else -> "Save ${MoneyFormatter.formatUsd(cents)}"
+            missing != null -> missing.label
+            transaction != null -> "Save changes ${MoneyFormatter.formatUsd(shown.amountCents)}"
+            else -> "Save ${MoneyFormatter.formatUsd(shown.amountCents)}"
         }
 
     fun save() {
-        val rejection =
-            when {
-                cents == 0 -> "Enter an amount above $0"
-                needsCategory -> "Choose a category to save"
-                else -> null
-            }
+        val entry = draft()
+        val rejection = missing(entry)
         if (rejection != null) {
-            error = rejection
+            error = rejection.message
             rejections++
             return
         }
-        val saved = draft.toTransaction()
-        if (savingRule) onSaveWithFutureRule?.invoke(saved) else onSave(saved)
+        val saved = entry.toTransaction()
+        if (savesRule()) onSaveWithFutureRule?.invoke(saved) else onSave(saved)
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -260,20 +271,20 @@ internal fun TransactionEditor(
         // Sized without the keyboard, so that opening it does not rearrange the form.
         val fullHeight = maxHeight + imeHeight
         val pinned = fullHeight >= PinnedKeypadMinHeight
+        val beside = !pinned && fullHeight >= SideKeypadMinHeight && maxWidth >= SideKeypadMinWidth
         val showKeys = providerEditable && imeHeight == 0.dp
         val keyHeight = (fullHeight * 0.064f).coerceIn(48.dp, 62.dp)
         val amountHeight = (fullHeight * 0.1f).coerceIn(64.dp, 130.dp)
-        val amount: @Composable () -> Unit = {
+        val amount: @Composable (Modifier) -> Unit = { size ->
             Box(
-                Modifier
+                size
                     .fillMaxWidth()
-                    .height(amountHeight)
                     .graphicsLayer { translationX = shake.value.dp.toPx() }
                     // Tapping the amount leaves a text field, which brings the number pad back.
                     .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
                 contentAlignment = Alignment.Center,
             ) {
-                PennyAmountDisplay(PennyAmountEntry(amountInput), maxSize = minOf(amountHeight, 88.dp))
+                PennyAmountDisplay(PennyAmountEntry(draft().amount), maxSize = if (beside) 64.dp else minOf(amountHeight, 88.dp))
             }
         }
         val keys: @Composable () -> Unit = {
@@ -284,56 +295,68 @@ internal fun TransactionEditor(
                 keyTag = { "amount_key_" + if (it == "dot") "decimal" else it },
             )
         }
-
-        Column(
-            Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter).testTag("transaction_editor"),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        val header: @Composable () -> Unit = {
             EditorHeader(
                 title = if (transaction == null) "Add transaction" else "Edit transaction",
-                isExpense = draft.isExpense,
+                isExpense = shown.isExpense,
                 typeEditable = providerEditable,
                 onTypeChange = { expense ->
-                    if (expense != draft.isExpense) {
-                        onDraftChange(draft.copy(isExpense = expense, category = "", pendingCategory = null))
-                    }
+                    change { if (expense == it.isExpense) it else it.copy(isExpense = expense, category = "", pendingCategory = null) }
                 },
                 onClose = onCancel,
                 onDelete = onDelete,
                 busy = persistenceBusy,
             )
-            if (pinned) amount()
-            (error ?: failure)?.let { message ->
+        }
+        val message: @Composable () -> Unit = {
+            (error ?: failure)?.let { text ->
                 Text(
-                    message,
+                    text,
                     Modifier.fillMaxWidth().testTag("editor_message").semantics { liveRegion = LiveRegionMode.Assertive },
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.titleSmall,
                     textAlign = TextAlign.Center,
                 )
             }
+        }
+        val form: @Composable (Modifier) -> Unit = { size ->
+            val listState = rememberLazyListState()
+            val scope = rememberCoroutineScope()
+
+            // What a disclosure row reveals can start below the visible part of the form.
+            fun reveal(key: String) {
+                val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return
+                scope.launch {
+                    withFrameNanos {}
+                    listState.animateScrollToItem(row.index)
+                }
+            }
             LazyColumn(
-                Modifier.fillMaxWidth().weight(1f).testTag("transaction_editor_form"),
+                size.fillMaxWidth().testTag("transaction_editor_form"),
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (!pinned) item(key = "amount") { amount() }
+                if (!pinned && !beside) {
+                    item(key = "amount") { amount(Modifier.height(amountHeight)) }
+                    if (showKeys) item(key = "keys") { keys() }
+                }
                 item(key = "category") {
                     val categories =
-                        remember(suggestionHistory, draft.isExpense) {
-                            suggestionHistory.categories(draft.isExpense).map { it.label }
+                        remember(suggestionHistory, shown.isExpense) {
+                            suggestionHistory.categories(shown.isExpense).map { it.label }
                         }
                     PennyCategoryGrid(
                         categories = categories,
-                        selected = draft.category.ifBlank { null },
-                        suggested = draft.pendingCategory?.takeIf { it != "Other" },
-                        onSelect = { onDraftChange(draft.copy(category = it)) },
+                        selected = shown.category.ifBlank { null },
+                        suggested = shown.pendingCategory?.takeIf { it != "Other" },
+                        onSelect = { category -> change { it.copy(category = category) } },
                         testTag = "editor_category",
                         tileTag = { "category_chip_${it.toCategoryChipTagSuffix()}" },
                     )
                 }
                 item(key = "merchant") {
                     if (isSynced) {
-                        SyncedMerchantField(draft, onDraftChange)
+                        SyncedMerchantField(shown, onDraftChange)
                     } else {
                         MerchantField(draft, suggestionHistory, onDraftChange)
                     }
@@ -341,34 +364,37 @@ internal fun TransactionEditor(
                 item(key = "date_note") {
                     DateAndNote(
                         date = dateTime.toLocalDate(),
-                        note = draft.note,
+                        note = { draft().note },
                         dateEnabled = providerEditable,
                         onPickDate = { showDatePicker = true },
-                        onNoteChange = { onDraftChange(draft.copy(note = it)) },
+                        onNoteChange = { note -> onDraftChange { it.copy(note = note) } },
                     )
                 }
                 item(key = "details_toggle") {
                     DisclosureRow(
                         title = "More details",
-                        supporting = detailsSummary(draft, dateTime),
+                        supporting = detailsSummary(shown, dateTime),
                         expanded = detailsExpanded,
-                        onExpandedChange = { detailsExpanded = it },
+                        onExpandedChange = {
+                            detailsExpanded = it
+                            if (it) reveal("details_toggle")
+                        },
                         testTag = "more_details_toggle",
                     )
                 }
                 if (detailsExpanded) {
                     if (isSynced) {
-                        item(key = "bank") { SyncedProviderSummary(draft, dateTime) }
+                        item(key = "bank") { SyncedProviderSummary(shown, dateTime) }
                     }
                     item(key = "transfer") {
                         PennyGroup {
                             PennySwitchRow(
                                 title = "Treat as transfer",
                                 supporting = "Left out of spending and income",
-                                checked = isTransfer,
+                                checked = shown.effectiveFlowKind == FlowKind.TRANSFER,
                                 onCheckedChange = { transfer ->
                                     val kind = if (transfer) FlowKind.TRANSFER else FlowKind.NORMAL
-                                    onDraftChange(draft.copy(flowKindOverride = kind.takeUnless { it == draft.flowKind }))
+                                    change { it.copy(flowKindOverride = if (kind == it.flowKind) null else kind) }
                                 },
                                 testTag = "transfer_status_control",
                             )
@@ -394,8 +420,8 @@ internal fun TransactionEditor(
                         }
                     }
                     if (!isSynced) {
-                        item(key = "repeat") { RepeatChoice(draft, onDraftChange) }
-                        item(key = "location") { LocationChoice(draft, onDraftChange) }
+                        item(key = "repeat") { RepeatChoice(shown.recurringIntervalName, onDraftChange) }
+                        item(key = "location") { LocationChoice(shown.merchant, onDraftChange) }
                     }
                     if (isSynced) {
                         item(key = "advanced_toggle") {
@@ -403,7 +429,10 @@ internal fun TransactionEditor(
                                 title = "Edit bank details",
                                 supporting = "Amount, date and type",
                                 expanded = advancedExpanded,
-                                onExpandedChange = { advancedExpanded = it },
+                                onExpandedChange = {
+                                    advancedExpanded = it
+                                    if (it) reveal("advanced_toggle")
+                                },
                                 testTag = "synced_advanced_toggle",
                             )
                         }
@@ -419,18 +448,48 @@ internal fun TransactionEditor(
                         }
                     }
                 }
-                if (!pinned && showKeys) item(key = "keys") { keys() }
             }
-            if (pinned && showKeys) keys()
+        }
+        val saveButton: @Composable () -> Unit = {
             PennyButton(
                 text = saveLabel,
                 onClick = ::save,
                 style = PennyButtonStyle.Primary,
                 enabled = !persistenceBusy,
-                dimmed = cents == 0 || needsCategory,
+                dimmed = missing != null,
                 testTag = "save_transaction_button",
                 modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
             )
+        }
+
+        if (beside) {
+            Row(
+                Modifier.widthIn(max = 960.dp).fillMaxSize().align(Alignment.TopCenter).testTag("transaction_editor"),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(Modifier.weight(1f).fillMaxHeight().padding(bottom = 4.dp)) {
+                    amount(Modifier.weight(1f))
+                    if (showKeys) keys()
+                }
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    header()
+                    message()
+                    form(Modifier.weight(1f))
+                    saveButton()
+                }
+            }
+        } else {
+            Column(
+                Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter).testTag("transaction_editor"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                header()
+                if (pinned) amount(Modifier.height(amountHeight))
+                message()
+                form(Modifier.weight(1f))
+                if (pinned && showKeys) keys()
+                saveButton()
+            }
         }
     }
 
@@ -439,7 +498,7 @@ internal fun TransactionEditor(
             selected = dateTime.toLocalDate(),
             today = LocalDate.now(),
             onSelect = { date ->
-                onDraftChange(draft.copy(occurredAtEpochMillis = LocalDateTime.of(date, dateTime.toLocalTime()).toEpochMillis()))
+                onDraftChange { it.copy(occurredAtEpochMillis = it.occurredAtDateTime().with(date).toEpochMillis()) }
                 showDatePicker = false
             },
             onDismiss = { showDatePicker = false },
@@ -451,19 +510,30 @@ internal fun TransactionEditor(
             initialMinute = dateTime.minute,
             onDismiss = { showTimePicker = false },
             onConfirm = { hour, minute ->
-                val time = LocalDateTime.of(dateTime.toLocalDate(), LocalTime.of(hour, minute))
-                onDraftChange(draft.copy(occurredAtEpochMillis = time.toEpochMillis()))
+                val time = LocalTime.of(hour, minute)
+                onDraftChange { it.copy(occurredAtEpochMillis = it.occurredAtDateTime().with(time).toEpochMillis()) }
                 showTimePicker = false
             },
         )
     }
 }
 
-/** The amount text after [key], or null when the key would exceed two decimals or the storable range. */
+private enum class MissingEntry(
+    val label: String,
+    val message: String,
+) {
+    Amount("Enter an amount", "Enter an amount above $0"),
+    Category("Choose a category", "Choose a category to save"),
+}
+
+private val EditorDraft.amountCents: Int
+    get() = MoneyFormatter.parseAmountToCents(amount).absoluteValue
+
+/** The amount text after [key], unchanged when the key would exceed two decimals or the storable range. */
 private fun editorAmountAfter(
     amount: String,
     key: PennyKey,
-): String? =
+): String =
     when (key) {
         PennyKey.Delete -> amount.dropLast(1)
         PennyKey.Decimal -> if ('.' in amount) amount else amount.ifBlank { "0" } + "."
@@ -474,7 +544,7 @@ private fun editorAmountAfter(
             candidate.takeIf {
                 fraction.length <= 2 && whole.length <= 8 &&
                     whole.toLong() * 100 + fraction.padEnd(2, '0').toLong() <= Int.MAX_VALUE
-            }
+            } ?: amount
         }
     }
 
@@ -628,15 +698,16 @@ private fun EditorButtonField(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MerchantField(
-    draft: EditorDraft,
+    readDraft: () -> EditorDraft,
     history: TransactionSuggestionHistory,
-    onDraftChange: (EditorDraft) -> Unit,
+    onDraftChange: ((EditorDraft) -> EditorDraft) -> Unit,
 ) {
+    val draft = readDraft()
     var focused by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         EditorField(
             value = draft.merchant,
-            onValueChange = { onDraftChange(draft.copy(merchant = it)) },
+            onValueChange = { merchant -> onDraftChange { it.copy(merchant = merchant) } },
             icon = PennyIcons.Store,
             placeholder = if (draft.isExpense) "Merchant (optional)" else "From (optional)",
             capitalization = KeyboardCapitalization.Words,
@@ -655,7 +726,7 @@ private fun MerchantField(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 suggestions.forEach { suggestion ->
-                    PennyChip(suggestion, { onDraftChange(draft.copy(merchant = suggestion)) }, testTag = "merchant_suggestion")
+                    PennyChip(suggestion, { onDraftChange { it.copy(merchant = suggestion) } }, testTag = "merchant_suggestion")
                 }
             }
         }
@@ -666,7 +737,7 @@ private fun MerchantField(
 @Composable
 private fun SyncedMerchantField(
     draft: EditorDraft,
-    onDraftChange: (EditorDraft) -> Unit,
+    onDraftChange: ((EditorDraft) -> EditorDraft) -> Unit,
 ) {
     val provider = rememberSaveable(draft.id) { draft.providerMerchant ?: draft.merchant }
     var text by rememberSaveable(draft.id) { mutableStateOf(draft.merchantOverride ?: draft.merchant) }
@@ -675,7 +746,7 @@ private fun SyncedMerchantField(
         onValueChange = { value ->
             text = value
             val override = value.takeIf { it.isNotBlank() && it != provider }
-            onDraftChange(draft.copy(merchantOverride = override, merchant = override ?: provider))
+            onDraftChange { it.copy(merchantOverride = override, merchant = override ?: provider) }
         },
         icon = PennyIcons.Store,
         placeholder = provider.ifBlank { "Merchant" },
@@ -688,7 +759,7 @@ private fun SyncedMerchantField(
 @Composable
 private fun DateAndNote(
     date: LocalDate,
-    note: String,
+    note: () -> String,
     dateEnabled: Boolean,
     onPickDate: () -> Unit,
     onNoteChange: (String) -> Unit,
@@ -706,7 +777,7 @@ private fun DateAndNote(
     }
     val noteField: @Composable (Modifier) -> Unit = { modifier ->
         EditorField(
-            value = note,
+            value = note(),
             onValueChange = onNoteChange,
             icon = PennyIcons.Note,
             placeholder = "Note",
@@ -777,8 +848,8 @@ private fun DisclosureRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RepeatChoice(
-    draft: EditorDraft,
-    onDraftChange: (EditorDraft) -> Unit,
+    intervalName: String,
+    onDraftChange: ((EditorDraft) -> EditorDraft) -> Unit,
 ) {
     Column {
         SectionLabel("Repeats")
@@ -791,8 +862,8 @@ private fun RepeatChoice(
                 val name = interval?.name.orEmpty()
                 PennyChip(
                     label = interval?.label ?: "Off",
-                    onClick = { onDraftChange(draft.copy(recurringIntervalName = name)) },
-                    selected = draft.recurringIntervalName == name,
+                    onClick = { onDraftChange { it.copy(recurringIntervalName = name) } },
+                    selected = intervalName == name,
                     testTag = "recurring_chip_${interval?.name?.lowercase(Locale.US) ?: "off"}",
                 )
             }
@@ -804,14 +875,13 @@ private fun RepeatChoice(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LocationChoice(
-    draft: EditorDraft,
-    onDraftChange: (EditorDraft) -> Unit,
+    merchant: String,
+    onDraftChange: ((EditorDraft) -> EditorDraft) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var suggestion by rememberSaveable { mutableStateOf<String?>(null) }
-    val latestDraft by rememberUpdatedState(draft)
     val latestOnDraftChange by rememberUpdatedState(onDraftChange)
 
     fun loadNearbySuggestion() {
@@ -823,12 +893,12 @@ private fun LocationChoice(
             } else {
                 suggestion = nearby.displayName
                 status = "Nearby address ready"
-                latestOnDraftChange(
-                    latestDraft.copy(
-                        merchant = latestDraft.merchant.ifBlank { nearby.displayName },
-                        note = latestDraft.note.ifBlank { nearby.addressLine.orEmpty() },
-                    ),
-                )
+                latestOnDraftChange {
+                    it.copy(
+                        merchant = it.merchant.ifBlank { nearby.displayName },
+                        note = it.note.ifBlank { nearby.addressLine.orEmpty() },
+                    )
+                }
             }
         }
     }
@@ -854,7 +924,7 @@ private fun LocationChoice(
                 },
             )
             suggestion?.let { place ->
-                PennyChip(place, { onDraftChange(draft.copy(merchant = place)) }, selected = draft.merchant == place)
+                PennyChip(place, { onDraftChange { it.copy(merchant = place) } }, selected = merchant == place)
             }
         }
         status?.let {

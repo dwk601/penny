@@ -1017,6 +1017,7 @@ internal fun FlowMoneyApp(
                                         changeFilter = { activityFilter = it },
                                         editTransaction = ::openTransactionEditor,
                                         deleteTransaction = ::requestDelete,
+                                        addTransaction = openNewTransaction,
                                         openSettings = openSettings,
                                     ),
                                 contentPadding = padding,
@@ -1055,6 +1056,7 @@ internal fun FlowMoneyApp(
                                         selectRange = viewModel::setChartRangeMode,
                                         selectMonth = viewModel::setSelectedMonth,
                                         editTransaction = ::openTransactionEditor,
+                                        addTransaction = openNewTransaction,
                                         openReview = openReview,
                                         openCategory = openCategory,
                                     ),
@@ -1153,16 +1155,16 @@ internal fun FlowMoneyApp(
                 state =
                     EditorState(
                         transaction = edited,
-                        draft = editorDraft,
+                        draft = { editorDraft },
                         history = uiState.suggestionHistory,
                         busy = editorMutationBusy,
                         failure = editorFailure,
                     ),
                 actions =
                     EditorActions(
-                        changeDraft = {
+                        changeDraft = { update ->
                             editorFailure = null
-                            editorDraft = it
+                            editorDraft = update(editorDraft)
                         },
                     save = { transaction ->
                         if (!persistenceBusy && !viewModel.mutationBusy.value) {

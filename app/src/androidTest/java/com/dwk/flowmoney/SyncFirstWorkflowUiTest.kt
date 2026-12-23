@@ -785,9 +785,9 @@ class SyncFirstWorkflowUiTest {
             FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
-                    draft = draft,
+                    draft = { draft },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
-                    onDraftChange = { draft = it },
+                    onDraftChange = { draft = it(draft) },
                     onSave = {},
                     onDelete = null,
                     onCancel = {},
@@ -836,9 +836,9 @@ class SyncFirstWorkflowUiTest {
             FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
-                    draft = draft,
+                    draft = { draft },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
-                    onDraftChange = { draft = it },
+                    onDraftChange = { draft = it(draft) },
                     onSave = { saved = it },
                     onDelete = null,
                     onCancel = {},
@@ -868,9 +868,9 @@ class SyncFirstWorkflowUiTest {
             FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
-                    draft = draft,
+                    draft = { draft },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
-                    onDraftChange = { draft = it },
+                    onDraftChange = { draft = it(draft) },
                     onSave = { saved = it },
                     onDelete = null,
                     onCancel = {},
@@ -911,9 +911,9 @@ class SyncFirstWorkflowUiTest {
             FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
-                    draft = draft,
+                    draft = { draft },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
-                    onDraftChange = { draft = it },
+                    onDraftChange = { draft = it(draft) },
                     onSave = { saved = it },
                     onDelete = null,
                     onCancel = {},
@@ -1076,9 +1076,9 @@ class SyncFirstWorkflowUiTest {
             FlowMoneyTheme {
                 TransactionEditor(
                     transaction = transaction,
-                    draft = draft,
+                    draft = { draft },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
-                    onDraftChange = { draft = it },
+                    onDraftChange = { draft = it(draft) },
                     onSave = {},
                     onDelete = null,
                     onCancel = {},

@@ -148,7 +148,8 @@ internal data class ReviewActions(
 internal data class EditorState(
     /** Null for a new entry. */
     val transaction: Transaction?,
-    val draft: EditorDraft,
+    /** Reads the live draft, which can be newer than this state while the user types. */
+    val draft: () -> EditorDraft,
     val history: TransactionSuggestionHistory,
     val busy: Boolean,
     /** A save or delete that failed while the editor covers the app. */
@@ -156,7 +157,8 @@ internal data class EditorState(
 )
 
 internal data class EditorActions(
-    val changeDraft: (EditorDraft) -> Unit = {},
+    /** Applies the update to the draft as it is by then, so that quick edits never undo each other. */
+    val changeDraft: ((EditorDraft) -> EditorDraft) -> Unit = {},
     val save: (Transaction) -> Unit = {},
     val saveWithFutureRule: (Transaction) -> Unit = {},
     val delete: (() -> Unit)? = null,
