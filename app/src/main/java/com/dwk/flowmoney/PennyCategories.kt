@@ -64,6 +64,7 @@ internal fun PennyCategoryGrid(
     modifier: Modifier = Modifier,
     suggested: String? = null,
     testTag: String = "category",
+    tileTag: (String) -> String = { "$testTag-$it" },
 ) {
     var showAll by rememberSaveable { mutableStateOf(false) }
     val visible = (categories.take(PrimaryCategoryCount) + listOfNotNull(suggested, selected)).distinct()
@@ -89,7 +90,7 @@ internal fun PennyCategoryGrid(
                                 selected = category == selected,
                                 suggested = category == suggested,
                                 onClick = { onSelect(category) },
-                                modifier = Modifier.weight(1f).pennyTag("$testTag-$category"),
+                                modifier = Modifier.weight(1f).pennyTag(tileTag(category)),
                             )
                         }
                     }

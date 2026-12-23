@@ -87,6 +87,8 @@ internal fun PennyButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     testTag: String? = null,
+    /** Looks unavailable but stays clickable, so that the click can say why. */
+    dimmed: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val height = if (small) 48.dp else 56.dp
@@ -94,7 +96,7 @@ internal fun PennyButton(
     val radius = pennyPressRadius(interactionSource, height / 2, if (small) 12.dp else 14.dp)
     val (container, content) =
         when {
-            !enabled -> colors.surfaceContainerHigh to colors.onSurfaceVariant
+            !enabled || dimmed -> colors.surfaceContainerHigh to colors.onSurfaceVariant
             style == PennyButtonStyle.Primary -> colors.primary to colors.onPrimary
             style == PennyButtonStyle.Tonal -> colors.secondaryContainer to colors.onSecondaryContainer
             style == PennyButtonStyle.Text -> Color.Transparent to colors.primary

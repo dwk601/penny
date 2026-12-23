@@ -226,18 +226,19 @@ private val PadRows =
         listOf(PennyKey.Decimal, PennyKey.Digit(0), PennyKey.Delete),
     )
 
-/** Keys are tagged `<testTag>-0` to `-9`, `-dot` and `-back`. */
+/** Keys are tagged `<testTag>-0` to `-9`, `-dot` and `-back`, unless [keyTag] names them. */
 @Composable
 internal fun PennyNumberPad(
     onKey: (PennyKey) -> Unit,
     modifier: Modifier = Modifier,
     keyHeight: Dp = 58.dp,
     testTag: String = "key",
+    keyTag: (String) -> String = { "$testTag-$it" },
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         PadRows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                row.forEach { key -> PadKey(key, onKey, keyHeight, testTag, Modifier.weight(1f)) }
+                row.forEach { key -> PadKey(key, onKey, keyHeight, keyTag, Modifier.weight(1f)) }
             }
         }
     }
@@ -248,7 +249,7 @@ private fun PadKey(
     key: PennyKey,
     onKey: (PennyKey) -> Unit,
     height: Dp,
-    testTag: String,
+    keyTag: (String) -> String,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -265,7 +266,7 @@ private fun PadKey(
     Box(
         modifier =
             modifier
-                .pennyTag("$testTag-$suffix")
+                .pennyTag(keyTag(suffix))
                 .heightIn(min = height)
                 .clip(RoundedCornerShape(radius))
                 .background(if (isPressed) colors.primaryContainer else colors.surfaceContainerLow)
