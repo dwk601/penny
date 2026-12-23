@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -781,6 +782,52 @@ class TransactionDaoDataPathTest {
                     dao.providerOwnedForId("unlocated"),
                 )
                 assertNull(dao.providerOwnedForId("missing"))
+            } finally {
+                database.close()
+            }
+        }
+
+    @Test fun acceptSuggestionsRejectsTheWholeBatchWhenAnyRowNoLongerFits() =
+        runBlocking {
+            val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            try {
+                val dao = database.transactionDao()
+                val repository = TransactionRepository(dao, now = { 500L })
+                val fresh = syncedUncategorized("fresh", 3_000)
+                val changing = syncedUncategorized("changing", 2_000)
+                dao.upsertAll(listOf(fresh, changing))
+                val seen =
+                    mapOf(
+                        "fresh" to SeenSuggestion("Coffee", fresh.cents),
+                        "changing" to SeenSuggestion("Groceries", changing.cents),
+                    )
+
+                suspend fun assertRejected() {
+                    val before = dao.getAll()
+                    assertTrue(
+                        runCatching { repository.acceptSuggestions(seen) }.exceptionOrNull() is SuggestionsChangedException,
+                    )
+                    assertEquals(before, dao.getAll())
+                }
+
+                dao.deleteById("changing")
+                assertRejected()
+                dao.upsert(changing.copy(category = "Travel", reviewedAtEpochMillis = 1))
+                assertRejected()
+                dao.upsert(changing)
+                dao.upsertSyncedTransactionsIgnoringTombstones(listOf(changing.copy(cents = 100)))
+                assertRejected()
+
+                dao.upsertSyncedTransactionsIgnoringTombstones(listOf(changing.copy(cents = -250)))
+                val before = dao.getAll()
+                val undo = repository.acceptSuggestions(seen)
+                assertEquals(
+                    mapOf("fresh" to "Coffee", "changing" to "Groceries"),
+                    dao.getAll().associate { it.id to it.category },
+                )
+                assertTrue(dao.getAll().all { it.reviewedAtEpochMillis == 500L })
+                repository.restoreReview(undo)
+                assertEquals(before, dao.getAll())
             } finally {
                 database.close()
             }

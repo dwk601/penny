@@ -8,6 +8,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private const val NEAR_LIMIT_PERCENT = 85
+
 enum class BudgetStatus {
     None,
     OnTrack,
@@ -37,13 +39,18 @@ data class BudgetProgress(
     val remainingCents: Long? = limitCents?.minus(spentCents)
 
     /** Unclamped and rounded down; null without a limit. */
-    val percent: Int? = limitCents?.let { (spentCents * 100 / it).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+    val percent: Int? =
+        limitCents?.let {
+            (spentCents.toBigInteger() * 100.toBigInteger() / it.toBigInteger())
+                .min(Int.MAX_VALUE.toBigInteger())
+                .toInt()
+        }
 
     val status: BudgetStatus =
         when {
-            limitCents == null -> BudgetStatus.None
+            limitCents == null || percent == null -> BudgetStatus.None
             spentCents > limitCents -> BudgetStatus.Over
-            spentCents * 100 >= limitCents * 85 -> BudgetStatus.Near
+            percent >= NEAR_LIMIT_PERCENT -> BudgetStatus.Near
             else -> BudgetStatus.OnTrack
         }
 }
@@ -58,7 +65,7 @@ data class BudgetSnapshot(
     val today: LocalDate,
     /** [BudgetProgress.spentCents] is this month's spending even without a budget. */
     val overall: BudgetProgress,
-    /** Every category with a limit or with spending this month, by exact label. */
+    /** Every category with a limit or with spending this month, by reporting label. */
     val categories: List<CategoryBudget>,
     val uncategorizedCents: Long,
     /** Calendar days left in the month, including today. */
@@ -76,9 +83,11 @@ data class BudgetSnapshot(
     val month: YearMonth get() = YearMonth.from(today)
 
     /** Also answers for categories absent from [categories], such as when choosing a new limit. */
-    fun category(name: String): CategoryBudget =
-        categories.firstOrNull { it.category == name }
-            ?: CategoryBudget(name, BudgetProgress(null, 0, pastCategoryHints[name] ?: unusedCategoryHint))
+    fun category(name: String): CategoryBudget {
+        val label = name.toCategoryLabel()
+        return categories.firstOrNull { it.category == label }
+            ?: CategoryBudget(label, BudgetProgress(null, 0, pastCategoryHints[label] ?: unusedCategoryHint))
+    }
 }
 
 object BudgetAnalytics {

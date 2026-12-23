@@ -5,10 +5,17 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
@@ -227,11 +234,13 @@ class MainViewModelDataPathTest {
                     assertEquals(0L, limited.budget.category("Restaurants").progress.spentCents)
                     assertEquals(8_600L, limited.budget.overall.remainingCents)
 
-                    val review = viewModel.acceptSuggestions(mapOf("suggested" to "Restaurant", "unknown" to "Coffee"))
+                    val review = viewModel.acceptSuggestions(mapOf("suggested" to SeenSuggestion("Restaurant", -900)))
+                    val manualReview = viewModel.categorizeAndReview(listOf("unknown"), "Coffee")
                     val reviewed = viewModel.uiState.first { it.budget.uncategorizedCents == 0L }
                     assertEquals(BudgetStatus.Over, reviewed.budget.category("Restaurant").progress.status)
                     assertEquals(300L, reviewed.budget.category("Coffee").progress.spentCents)
                     assertEquals(limited.budget.overall.spentCents, reviewed.budget.overall.spentCents)
+                    viewModel.restoreReview(manualReview)
                     viewModel.restoreReview(review)
                     viewModel.uiState.first { it.budget.uncategorizedCents == 1_200L }
 
@@ -247,6 +256,171 @@ class MainViewModelDataPathTest {
                 } finally {
                     store.clear()
                 }
+            }
+        }
+
+    @Test fun supersededLimitUndoFailsEvenWhenTheValueMatchesAgain() =
+        runBlocking {
+            val dao = FlowMoneyDatabase.get(context).budgetDao()
+            val food = BudgetTarget.Category("Food")
+
+            suspend fun MainViewModel.assertUndoRejected(token: BudgetUndoToken) {
+                val before = dao.limits()
+                assertTrue(runCatching { undoLimit(token) }.exceptionOrNull() is IllegalStateException)
+                assertEquals(before, dao.limits())
+            }
+
+            val beforeRecreation =
+                withBudgetViewModel(FakeGateway(MutableStateFlow(emptyList())), dao) { viewModel ->
+                    viewModel.setLimit(food, 100)
+                    val raised = viewModel.setLimit(food, 200)
+                    viewModel.setLimit(food, 300)
+                    val latest = viewModel.setLimit(BudgetTarget.Category(" Food "), 200)
+                    viewModel.assertUndoRejected(raised)
+                    viewModel.undoLimit(latest)
+                    assertEquals(300L, dao.limitCents(BudgetScope.CATEGORY, "Food"))
+
+                    val removal = viewModel.removeLimit(food)
+                    val recreated = viewModel.setLimit(food, 400)
+                    viewModel.removeLimit(food)
+                    viewModel.assertUndoRejected(removal)
+                    viewModel.assertUndoRejected(recreated)
+                    viewModel.setLimit(food, 500)
+                }
+            withBudgetViewModel(FakeGateway(MutableStateFlow(emptyList())), dao) { viewModel ->
+                viewModel.assertUndoRejected(beforeRecreation)
+            }
+        }
+
+    @Test fun dashboardAndBudgetComeFromOneTransactionCollectionAndAlwaysAgree() =
+        runBlocking {
+            val rows = MutableStateFlow(listOf(transaction("spend", System.currentTimeMillis(), -100)))
+            val collections = AtomicInteger()
+            val gateway =
+                FakeGateway(
+                    flow {
+                        collections.incrementAndGet()
+                        emitAll(rows)
+                    },
+                )
+            withBudgetViewModel(gateway, FlowMoneyDatabase.get(context).budgetDao()) { viewModel ->
+                val states =
+                    async {
+                        viewModel.uiState.takeWhile { it.isLoading || it.overview.spentCents < 5_000 }.toList()
+                    }
+                viewModel.uiState.first { !it.isLoading }
+                for (cents in 200..5_000 step 100) {
+                    rows.value = rows.value.map { it.copy(cents = -cents) }
+                    delay(2)
+                }
+                states.await().filterNot { it.isLoading }.forEach {
+                    assertEquals(it.overview.spentCents, it.budget.overall.spentCents)
+                }
+                assertEquals(5_000L, viewModel.uiState.value.budget.overall.spentCents)
+                assertEquals(1, collections.get())
+            }
+        }
+
+    @Test fun blankCategoriesAreNotLearnedButAnExplicitOtherIs() =
+        runBlocking {
+            val now = System.currentTimeMillis()
+
+            fun synced(
+                id: String,
+                merchant: String,
+                category: String,
+                reviewed: Boolean,
+            ) = transaction(id, now, -100).copy(
+                merchant = merchant,
+                category = category,
+                source = "simplefin",
+                reviewedAtEpochMillis = if (reviewed) 1L else null,
+            )
+            val rows =
+                listOf(
+                    synced("blank-new", "Invented Kiosk", "Other", reviewed = false),
+                    synced("other-new", "Invented Depot", "Other", reviewed = false),
+                    synced("mixed-new", "Invented Bistro", "Other", reviewed = false),
+                    synced("blank-old", "Invented Kiosk", " ", reviewed = true),
+                    synced("other-old", "Invented Depot", "Other", reviewed = true),
+                    synced("mixed-blank", "Invented Bistro", "", reviewed = true),
+                    synced("mixed-old", "Invented Bistro", "Restaurants", reviewed = true),
+                )
+            withBudgetViewModel(FakeGateway(MutableStateFlow(rows)), FlowMoneyDatabase.get(context).budgetDao()) { viewModel ->
+                val state = viewModel.uiState.first { !it.isLoading }
+                assertEquals(mapOf("other-new" to "Other", "mixed-new" to "Restaurants"), state.overview.suggestions)
+                assertEquals(1, state.suggestionHistory.expenseCategories.single { it.label == "Other" }.usageCount)
+            }
+        }
+
+    @Test fun limitsFiltersAndTotalsShareTheTrimmedLabelAndKeepCaseDistinct() =
+        runBlocking {
+            val now = System.currentTimeMillis()
+            val rows =
+                listOf(
+                    transaction("plain", now, -100),
+                    transaction("padded", now, -200).copy(category = " Food "),
+                    transaction("lowercase", now, -400).copy(category = "food"),
+                    transaction("blank", now, -800).copy(category = " "),
+                )
+            val dao = FlowMoneyDatabase.get(context).budgetDao()
+            withBudgetViewModel(FakeGateway(MutableStateFlow(rows)), dao) { viewModel ->
+                viewModel.setLimit(BudgetTarget.Category(" Food "), 350)
+                val state = viewModel.uiState.first { it.budget.categoryLimitsSumCents == 350L }
+
+                assertEquals(
+                    listOf(BudgetLimitEntity(BudgetScope.CATEGORY, "Food", 350)),
+                    dao.limits(),
+                )
+                assertEquals(
+                    mapOf("Food" to 300L, "food" to 400L, "Other" to 800L),
+                    state.categoryTotals.associate { it.category.label to it.cents },
+                )
+                assertEquals(listOf("Food", "food", "Other"), TransactionFilters.categories(rows))
+                state.categoryTotals.forEach { total ->
+                    val label = total.category.label
+                    val filtered = TransactionFilters.apply(rows, TransactionFilter(category = label))
+                    assertEquals(total.cents, -filtered.sumOf { it.cents.toLong() })
+                    assertEquals(total.cents, state.budget.category(label).progress.spentCents)
+                }
+                assertEquals(BudgetStatus.Near, state.budget.category("Food ").progress.status)
+                assertEquals(350L, state.budget.category("Food ").progress.limitCents)
+            }
+        }
+
+    @Test fun budgetPercentIsSafeForExtremeAmounts() {
+        val over = BudgetProgress(limitCents = 1, spentCents = Long.MAX_VALUE, hint = null)
+        assertEquals(Int.MAX_VALUE, over.percent)
+        assertEquals(BudgetStatus.Over, over.status)
+        val full = BudgetProgress(limitCents = Long.MAX_VALUE, spentCents = Long.MAX_VALUE, hint = null)
+        assertEquals(100, full.percent)
+        assertEquals(BudgetStatus.Near, full.status)
+        assertEquals(BudgetStatus.OnTrack, BudgetProgress(10_000, 8_499, null).status)
+        assertEquals(BudgetStatus.Near, BudgetProgress(10_000, 8_500, null).status)
+    }
+
+    private suspend fun <T> withBudgetViewModel(
+        gateway: TransactionGateway,
+        budgetDao: BudgetDao,
+        test: suspend CoroutineScope.(MainViewModel) -> T,
+    ): T =
+        withContext(Dispatchers.Main) {
+            val store = ViewModelStore()
+            val viewModel =
+                ViewModelProvider(
+                    store,
+                    MainViewModel.Factory(
+                        repository = gateway,
+                        simpleFinRepository = SimpleFinSyncRepository(context),
+                        simpleFinAccounts = MutableStateFlow(emptyList()),
+                        budgetDao = budgetDao,
+                    ),
+                )[MainViewModel::class.java]
+            try {
+                viewModel.reportInitializationComplete()
+                test(viewModel)
+            } finally {
+                store.clear()
             }
         }
 

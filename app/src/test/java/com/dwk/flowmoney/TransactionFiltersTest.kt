@@ -162,7 +162,7 @@ class TransactionFiltersTest {
         val filter =
             TransactionFilter(
                 time = TransactionTimeFilter.Week,
-                category = "cafe",
+                category = "Café",
                 where = "team lunch",
                 source = TransactionSourceFilter.Synced,
                 accountKey = "account-key",
@@ -173,7 +173,7 @@ class TransactionFiltersTest {
     }
 
     @Test
-    fun categoriesReturnsAllPresentValuesInEncounterOrderWithoutNormalizedDuplicates() {
+    fun categoriesKeepExactTrimmedLabelsInEncounterOrder() {
         val categoryNames =
             (1..13).map { "Category $it" } +
                 listOf(" Café ", "cafe", "", " Other ", "Bills   Home", "bills home")
@@ -181,7 +181,7 @@ class TransactionFiltersTest {
 
         assertThat(TransactionFilters.categories(transactions))
             .containsExactlyElementsIn(
-                (1..13).map { "Category $it" } + listOf("Café", "Other", "Bills   Home"),
+                (1..13).map { "Category $it" } + listOf("Café", "cafe", "Other", "Bills   Home", "bills home"),
             ).inOrder()
     }
 
@@ -229,7 +229,7 @@ class TransactionFiltersTest {
         val filter =
             TransactionFilter(
                 time = TransactionTimeFilter.Week,
-                category = "cafe",
+                category = "Café",
                 where = "team lunch",
                 source = TransactionSourceFilter.Synced,
                 accountKey = "account-key",
