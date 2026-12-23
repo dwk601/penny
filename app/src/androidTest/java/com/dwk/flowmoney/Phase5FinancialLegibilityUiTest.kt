@@ -4,6 +4,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Rule
@@ -29,25 +31,26 @@ class Phase5FinancialLegibilityUiTest {
 
     @Test
     fun compactLargeTextKeepsOverviewAmountsExactAndContained() {
-        val transaction = transaction(id = "overview", cents = -100)
+        val today = LocalDate.of(2026, 7, 10)
+        val spending = transaction(id = "overview", cents = -123_456_789).copy(
+            occurredAtEpochMillis = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+        )
         setScreen(
             tab = DashboardTab.Home,
             state = MainUiState(
                 isLoading = false,
-                sortedTransactions = listOf(transaction),
-                rangeTransactions = listOf(transaction),
-                overview = OverviewSnapshot(
-                    spending = listOf(123_456_789L),
-                    incomeCents = 987_654_321,
-                    previous = emptyList(),
-                    recent = listOf(transaction),
-                    review = emptyList(),
-                    suggestions = emptyMap(),
+                sortedTransactions = listOf(spending),
+                budget = BudgetAnalytics.snapshot(
+                    limits = listOf(BudgetLimitEntity(BudgetScope.OVERALL, "", 987_654_321)),
+                    transactions = listOf(spending),
+                    earliestEpochMillis = null,
+                    today = today,
                 ),
             ),
         )
 
-        listOf("\$1,234,567.89", "\$9,876,543.21", "+\$8,641,975.32").forEach { amount ->
+        composeRule.onNodeWithTag("hero_amount").assertContentDescriptionEquals("\$8,641,975.32")
+        listOf("\$1,234,567.89 spent", "of \$9,876,543.21").forEach { amount ->
             assertTextContained(amount, "overview_list")
         }
     }

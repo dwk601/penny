@@ -145,7 +145,7 @@ class TransactionRowUiTest {
             if (row !in recent) composeRule.runOnIdle { recent = rows.takeLast(3) }
             composeRule.onNodeWithTag("overview_list").performScrollToNode(hasTestTag("transaction_content_${row.id}"))
             val date = if (row.id == "different") "Jul 8 · posted Jul 10" else "Jul 10"
-            val node = composeRule.onNode(hasText(date) and hasAnyAncestor(hasTestTag("transaction_content_${row.id}")), useUnmergedTree = true).assertIsDisplayed()
+            val node = composeRule.onNode(hasText(date, substring = true) and hasAnyAncestor(hasTestTag("transaction_content_${row.id}")), useUnmergedTree = true).assertIsDisplayed()
             val layouts = mutableListOf<TextLayoutResult>()
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertFalse(layouts.single().hasVisualOverflow)

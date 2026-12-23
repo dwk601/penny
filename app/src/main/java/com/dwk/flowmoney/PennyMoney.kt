@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -384,6 +385,7 @@ internal fun PennyBudgetBar(
                     val rect = Rect(Offset.Zero, Size(width, size.height))
                     drawPath(Path().apply { addRoundRect(RoundRect(rect, topRight = corner, bottomRight = corner)) }, fill)
                 }.clickable(interactionSource, ripple(), role = Role.Button, onClick = onClick)
+                .semantics { stateDescription = status }
                 .padding(
                     start = if (prominent) 24.dp else 18.dp,
                     end = if (prominent) 24.dp else 20.dp,
@@ -402,12 +404,12 @@ internal fun PennyBudgetBar(
             } else {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight(650))
             }
-            if (!prominent || stacked) PennyTag(status, tone, color = colors.onSurface)
+            if (!prominent || stacked) PennyTag(status, tone, Modifier.clearAndSetSemantics {}, color = colors.onSurface)
             if (!prominent && stacked) BudgetFigures(amount, amountSupporting, TextAlign.Start)
         }
         if (!stacked) {
             if (prominent) {
-                PennyTag(status, tone)
+                PennyTag(status, tone, Modifier.clearAndSetSemantics {})
             } else {
                 BudgetFigures(amount, amountSupporting, TextAlign.End)
             }
