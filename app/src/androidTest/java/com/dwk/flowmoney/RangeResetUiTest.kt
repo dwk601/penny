@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -245,14 +246,11 @@ class RangeResetUiTest {
         composeRule.onNodeWithText("Penny data changed. Review the updated count and confirm again.").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_reset_days").performScrollTo().performClick()
         composeRule.waitUntil(5_000) { gateway.lastCountResult?.affectedCount == 2L }
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_count"))
+        composeRule.onNodeWithTag("simplefin_reset_days_count").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_count").assertTextContains("2 items affected", substring = true)
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_reset_button"))
+        composeRule.onNodeWithTag("simplefin_reset_days_reset_button").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_reset_button").assertIsEnabled()
 
         assertEquals(listOf(counted, inserted), gateway.rows.value)
@@ -286,13 +284,10 @@ class RangeResetUiTest {
             .assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_count"))
+        composeRule.onNodeWithTag("settings_reset_days").performScrollTo().performClick()
+        composeRule.onNodeWithTag("simplefin_reset_days_count").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_count").assertTextContains("Choose a range", substring = true)
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_picker_button"))
+        composeRule.onNodeWithTag("simplefin_reset_days_picker_button").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_picker_button").assertIsEnabled()
         composeRule.onNodeWithTag("simplefin_reset_days_reset_button").assertIsNotEnabled()
 
@@ -379,26 +374,20 @@ class RangeResetUiTest {
         expectedAffectedCount: Long,
     ) {
         composeRule.onNodeWithTag("open_settings").performClick()
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_picker_button"))
+        composeRule.onNodeWithTag("settings_reset_days").performScrollTo().performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_picker_button").performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_picker_dialog", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
         composeRule.waitUntil(5_000) { gateway.lastCountResult != null }
         assertEquals(expectedAffectedCount, requireNotNull(gateway.lastCountResult).affectedCount)
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_count"))
+        composeRule.onNodeWithTag("simplefin_reset_days_count").performScrollTo()
         composeRule
             .onNodeWithTag("simplefin_reset_days_count")
             .assertTextContains(
                 "$expectedAffectedCount ${if (expectedAffectedCount == 1L) "item" else "items"} affected",
                 substring = true,
             )
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_reset_button"))
+        composeRule.onNodeWithTag("simplefin_reset_days_reset_button").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_reset_button").assertIsEnabled().performClick()
     }
 

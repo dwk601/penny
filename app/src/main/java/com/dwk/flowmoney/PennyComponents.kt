@@ -501,13 +501,14 @@ internal fun PennyRow(
     first: Boolean = false,
     last: Boolean = false,
     testTag: String? = null,
+    enabled: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val action =
         if (onClick == null) {
             Modifier.semantics(mergeDescendants = true) {}
         } else {
-            Modifier.clickable(interactionSource, ripple(), role = Role.Button, onClick = onClick)
+            Modifier.clickable(interactionSource, ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
         }
     PennyRowLayout(
         title = title,
@@ -516,6 +517,7 @@ internal fun PennyRow(
         leading = leading,
         trailing = trailing,
         stackTrailing = pennyLargeText(),
+        titleColor = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.outline,
         modifier =
             modifier
                 .pennyTag(testTag)
@@ -544,6 +546,7 @@ internal fun PennySwitchRow(
         leading = null,
         trailing = { Switch(checked = checked, onCheckedChange = null) },
         stackTrailing = false,
+        titleColor = Color.Unspecified,
         modifier =
             modifier
                 .pennyTag(testTag)
@@ -561,6 +564,7 @@ private fun PennyRowLayout(
     leading: (@Composable () -> Unit)?,
     trailing: (@Composable () -> Unit)?,
     stackTrailing: Boolean,
+    titleColor: Color,
     modifier: Modifier,
 ) {
     Row(
@@ -574,7 +578,7 @@ private fun PennyRowLayout(
     ) {
         leading?.invoke()
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight(620))
+            Text(title, color = titleColor, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight(620))
             if (supporting != null) Text(supporting, color = supportingColor, style = MaterialTheme.typography.bodyMedium)
             if (stackTrailing) trailing?.invoke()
         }

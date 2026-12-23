@@ -12,12 +12,11 @@ import androidx.annotation.RequiresApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -176,7 +175,7 @@ class DataOperationE2ETest {
         SimpleFinCredentialStore(context).save("phase3", "https://example.test/access")
         composeRule.activityRule.scenario.recreate()
         openData()
-        composeRule.onNodeWithTag("simplefin_disconnect_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("simplefin_disconnect_button").performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Disconnect bank?").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
         assertNotNull(runBlocking { FlowMoneyDatabase.get(context).simpleFinDao().getProfile() })
@@ -280,9 +279,7 @@ class DataOperationE2ETest {
         composeRule.activityRule.scenario.recreate()
 
         openData()
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_picker_button"))
+        composeRule.onNodeWithTag("settings_reset_days").performScrollTo().performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_picker_button").performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_picker_dialog", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
@@ -293,10 +290,7 @@ class DataOperationE2ETest {
                     .assertTextContains("4 items affected: 3 transactions + 1 deleted SimpleFIN record")
             }.isSuccess
         }
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_reset_button"))
-        composeRule.onNodeWithTag("simplefin_reset_days_reset_button").performClick()
+        composeRule.onNodeWithTag("simplefin_reset_days_reset_button").performScrollTo().performClick()
         composeRule
             .onNodeWithTag("simplefin_reset_days_confirmation_count")
             .assertTextContains("4 items affected", substring = true)
@@ -359,7 +353,7 @@ class DataOperationE2ETest {
 
     private fun openData() {
         composeRule.onNodeWithTag("open_settings").performClick()
-        composeRule.onNodeWithTag("local_data_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_data_card").performScrollTo().assertIsDisplayed()
     }
 
     private fun cancelPicker(tag: String) {

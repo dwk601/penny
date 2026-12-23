@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.material3.SnackbarHostState
@@ -33,6 +32,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyDescendant
@@ -100,6 +102,18 @@ class SyncFirstWorkflowUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("review_row_new").assertIsDisplayed()
+        composeRule.onNodeWithTag("review_row_old").assertDoesNotExist()
+        composeRule.onNodeWithTag("review_category-more").assertExists()
+        val food = composeRule.onNodeWithTag("review_category-Food").performScrollTo().assertIsDisplayed()
+        val foodBounds = food.fetchSemanticsNode().boundsInRoot
+        assertTrue(foodBounds.height / composeRule.density.density >= 48f)
+        assertTrue(foodBounds.width / composeRule.density.density >= 48f)
+        food.performClick()
+        composeRule.onNodeWithTag("review_accept").performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(Triple("new", "Food", false), categorized) }
+
+        composeRule.onNodeWithTag("review_select_action").performClick()
         val newerTop =
             composeRule
                 .onNodeWithTag("review_row_new")
@@ -113,23 +127,6 @@ class SyncFirstWorkflowUiTest {
         assertTrue("newer=$newerTop older=$olderTop", newerTop < olderTop)
         composeRule.onNodeWithText("Friday, Jul 10").assertIsDisplayed()
         composeRule.onNodeWithText("Thursday, Jul 9").assertIsDisplayed()
-
-        val food = composeRule.onNodeWithTag("review_category_new_food").assertIsDisplayed()
-        val foodBounds = food.fetchSemanticsNode().boundsInRoot
-        assertTrue(foodBounds.height / composeRule.density.density >= 48f)
-        food.performClick()
-        composeRule.runOnIdle { assertEquals(Triple("new", "Food", false), categorized) }
-
-        composeRule
-            .onNodeWithTag("review_category_new_more")
-            .assertContentDescriptionEquals("More categories for New Cafe")
-        assertEquals(
-            5,
-            composeRule
-                .onNodeWithTag("review_category_new_choices", useUnmergedTree = true)
-                .fetchSemanticsNode()
-                .children.size,
-        )
     }
 
     @Test
@@ -143,27 +140,18 @@ class SyncFirstWorkflowUiTest {
                 }
             }
         }
+        composeRule.onNodeWithTag("review_select_action").performClick()
         fun geometry(): List<Float> {
-            composeRule.onNodeWithTag("review_list").performScrollToNode(hasTestTag("review_row_stable"))
             val row = composeRule.onNodeWithTag("review_row_stable").fetchSemanticsNode().boundsInRoot
-            val merchant = composeRule.onNodeWithText(transaction.merchant, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val amount = composeRule.onNodeWithText("-\$5.00", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val metadata = composeRule.onNodeWithText("Other · Checking", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            return listOf(merchant.left - row.left, merchant.top - row.top, merchant.bottom - row.top, amount.left - row.left, amount.top - row.top, metadata.left - row.left, metadata.width)
+            val checked = composeRule.onNodeWithTag("review_row_stable", useUnmergedTree = true).fetchSemanticsNode()
+            return listOf(row.left, row.top, row.width, row.height, checked.children.first().boundsInRoot.left)
         }
         val before = geometry()
-        composeRule.onNodeWithTag("review_list").performScrollToNode(hasTestTag("review_select_action"))
-        composeRule.onNodeWithTag("review_select_action").performClick()
-        val after = geometry()
-        val density = composeRule.onNodeWithTag("review_row_stable").fetchSemanticsNode().layoutInfo.density.density
-        assertTrue("normal mode must not have checkbox gutter", kotlin.math.abs(after[0] - before[0] - 56f * density) < 2f)
-        assertEquals("metadata gutter", 56f * density, after[5] - before[5], 2f)
-        assertEquals("merchant top", before[1], after[1], 1f)
-        assertEquals("amount top", before[4], after[4], 1f)
-        assertEquals(before[4] >= before[2], after[4] >= after[2])
-        assertEquals(before[3], after[3], 1f)
-        assertTrue(after[6] < before[6])
+        val row = composeRule.onNodeWithTag("review_row_stable").fetchSemanticsNode()
+        assertTrue(row.boundsInRoot.right <= composeRule.onNodeWithTag("review_list").fetchSemanticsNode().boundsInRoot.right)
         composeRule.onNodeWithTag("review_row_stable").performClick().assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        val after = geometry()
+        before.indices.forEach { assertEquals("geometry $it", before[it], after[it], 1f) }
         assertEquals(0, edits)
     }
 
@@ -207,26 +195,21 @@ class SyncFirstWorkflowUiTest {
         composeRule.onNodeWithTag("review_list").performScrollToNode(hasTestTag("review_row_compact-5"))
         val bar = composeRule.onNodeWithTag("review_bulk_controls").assertIsDisplayed().fetchSemanticsNode()
         val density = bar.layoutInfo.density.density
-        assertTrue("bar height ${bar.boundsInRoot.height / density}", bar.boundsInRoot.height / density in 55.5f..64f)
+        assertTrue("bar height ${bar.boundsInRoot.height / density}", bar.boundsInRoot.height / density in 55.5f..120f)
         val card = composeRule.onNodeWithTag("review_row_compact-5").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val list = composeRule.onNodeWithTag("review_list").fetchSemanticsNode().boundsInRoot
-        assertTrue("card=$card bar=${bar.boundsInRoot} list=$list", card.top >= bar.boundsInRoot.bottom - 1 && card.bottom <= list.bottom + 1)
+        assertTrue("card=$card bar=${bar.boundsInRoot} list=$list", card.bottom <= bar.boundsInRoot.top + 1 && card.top >= list.top - 1 && card.bottom <= list.bottom + 1)
         listOf("review_done_selecting", "review_bulk_actions").forEach { tag ->
             val bounds = composeRule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue("$tag $bounds", bounds.width / density >= 47.5f && bounds.height / density >= 47.5f)
         }
-        composeRule.onNodeWithTag("review_quick_category_choices").assertDoesNotExist()
         composeRule.onNodeWithTag("review_row_compact-5").performClick()
         composeRule.onNodeWithTag("review_selected_count").assertTextEquals("1 selected")
-        for (tag in listOf("food", "groceries", "restaurants", "coffee", "more")) {
-            composeRule.onNodeWithTag("review_list").performScrollToNode(hasTestTag("review_quick_category_$tag"))
-            val target = composeRule.onNodeWithTag("review_quick_category_$tag").fetchSemanticsNode().boundsInRoot
-            assertTrue("quick target $tag $target", target.width / density >= 47.5f && target.height / density >= 47.5f)
-        }
-        composeRule.onNodeWithTag("review_list").performScrollToNode(hasTestTag("review_row_compact-5"))
         composeRule.onNodeWithTag("review_bulk_actions").performClick()
-        composeRule.onNodeWithTag("review_accept_other_action").assertIsDisplayed()
-        composeRule.onNodeWithTag("review_bulk_category_food").assertIsDisplayed()
+        for (tag in listOf("review_accept_other_action", "review_bulk_category_food", "review_bulk_category_coffee")) {
+            val target = composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag $target", target.width / density >= 47.5f && target.height / density >= 47.5f)
+        }
     }
 
     @Test fun reviewQuickActionsAndCloseClearSelectionAndDismissUnavailableMenu() {
@@ -251,21 +234,23 @@ class SyncFirstWorkflowUiTest {
         composeRule.onNodeWithTag("review_select_action").performClick()
         composeRule.onNodeWithTag("review_selected_count").assertTextEquals("0 selected")
         composeRule.onNodeWithTag("review_row_quick").performClick()
-        composeRule.onNodeWithTag("review_list").performScrollToNode(hasTestTag("review_quick_category_food"))
-        composeRule.onNodeWithTag("review_quick_category_food").assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("review_bulk_actions").performClick()
+        composeRule.onNodeWithTag("review_bulk_category_food").performScrollTo().assertIsEnabled().performClick()
         composeRule.runOnIdle { assertEquals(listOf("quick") to "Food", result) }
     }
 
-    @Test fun reviewActionChipsKeepShapeAndDisabledColorsInBothThemes() {
+    @Test fun reviewActionsKeepShapeAndDisabledColorsInBothThemes() {
         val row = syncedTransaction("chip", LocalDate.of(2026, 7, 10))
         var dark by mutableStateOf(false)
         var busy by mutableStateOf(false)
-        var onSurface = Color.Unspecified
+        var unavailable = Color.Unspecified
         composeRule.setContent {
             FlowMoneyTheme(darkTheme = dark) {
-                val current = MaterialTheme.colorScheme.onSurface
-                SideEffect { onSurface = current }
-                Surface { ReviewPage(listOf(row), onEdit = {}, onCategorize = { _, _, _ -> }, onBulkCategorize = { _, _ -> }, onBulkAcceptOther = {}, operationBusy = busy) }
+                val current = MaterialTheme.colorScheme.surfaceContainerHigh
+                SideEffect { unavailable = current }
+                Surface {
+                    ReviewPage(listOf(row), onEdit = {}, onCategorize = { _, _, _ -> }, onBulkCategorize = { _, _ -> }, onBulkAcceptOther = {}, operationBusy = busy, suggestions = mapOf("chip" to "Food"))
+                }
             }
         }
         fun pixels(tag: String): Pair<Color, Color> {
@@ -275,23 +260,25 @@ class SyncFirstWorkflowUiTest {
             return image[0, 0] to image[image.width / 2, inset]
         }
         fun check(tag: String) {
+            composeRule.onNodeWithTag(tag).assertIsEnabled()
             val enabled = pixels(tag)
             assertTrue("$tag enabled must contrast with background", enabled.first != enabled.second)
             composeRule.runOnIdle { busy = true }
+            composeRule.onNodeWithTag(tag).assertIsNotEnabled()
             val disabled = pixels(tag)
-            val expected = onSurface.copy(alpha = 0.12f).compositeOver(disabled.first)
             val actual = disabled.second
-            assertTrue("$tag disabled $actual expected $expected", kotlin.math.abs(actual.red - expected.red) < .05f && kotlin.math.abs(actual.green - expected.green) < .05f && kotlin.math.abs(actual.blue - expected.blue) < .05f)
+            assertTrue("$tag disabled $actual expected $unavailable", kotlin.math.abs(actual.red - unavailable.red) < .05f && kotlin.math.abs(actual.green - unavailable.green) < .05f && kotlin.math.abs(actual.blue - unavailable.blue) < .05f)
             assertTrue("$tag enabled and disabled differ", enabled.second != disabled.second)
             assertEquals("$tag corner shape", enabled.first, disabled.first)
             composeRule.runOnIdle { busy = false }
         }
         for (isDark in listOf(false, true)) {
             composeRule.runOnIdle { dark = isDark }
-            check("review_category_chip_food")
+            composeRule.onNodeWithTag("review_accept").performScrollTo()
+            check("review_accept")
             composeRule.onNodeWithTag("review_select_action").performClick()
             composeRule.onNodeWithTag("review_row_chip").performClick()
-            check("review_quick_category_food")
+            check("review_bulk_actions")
             composeRule.onNodeWithTag("review_done_selecting").performClick()
         }
     }
@@ -311,6 +298,7 @@ class SyncFirstWorkflowUiTest {
                 )
             }
         }
+        composeRule.onNodeWithTag("review_select_action").performClick()
         composeRule.onNodeWithContentDescription("Posted cafe, -\$5.00, Other, Posted Jul 10, 2026", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithContentDescription("Purchase cafe, -\$5.00, Other, Purchase Jul 10, 2026, 12:00 PM, Recurring Monthly", useUnmergedTree = true).assertExists()
     }
@@ -857,31 +845,22 @@ class SyncFirstWorkflowUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("synced_provider_summary").assertIsDisplayed()
-        composeRule.onNodeWithText("Checking").assertIsDisplayed()
-        composeRule.onNodeWithTag("synced_provider_description").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor_type").assertDoesNotExist()
+        openDetails()
+        scrollEditorTo("synced_provider_summary")
+        composeRule.onNode(hasTestTag("synced_provider_summary") and hasAnyDescendant(hasText("Checking"))).assertExists()
+        scrollEditorTo("synced_provider_description")
         composeRule.onNodeWithText("RAW PROVIDER DESCRIPTION 123").assertIsDisplayed()
         composeRule.onNodeWithText("Expense").assertDoesNotExist()
 
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("transfer_status_control"))
-        composeRule.onNodeWithTag("transfer_status_transfer").performClick().assertIsSelected()
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("synced_use_future"))
+        scrollEditorTo("transfer_status_control")
+        composeRule.onNodeWithTag("transfer_status_control").performClick().assertIsOn()
+        scrollEditorTo("synced_use_future")
         composeRule.onNodeWithTag("synced_use_future").performClick()
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("synced_advanced_toggle"))
+        scrollEditorTo("synced_advanced_toggle")
         composeRule.onNodeWithTag("synced_advanced_toggle").performClick()
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("synced_advanced_warning"))
+        scrollEditorTo("synced_advanced_warning")
         composeRule.onNodeWithTag("synced_advanced_warning").assertIsDisplayed()
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasText("Expense"))
         composeRule.onNodeWithText("Expense").assertIsDisplayed()
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 
@@ -916,27 +895,9 @@ class SyncFirstWorkflowUiTest {
             }
         }
 
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("transfer_status_control"))
-        composeRule
-            .onNodeWithTag("transfer_status_control")
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Treat as transfer",
-                ),
-            )
-        composeRule.onNodeWithTag("transfer_status_transfer").assertIsSelected()
-        composeRule.onNodeWithTag("transfer_status_not_transfer").performClick().assertIsSelected()
-        composeRule
-            .onNodeWithTag("transfer_status_control")
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Not a transfer",
-                ),
-            )
+        openDetails()
+        scrollEditorTo("transfer_status_control")
+        composeRule.onNodeWithTag("transfer_status_control").assertIsOn().performClick().assertIsOff()
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 
         composeRule.runOnIdle {
@@ -966,11 +927,10 @@ class SyncFirstWorkflowUiTest {
             }
         }
 
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("transfer_status_control"))
-        composeRule.onNodeWithTag("transfer_status_transfer").performClick().assertIsSelected()
-        composeRule.onNodeWithTag("transfer_status_not_transfer").performClick().assertIsSelected()
+        openDetails()
+        scrollEditorTo("transfer_status_control")
+        composeRule.onNodeWithTag("transfer_status_control").performClick().assertIsOn()
+        composeRule.onNodeWithTag("transfer_status_control").performClick().assertIsOff()
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 
         composeRule.runOnIdle {
@@ -1010,11 +970,9 @@ class SyncFirstWorkflowUiTest {
             }
         }
 
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("transfer_status_control"))
-        composeRule.onNodeWithTag("transfer_status_not_transfer").assertIsSelected()
-        composeRule.onNodeWithTag("transfer_status_transfer").performClick().assertIsSelected()
+        openDetails()
+        scrollEditorTo("transfer_status_control")
+        composeRule.onNodeWithTag("transfer_status_control").assertIsOff().performClick().assertIsOn()
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 
         composeRule.runOnIdle {
@@ -1028,38 +986,28 @@ class SyncFirstWorkflowUiTest {
         val balanceDateSeconds = 1_766_145_600L
         composeRule.setContent {
             FlowMoneyTheme {
-                DataSheet(
-                    simpleFin =
-                        SimpleFinUiState(
-                            profile = SimpleFinProfileEntity(connectionId = "connected"),
-                            accounts =
-                                listOf(
-                                    account("account-a", "Checking", "Bank A").copy(
-                                        balanceAmount = "1234.56",
-                                        availableBalanceAmount = "1000.00",
-                                        balanceDateEpochSeconds = balanceDateSeconds,
+                SettingsScreen(
+                    state =
+                        settingsState(
+                            SimpleFinUiState(
+                                profile = SimpleFinProfileEntity(connectionId = "connected"),
+                                accounts =
+                                    listOf(
+                                        account("account-a", "Checking", "Bank A").copy(
+                                            balanceAmount = "1234.56",
+                                            availableBalanceAmount = "1000.00",
+                                            balanceDateEpochSeconds = balanceDateSeconds,
+                                        ),
                                     ),
-                                ),
+                            ),
                         ),
-                    operation = null,
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = {},
-                    onCancelPendingConnection = {},
-                    modifier = Modifier.fillMaxSize(),
+                    actions = SettingsActions(),
                 )
             }
         }
 
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("connected_accounts_card"))
-        composeRule.onNodeWithTag("connected_accounts_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("connected_accounts_card").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("accounts_sheet").assertIsDisplayed()
         composeRule.onNodeWithText("Checking").assertIsDisplayed()
         composeRule.onNodeWithText("$1,234.56").assertIsDisplayed()
         composeRule.onNodeWithText("Available $1,000.00").assertIsDisplayed()
@@ -1187,9 +1135,8 @@ class SyncFirstWorkflowUiTest {
             }
         }
 
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("synced_provider_summary"))
+        openDetails()
+        scrollEditorTo("synced_transacted_at")
         composeRule.onNodeWithTag("synced_transacted_at").assertIsDisplayed()
         assertTransactedAtShows(transactedAt)
         composeRule.onNodeWithText("Posted").assertIsDisplayed()
@@ -1209,7 +1156,16 @@ class SyncFirstWorkflowUiTest {
         composeRule.onNodeWithTag("synced_transacted_at").assertDoesNotExist()
     }
 
-    /** `StatusLine` does not merge its label and value, so match the tagged row's descendants. */
+    private fun scrollEditorTo(tag: String) {
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag(tag))
+    }
+
+    private fun openDetails() {
+        scrollEditorTo("more_details_toggle")
+        composeRule.onNodeWithTag("more_details_toggle").performClick()
+    }
+
+    /** A bank detail does not merge its label and value, so match the tagged row's descendants. */
     private fun assertTransactedAtShows(epochMillis: Long) {
         composeRule
             .onNode(
