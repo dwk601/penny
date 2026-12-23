@@ -148,7 +148,8 @@ class Phase4UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("overview_month").assertIsDisplayed()
+        composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_list").performScrollToNode(hasTestTag("empty_add_transaction"))
         composeRule.onNodeWithTag("empty_add_transaction").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("empty_data_action").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed()
@@ -175,8 +176,8 @@ class Phase4UiTest {
                 }
             }
         }
-        composeRule.onNodeWithText("Income").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Net").assertIsDisplayed()
+        composeRule.onNodeWithTag("hero_amount").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("set_budget").performScrollTo().assertIsDisplayed()
     }
 
     @Test

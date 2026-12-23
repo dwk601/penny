@@ -406,7 +406,6 @@ internal fun FlowMoneyApp(
 
     suspend fun offerReviewUndo(
         message: String,
-        duration: SnackbarDuration = SnackbarDuration.Indefinite,
         undo: suspend () -> Unit,
     ) {
         bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
@@ -415,7 +414,7 @@ internal fun FlowMoneyApp(
                 message = message,
                 actionLabel = "Undo",
                 withDismissAction = true,
-                duration = duration,
+                duration = SnackbarDuration.Indefinite,
             )
         if (result == SnackbarResult.ActionPerformed) {
             try {
@@ -536,7 +535,6 @@ internal fun FlowMoneyApp(
         transaction: Transaction,
         category: String,
         useForFuture: Boolean,
-        undoDuration: SnackbarDuration = SnackbarDuration.Indefinite,
     ) {
         if (persistenceBusy || viewModel.mutationBusy.value) return
         if (useForFuture) {
@@ -551,7 +549,7 @@ internal fun FlowMoneyApp(
             try {
                 val token = viewModel.categorizeAndReview(listOf(transaction.id), category)
                 check(token.transactionStates.singleOrNull()?.id == transaction.id) { "Review queue changed" }
-                offerReviewUndo("Reviewed ${transaction.merchant.ifBlank { "transaction" }} as $category", undoDuration) {
+                offerReviewUndo("Reviewed ${transaction.merchant.ifBlank { "transaction" }} as $category") {
                     viewModel.restoreReview(token)
                 }
             } catch (failure: CancellationException) {
@@ -610,6 +608,8 @@ internal fun FlowMoneyApp(
                 val subject = name?.let { "$it limit" } ?: "Monthly budget"
                 val message =
                     if (limitCents == null) "$subject removed" else "$subject set to ${MoneyFormatter.formatUsd(limitCents)}"
+                // Only the latest limit change can be undone, so an older offer must not stay up.
+                snackbarHostState.currentSnackbarData?.dismiss()
                 val result =
                     snackbarHostState.showSnackbar(message = message, actionLabel = "Undo", duration = SnackbarDuration.Long)
                 if (result == SnackbarResult.ActionPerformed) viewModel.undoLimit(token)
@@ -979,30 +979,21 @@ internal fun FlowMoneyApp(
                             HomeScreen(
                                 state =
                                     HomeState(
-                                        selectedMonth = uiState.selectedMonth,
-                                        availableMonths = uiState.availableMonths,
                                         overview = uiState.overview,
                                         budget = uiState.budget,
                                         simpleFin = uiState.simpleFin,
                                         syncHealth = syncHealth,
                                         syncBusy = dataOperation != null,
-                                        busy = editorMutationBusy,
                                     ),
                                 actions =
                                     HomeActions(
                                         openSettings = openSettings,
                                         openReview = openReview,
                                         openActivity = ::openActivity,
-                                        openBudgets = { navigationState = navigationState.selectTab(DashboardTab.Budgets) },
-                                        openCategory = openCategory,
                                         openLimit = openLimit,
                                         addTransaction = openNewTransaction,
                                         editTransaction = ::openTransactionEditor,
                                         deleteTransaction = ::requestDelete,
-                                        acceptSuggestion = { row, category ->
-                                            categorizeAndReview(row, category, useForFuture = false, undoDuration = SnackbarDuration.Long)
-                                        },
-                                        selectMonth = viewModel::setSelectedMonth,
                                         retrySync = { requestManualSimpleFinSync() },
                                     ),
                                 contentPadding = padding,
@@ -1023,7 +1014,11 @@ internal fun FlowMoneyApp(
                             )
                         DashboardTab.Budgets ->
                             BudgetsScreen(
-                                state = BudgetsState(uiState.budget),
+                                state =
+                                    BudgetsState(
+                                        uiState.budget,
+                                        uiState.suggestionHistory.expenseCategories.map { it.label },
+                                    ),
                                 actions = BudgetsActions(openLimit, openCategory, openReview),
                                 contentPadding = padding,
                                 modifier = modifier,

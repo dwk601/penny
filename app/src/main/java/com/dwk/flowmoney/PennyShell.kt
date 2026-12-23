@@ -267,10 +267,8 @@ internal fun AdaptiveFlowMoneyShell(
                 bottomBar = { if (!wide && !pushed) PennyDock(selectedTab, onTabSelected, onAddTransaction) },
                 contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
             ) { padding ->
-                // Home stays put while its inline review offers Undo.
-                val coveredByContent = selectedTab == DashboardTab.Home && !pushed
                 val snackbar =
-                    if (coveredByContent || snackbarHostState.currentSnackbarData == null) {
+                    if (snackbarHostState.currentSnackbarData == null) {
                         0.dp
                     } else {
                         with(density) { snackbarHeight.toDp() }

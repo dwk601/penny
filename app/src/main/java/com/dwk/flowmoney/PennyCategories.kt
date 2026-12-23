@@ -172,7 +172,7 @@ private fun CategoryTile(
 }
 
 @Composable
-private fun CategorySearchSheet(
+internal fun CategorySearchSheet(
     categories: List<String>,
     selected: String?,
     onSelect: (String) -> Unit,

@@ -32,14 +32,11 @@ internal fun TabScreen(
         DashboardTab.Home ->
             HomeScreen(
                 HomeState(
-                    selectedMonth = uiState.selectedMonth,
-                    availableMonths = uiState.availableMonths,
                     overview = uiState.overview,
                     budget = uiState.budget,
                     simpleFin = uiState.simpleFin,
                     syncHealth = syncHealthUiState(uiState.simpleFin, null, System.currentTimeMillis()),
                     syncBusy = false,
-                    busy = false,
                 ),
                 HomeActions(
                     openSettings = onData,
@@ -48,7 +45,6 @@ internal fun TabScreen(
                     openActivity = { onViewAllTransactions() },
                     editTransaction = onEdit,
                     deleteTransaction = onDelete,
-                    selectMonth = onSelectedMonthChange,
                 ),
                 modifier = modifier,
             )

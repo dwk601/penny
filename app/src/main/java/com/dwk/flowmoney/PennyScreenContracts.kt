@@ -11,8 +11,6 @@ import java.time.ZoneId
  */
 
 internal data class HomeState(
-    val selectedMonth: YearMonth,
-    val availableMonths: List<YearMonth>,
     val overview: OverviewSnapshot,
     /** Always the current month. */
     val budget: BudgetSnapshot,
@@ -20,23 +18,16 @@ internal data class HomeState(
     val syncHealth: SyncHealthUiState,
     /** A bank sync or another data operation is running. */
     val syncBusy: Boolean,
-    /** A transaction write is running; review controls should be disabled. */
-    val busy: Boolean,
 )
 
 internal data class HomeActions(
     val openSettings: () -> Unit = {},
     val openReview: () -> Unit = {},
     val openActivity: (TransactionFilter) -> Unit = {},
-    val openBudgets: () -> Unit = {},
-    val openCategory: (CategoryKey, YearMonth) -> Unit = { _, _ -> },
     val openLimit: (BudgetTarget) -> Unit = {},
     val addTransaction: (() -> Unit)? = null,
     val editTransaction: (Transaction) -> Unit = {},
     val deleteTransaction: (Transaction) -> Unit = {},
-    /** Offers a timed Undo. */
-    val acceptSuggestion: (Transaction, String) -> Unit = { _, _ -> },
-    val selectMonth: (YearMonth) -> Unit = {},
     val retrySync: () -> Unit = {},
 )
 
@@ -56,6 +47,8 @@ internal data class ActivityActions(
 
 internal data class BudgetsState(
     val budget: BudgetSnapshot,
+    /** Every expense category a limit can be set on, most used first. */
+    val categories: List<String> = emptyList(),
 )
 
 internal data class BudgetsActions(
