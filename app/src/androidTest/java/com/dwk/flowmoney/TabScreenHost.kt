@@ -7,6 +7,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import java.time.YearMonth
 
 /** Renders one tab from a [MainUiState], for tests that drive a screen without the app around it. */
@@ -88,6 +95,18 @@ internal fun TabScreen(
                 modifier = modifier,
             )
     }
+}
+
+/** Scrolls [list] until [node] is visible and not behind the dock, as a person would before tapping it. */
+internal fun SemanticsNodeInteractionsProvider.revealAboveDock(
+    list: String,
+    node: SemanticsMatcher,
+) {
+    onNodeWithTag(list).performScrollToNode(node)
+    val dock = onAllNodesWithTag("compact_navigation").fetchSemanticsNodes().singleOrNull() ?: return
+    val shown = onAllNodes(node).fetchSemanticsNodes().first()
+    val covered = shown.positionInRoot.y + shown.size.height - dock.boundsInRoot.top
+    if (covered > 0f) onNodeWithTag(list).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, covered + shown.size.height) }
 }
 
 /** Home's title row with its sync status, derived as the app derives it. */

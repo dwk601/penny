@@ -62,7 +62,7 @@ class BudgetWorkflowE2ETest {
     private fun await(matcher: SemanticsMatcher) =
         ui.waitUntil(8000) { ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     private fun reveal(name: String): SemanticsNodeInteraction {
-        tag("budgets_list").performScrollToNode(hasTestTag(name))
+        ui.revealAboveDock("budgets_list", hasTestTag(name))
         return tag(name)
     }
     private fun openBudgets() {

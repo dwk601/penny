@@ -73,7 +73,7 @@ class OverviewFirstE2ETest {
         Unit
     }
     private fun reveal(name: String): SemanticsNodeInteraction {
-        tag("overview_list").performScrollToNode(hasTestTag(name))
+        ui.revealAboveDock("overview_list", hasTestTag(name))
         return tag(name)
     }
     private fun await(matcher: SemanticsMatcher) =
@@ -117,7 +117,7 @@ class OverviewFirstE2ETest {
             tag("transactions_list").assertIsDisplayed()
             tag("tab_insights").performClick()
             tag("insights_list").assertIsDisplayed()
-            tag("insights_list").performScrollToNode(hasTestTag("range_mode_group"))
+            ui.revealAboveDock("insights_list", hasTestTag("range_mode_group"))
             tag("range_quarter").performClick().assertIsSelected()
             tag("range_halfyear").performClick().assertIsSelected()
             assertEquals(before, rows())
@@ -258,11 +258,11 @@ class OverviewFirstE2ETest {
             assertLastRowScrollsClearOf("compact_navigation")
             tag("tab_insights").performClick()
             val latest = "insight_bucket_$today"
-            tag("insights_list").performScrollToNode(hasTestTag(latest))
+            ui.revealAboveDock("insights_list", hasTestTag(latest))
             target(latest)
-            tag("insights_list").performScrollToNode(hasTestTag("insights_pending_review_action"))
+            ui.revealAboveDock("insights_list", hasTestTag("insights_pending_review_action"))
             target("insights_pending_review_action")
-            tag("insights_list").performScrollToNode(hasTestTag(latest))
+            ui.revealAboveDock("insights_list", hasTestTag(latest))
             tag(latest).performClick().assertIsSelected()
             tag("add_transaction_fab").performClick()
             listOf("amount_key_1", "amount_key_back", "save_transaction_button").forEach(::target)
@@ -320,13 +320,13 @@ class OverviewFirstE2ETest {
         contrast("Activity", hasText("Activity") and hasAnyAncestor(hasTestTag("transactions_list")))
         tag("tab_insights").performClick()
         contrast("Insights", hasText("Insights") and hasAnyAncestor(hasTestTag("insights_list")))
-        tag("insights_list").performScrollToNode(hasText("By category"))
+        ui.revealAboveDock("insights_list", hasText("By category"))
         contrast("By category")
-        tag("insights_list").performScrollToNode(hasTestTag("insight_category_uncategorized"))
+        ui.revealAboveDock("insights_list", hasTestTag("insight_category_uncategorized"))
         val other = hasAnyAncestor(hasTestTag("insight_category_uncategorized"))
         contrast("Uncategorized", hasText("Uncategorized") and other)
         contrast("Uncategorized total", hasText("$", substring = true) and other)
-        tag("insights_list").performScrollToNode(hasText("Over time"))
+        ui.revealAboveDock("insights_list", hasText("Over time"))
         contrast("Over time")
         tag("add_transaction_fab").performClick()
         contrast("Merchant (optional)")
@@ -351,10 +351,10 @@ class OverviewFirstE2ETest {
             tag("save_transaction_button").performClick()
             ui.waitUntil(5000) { rows().count { it.source == "local" && it.cents == 500 } == 1 }
             tag("tab_insights").performClick()
-            tag("insights_list").performScrollToNode(hasTestTag("insights_net"))
+            ui.revealAboveDock("insights_list", hasTestTag("insights_net"))
             tag("insights_income").assertTextContains("\$3,845.00")
             tag("insights_net").assertTextContains("+\$2,862.66")
-            tag("insights_list").performScrollToNode(hasTestTag("range_mode_group"))
+            ui.revealAboveDock("insights_list", hasTestTag("range_mode_group"))
             tag("range_month").performClick()
             await(hasText("Income \$3,845.00, net +\$2,862.66"))
             assertEquals(12, rows().size)

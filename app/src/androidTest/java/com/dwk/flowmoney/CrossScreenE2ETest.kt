@@ -11,7 +11,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
@@ -111,7 +110,7 @@ class CrossScreenE2ETest {
     private fun reveal(
         list: String,
         name: String,
-    ) = tag(list).performScrollToNode(hasTestTag(name)).let { tag(name) }
+    ) = ui.revealAboveDock(list, hasTestTag(name)).let { tag(name) }
 
     @Test fun aNewBudgetReadsTheSameOnHomeBudgetsAndTheWidget() {
         tag("hero_amount").assertContentDescriptionEquals("$60.00")
