@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -50,7 +51,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
-private enum class SettingsSheet { SyncFrequency, Accounts, MerchantRules, ResetDays }
+private enum class SettingsSheet { SyncFrequency, Accounts, MerchantRules, ResetDays, FontLicense }
 
 @Composable
 internal fun SettingsScreen(
@@ -160,6 +161,14 @@ internal fun SettingsScreen(
                         testTag = "settings_reset_days",
                     )
                 }
+                PennyGroup(Modifier.padding(top = 16.dp)) {
+                    PennyRow(
+                        title = "Font license",
+                        onClick = { sheet = SettingsSheet.FontLicense },
+                        trailing = { NextIcon() },
+                        testTag = "settings_font_license",
+                    )
+                }
             }
         }
     }
@@ -200,6 +209,7 @@ internal fun SettingsScreen(
                     rangeResetPending = state.rangeResetPending,
                 )
             }
+        SettingsSheet.FontLicense -> FontLicenseSheet(onDismiss = { sheet = null })
     }
 
     ruleToDelete?.let { rule ->
@@ -687,6 +697,20 @@ private fun MerchantRulesSheet(
             }
         }
         Footnote("Deleting a rule does not rewrite historical transactions.")
+    }
+}
+
+@Composable
+private fun FontLicenseSheet(onDismiss: () -> Unit) {
+    val assets = LocalContext.current.assets
+    val text =
+        remember(assets) {
+            listOf("RobotoFlex-SOURCE.txt", "RobotoFlex-OFL.txt").joinToString("\n\n") { name ->
+                assets.open("licenses/$name").bufferedReader().use { it.readText() }
+            }
+        }
+    PennyBottomSheet(onDismiss = onDismiss, title = "Font license", testTag = "font_license_sheet") {
+        Text(text, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall)
     }
 }
 
