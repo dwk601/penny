@@ -31,7 +31,7 @@ class GeminiAutoCategorizerTest {
                     GeminiAutoCategorizer(
                         db = db,
                         readApiKey = { null },
-                        requestCategories = { _, items ->
+                        requestCategories = { _, items, _ ->
                             requests += items
                             items.associate { it.ref to "Groceries" }
                         },
@@ -62,7 +62,7 @@ class GeminiAutoCategorizerTest {
                     GeminiAutoCategorizer(
                         db = db,
                         readApiKey = { API_KEY },
-                        requestCategories = { _, _ ->
+                        requestCategories = { _, _, _ ->
                             requestCount++
                             emptyMap()
                         },
@@ -83,6 +83,7 @@ class GeminiAutoCategorizerTest {
                         lastLabeled = 0,
                         lastQueueEmpty = true,
                         lastFailed = false,
+                        modelId = DEFAULT_GEMINI_MODEL.id,
                     ),
                     status.load(),
                 )
@@ -100,7 +101,7 @@ class GeminiAutoCategorizerTest {
                     GeminiAutoCategorizer(
                         db = db,
                         readApiKey = { API_KEY },
-                        requestCategories = { key, items ->
+                        requestCategories = { key, items, _ ->
                             keys += key
                             requests += items
                             emptyMap()
@@ -129,7 +130,7 @@ class GeminiAutoCategorizerTest {
                     GeminiAutoCategorizer(
                         db = db,
                         readApiKey = { API_KEY },
-                        requestCategories = { _, items ->
+                        requestCategories = { _, items, _ ->
                             sentRows = items
                             mapOf(1 to "Groceries", 13 to "Coffee", 25 to "Travel")
                         },
@@ -176,7 +177,7 @@ class GeminiAutoCategorizerTest {
                     GeminiAutoCategorizer(
                         db = db,
                         readApiKey = { API_KEY },
-                        requestCategories = { _, _ ->
+                        requestCategories = { _, _, _ ->
                             mapOf(0 to "Groceries", -1 to "Coffee", 4 to "Travel", 99 to "Rent", 2 to "Food")
                         },
                         now = { FIXED_NOW },
@@ -205,7 +206,7 @@ class GeminiAutoCategorizerTest {
                     GeminiAutoCategorizer(
                         db = db,
                         readApiKey = { API_KEY },
-                        requestCategories = { _, _ -> throw IOException("Gemini request was rejected") },
+                        requestCategories = { _, _, _ -> throw IOException("Gemini request was rejected") },
                         now = { FIXED_NOW },
                         status = status,
                     )
@@ -218,7 +219,11 @@ class GeminiAutoCategorizerTest {
                 // Queue rows are 'Other', so the backlog sweep could not have reviewed any of them.
                 assertTrue(rows.all { it.reviewedAtEpochMillis == null })
                 assertEquals(
-                    GeminiRunStatus(lastRunAtEpochMillis = FIXED_NOW, lastFailed = true),
+                    GeminiRunStatus(
+                        lastRunAtEpochMillis = FIXED_NOW,
+                        lastFailed = true,
+                        modelId = DEFAULT_GEMINI_MODEL.id,
+                    ),
                     status.load(),
                 )
             }
@@ -241,7 +246,7 @@ class GeminiAutoCategorizerTest {
                     GeminiAutoCategorizer(
                         db = db,
                         readApiKey = { API_KEY },
-                        requestCategories = { _, _ ->
+                        requestCategories = { _, _, _ ->
                             requestCount++
                             emptyMap()
                         },
@@ -279,7 +284,7 @@ class GeminiAutoCategorizerTest {
                     GeminiAutoCategorizer(
                         db = db,
                         readApiKey = { API_KEY },
-                        requestCategories = { _, _ ->
+                        requestCategories = { _, _, _ ->
                             if (fail) throw IOException("Gemini request was rejected")
                             response
                         },
@@ -294,6 +299,7 @@ class GeminiAutoCategorizerTest {
                         lastLabeled = 2,
                         lastQueueEmpty = false,
                         lastFailed = false,
+                        modelId = DEFAULT_GEMINI_MODEL.id,
                     ),
                     status.load(),
                 )
@@ -307,6 +313,7 @@ class GeminiAutoCategorizerTest {
                         lastLabeled = 0,
                         lastQueueEmpty = true,
                         lastFailed = false,
+                        modelId = DEFAULT_GEMINI_MODEL.id,
                     ),
                     status.load(),
                 )
@@ -325,6 +332,7 @@ class GeminiAutoCategorizerTest {
                         lastLabeled = 0,
                         lastQueueEmpty = false,
                         lastFailed = true,
+                        modelId = DEFAULT_GEMINI_MODEL.id,
                     ),
                     status.load(),
                 )
@@ -338,18 +346,19 @@ class GeminiAutoCategorizerTest {
             store.clear()
             assertEquals(GeminiRunStatus(), store.load())
 
-            store.recordSuccess(atEpochMillis = FIXED_NOW, labeled = 7, queueEmpty = true)
+            store.recordSuccess(atEpochMillis = FIXED_NOW, labeled = 7, queueEmpty = true, modelId = MODEL_ID)
             assertEquals(
                 GeminiRunStatus(
                     lastRunAtEpochMillis = FIXED_NOW,
                     lastLabeled = 7,
                     lastQueueEmpty = true,
                     lastFailed = false,
+                    modelId = MODEL_ID,
                 ),
                 store.load(),
             )
 
-            store.recordFailure(atEpochMillis = FIXED_NOW + 60_000L)
+            store.recordFailure(FIXED_NOW + 60_000L, GeminiFailure.QUOTA, MODEL_ID)
 
             // A failure must not leave the previous run's counters behind.
             val reloaded = GeminiRunStatusStore(context).load()
@@ -359,6 +368,8 @@ class GeminiAutoCategorizerTest {
                     lastLabeled = 0,
                     lastQueueEmpty = false,
                     lastFailed = true,
+                    failure = GeminiFailure.QUOTA,
+                    modelId = MODEL_ID,
                 ),
                 reloaded,
             )
@@ -407,5 +418,6 @@ class GeminiAutoCategorizerTest {
     private companion object {
         const val API_KEY = "test-gemini-api-key-fixture"
         const val FIXED_NOW = 1_767_000_000_000L
+        const val MODEL_ID = "gemini-helium"
     }
 }

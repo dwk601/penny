@@ -2,11 +2,14 @@ package com.dwk.flowmoney
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 internal const val MAX_FIELD_CHARS = 120
@@ -33,7 +36,10 @@ internal fun geminiField(value: String?): String? {
     return clipped.takeIf { it.isNotBlank() }
 }
 
-internal fun buildRequestBody(items: List<GeminiCategorizationItem>): String {
+internal fun buildRequestBody(
+    items: List<GeminiCategorizationItem>,
+    modelId: String = DEFAULT_GEMINI_MODEL.id,
+): String {
     val instruction =
         "you are labelling US bank/credit-card statement lines; the description often carries a store number and CITY STATE; choose exactly one label from the provided list for each item; do not invent labels."
     val itemsJson = JSONArray()
@@ -53,27 +59,39 @@ internal fun buildRequestBody(items: List<GeminiCategorizationItem>): String {
     val prompt = instruction + "\n" + JSONObject().put("items", itemsJson).toString()
     val itemSchema =
         JSONObject()
-            .put("type", "OBJECT")
+            .put("type", "object")
             .put(
                 "properties",
                 JSONObject()
-                    .put("ref", JSONObject().put("type", "INTEGER"))
-                    .put("category", JSONObject().put("type", "STRING")),
+                    .put("ref", JSONObject().put("type", "integer"))
+                    .put("category", JSONObject().put("type", "string")),
             )
             .put("required", JSONArray().put("ref").put("category"))
-    val responseSchema =
+    val schema =
         JSONObject()
-            .put("type", "OBJECT")
+            .put("type", "object")
             .put(
                 "properties",
                 JSONObject().put(
                     "items",
                     JSONObject()
-                        .put("type", "ARRAY")
+                        .put("type", "array")
                         .put("items", itemSchema),
                 ),
             )
             .put("required", JSONArray().put("items"))
+    val generationConfig =
+        JSONObject().put(
+            "responseFormat",
+            JSONObject().put(
+                "text",
+                JSONObject().put("mimeType", "APPLICATION_JSON").put("schema", schema),
+            ),
+        )
+    // These models think at "high" by default, which is slow and costly for picking a label.
+    if (modelId == "gemini-helium" || modelId.startsWith("gemini-4-")) {
+        generationConfig.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
+    }
     return JSONObject()
         .put(
             "contents",
@@ -84,13 +102,7 @@ internal fun buildRequestBody(items: List<GeminiCategorizationItem>): String {
                 ),
             ),
         )
-        .put(
-            "generationConfig",
-            JSONObject()
-                .put("temperature", 0)
-                .put("responseMimeType", "application/json")
-                .put("responseSchema", responseSchema),
-        )
+        .put("generationConfig", generationConfig)
         .toString()
 }
 
@@ -99,30 +111,43 @@ internal fun parseCategories(
     items: List<GeminiCategorizationItem>,
 ): Map<Int, String> {
     val known = items.associateBy { it.ref }
-    return runCatching {
-        val text =
-            JSONObject(body)
-                .getJSONArray("candidates")
-                .getJSONObject(0)
-                .getJSONObject("content")
-                .getJSONArray("parts")
-                .getJSONObject(0)
-                .getString("text")
-        val parsedItems = JSONObject(text).getJSONArray("items")
-        buildMap {
-            for (index in 0 until parsedItems.length()) {
-                val entry = parsedItems.getJSONObject(index)
-                val ref = entry.getInt("ref")
-                val category = entry.getString("category")
-                val item = known[ref] ?: continue
-                val canonical =
-                    item.categories.firstOrNull { it.equals(category, ignoreCase = true) } ?: continue
-                if (canonical == "Other") continue
-                put(ref, canonical)
-            }
+    return try {
+        val candidate = JSONObject(body).getJSONArray("candidates").getJSONObject(0)
+        if (candidate.optString("finishReason", "STOP") != "STOP") {
+            throw GeminiException(GeminiFailure.BAD_RESPONSE)
         }
-    }.getOrDefault(emptyMap())
+        val parts = candidate.getJSONObject("content").getJSONArray("parts")
+        val text =
+            (0 until parts.length())
+                .map(parts::getJSONObject)
+                .filterNot { it.optBoolean("thought") }
+                .joinToString("") { it.optString("text") }
+        val entries = JSONObject(text).getJSONArray("items")
+        (0 until entries.length())
+            .map(entries::getJSONObject)
+            .groupBy { it.getInt("ref") }
+            .mapNotNull { (ref, answers) ->
+                val item = known[ref] ?: return@mapNotNull null
+                val category = answers.singleOrNull()?.getString("category") ?: return@mapNotNull null
+                val canonical = item.categories.firstOrNull { it.equals(category, ignoreCase = true) }
+                if (canonical == null || canonical == "Other") null else ref to canonical
+            }.toMap()
+    } catch (_: JSONException) {
+        throw GeminiException(GeminiFailure.BAD_RESPONSE)
+    }
 }
+
+private val PROBE_ITEM =
+    GeminiCategorizationItem(
+        ref = 1,
+        merchant = "Example Corner Grocery",
+        description = "EXAMPLE CORNER GROCERY #100 SPRINGFIELD",
+        amountDollars = "-12.34",
+        accountName = null,
+        city = null,
+        state = null,
+        categories = CategoryCatalog.expenseCategories,
+    )
 
 internal class GeminiClient(
     private val openConnection: (URL) -> HttpURLConnection = { url -> url.openConnection() as HttpURLConnection },
@@ -130,38 +155,115 @@ internal class GeminiClient(
     suspend fun categorize(
         apiKey: String,
         items: List<GeminiCategorizationItem>,
+        modelId: String = DEFAULT_GEMINI_MODEL.id,
     ): Map<Int, String> =
         withContext(Dispatchers.IO) {
-            val body = buildRequestBody(items).toByteArray(StandardCharsets.UTF_8)
-            val connection =
-                openConnection(URL(ENDPOINT)).apply {
-                    requestMethod = "POST"
-                    instanceFollowRedirects = false
-                    connectTimeout = 15_000
-                    readTimeout = 30_000
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    setRequestProperty("x-goog-api-key", apiKey)
-                    doOutput = true
-                    setFixedLengthStreamingMode(body.size)
+            val body = buildRequestBody(items, modelId).toByteArray(StandardCharsets.UTF_8)
+            parseCategories(
+                request(URL("$MODELS_ENDPOINT/$modelId:generateContent"), apiKey, body, RESPONSE_BODY_LIMIT),
+                items,
+            )
+        }
+
+    /** Sends one made-up purchase so a model is only saved after it has answered a real request. */
+    suspend fun probe(
+        apiKey: String,
+        modelId: String,
+    ) {
+        if (categorize(apiKey, listOf(PROBE_ITEM), modelId).isEmpty()) {
+            throw GeminiException(GeminiFailure.BAD_RESPONSE)
+        }
+    }
+
+    suspend fun listModels(apiKey: String): List<GeminiModel> =
+        withContext(Dispatchers.IO) {
+            val models = linkedMapOf<String, GeminiModel>()
+            val seenTokens = mutableSetOf<String>()
+            var pageToken: String? = null
+            do {
+                ensureActive()
+                val query = pageToken?.let { "&pageToken=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
+                val page =
+                    parseModelPage(
+                        request(URL("$MODELS_ENDPOINT?pageSize=1000$query"), apiKey, null, LIST_BODY_LIMIT),
+                    )
+                page.models.forEach { models.putIfAbsent(it.id, it) }
+                pageToken = page.nextPageToken
+                if (pageToken != null && (!seenTokens.add(pageToken) || seenTokens.size >= MAX_LIST_PAGES)) {
+                    throw GeminiException(GeminiFailure.BAD_RESPONSE)
                 }
-            try {
-                connection.outputStream.use { it.write(body) }
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    throw IOException("Gemini request was rejected")
-                }
-                parseCategories(
-                    StrictUtf8Reader.read(connection.inputStream, RESPONSE_BODY_LIMIT, connection.contentLengthLong),
-                    items,
-                )
-            } finally {
-                connection.disconnect()
+            } while (pageToken != null)
+            models.values.toList()
+        }
+
+    private fun request(
+        url: URL,
+        apiKey: String,
+        body: ByteArray?,
+        responseLimit: Int,
+    ): String {
+        // A header rejects other characters with an exception that quotes the key.
+        if (apiKey.any { it !in '!'..'~' }) throw GeminiException(GeminiFailure.INVALID_KEY)
+        var connection: HttpURLConnection? = null
+        try {
+            val open = openConnection(url).also { connection = it }
+            open.instanceFollowRedirects = false
+            open.connectTimeout = 15_000
+            open.readTimeout = if (body == null) 30_000 else 90_000
+            open.setRequestProperty("x-goog-api-key", apiKey)
+            if (body != null) {
+                open.requestMethod = "POST"
+                open.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                open.doOutput = true
+                open.setFixedLengthStreamingMode(body.size)
+                open.outputStream.use { it.write(body) }
             }
+            val code = open.responseCode
+            if (code !in 200..299) throw GeminiException(httpFailure(code, open))
+            return StrictUtf8Reader.read(open.inputStream, responseLimit, open.contentLengthLong)
+        } catch (failure: GeminiException) {
+            throw failure
+        } catch (_: InputTooLargeException) {
+            throw GeminiException(GeminiFailure.BAD_RESPONSE)
+        } catch (_: MalformedUtf8Exception) {
+            throw GeminiException(GeminiFailure.BAD_RESPONSE)
+        } catch (_: IOException) {
+            throw GeminiException(GeminiFailure.NETWORK)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun httpFailure(
+        code: Int,
+        connection: HttpURLConnection,
+    ): GeminiFailure =
+        when (code) {
+            400 -> if (isInvalidKey(connection)) GeminiFailure.INVALID_KEY else GeminiFailure.UNSUPPORTED
+            401 -> GeminiFailure.INVALID_KEY
+            403, 404 -> GeminiFailure.MODEL_UNAVAILABLE
+            402, 429 -> GeminiFailure.QUOTA
+            else -> GeminiFailure.SERVICE
+        }
+
+    /** Google reports a bad key as HTTP 400; only the reason code is read, never its message. */
+    private fun isInvalidKey(connection: HttpURLConnection): Boolean =
+        try {
+            val body = connection.errorStream?.let { StrictUtf8Reader.read(it, ERROR_BODY_LIMIT) }
+            val details = body?.let { JSONObject(it).optJSONObject("error")?.optJSONArray("details") }
+            details != null &&
+                (0 until details.length()).any { details.optJSONObject(it)?.optString("reason") == "API_KEY_INVALID" }
+        } catch (_: IOException) {
+            false
+        } catch (_: JSONException) {
+            false
         }
 
     private companion object {
-        const val ENDPOINT =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        const val MODELS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
         const val RESPONSE_BODY_LIMIT = 256 * 1024
+        const val LIST_BODY_LIMIT = 2 * 1024 * 1024
+        const val ERROR_BODY_LIMIT = 64 * 1024
+        const val MAX_LIST_PAGES = 20
     }
 }

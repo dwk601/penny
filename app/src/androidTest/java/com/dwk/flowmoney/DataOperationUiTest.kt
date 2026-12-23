@@ -528,6 +528,7 @@ class DataOperationUiTest {
                 atEpochMillis = System.currentTimeMillis() - TWELVE_MINUTES_AGO,
                 labeled = 7,
                 queueEmpty = false,
+                modelId = DEFAULT_GEMINI_MODEL.id,
             )
             val viewModel =
                 MainViewModel(

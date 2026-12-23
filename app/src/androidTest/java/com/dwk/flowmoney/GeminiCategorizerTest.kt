@@ -151,15 +151,36 @@ class GeminiCategorizerTest {
     }
 
     @Test
-    fun parseCategoriesReturnsEmptyForMalformedOrIncompleteResponses() {
+    fun parseCategoriesFailsOnMalformedBlockedOrTruncatedResponses() {
+        val items = listOf(item(ref = 1, isExpense = true))
+        val truncated =
+            JSONObject(response("""{"items":[{"ref":1,"category":"Groceries"}]}""")).apply {
+                getJSONArray("candidates").getJSONObject(0).put("finishReason", "MAX_TOKENS")
+            }
+        listOf(
+            "not json at all",
+            "",
+            """{"promptFeedback":{"blockReason":"SAFETY"}}""",
+            """{"candidates":[]}""",
+            response("{\"items\":\"nope\"}"),
+            response("still not json"),
+            truncated.toString(),
+        ).forEach { body ->
+            val failure = assertThrows(body, GeminiException::class.java) { parseCategories(body, items) }
+            assertEquals(body, GeminiFailure.BAD_RESPONSE, failure.failure)
+        }
+    }
+
+    @Test
+    fun requestUsesStructuredOutputWithoutSamplingAndLimitsThinkingOnlyForHighThinkingModels() {
         val items = listOf(item(ref = 1, isExpense = true))
 
-        assertEquals(emptyMap<Int, String>(), parseCategories("not json at all", items))
-        assertEquals(emptyMap<Int, String>(), parseCategories("", items))
-        assertEquals(emptyMap<Int, String>(), parseCategories("""{"promptFeedback":{"blockReason":"SAFETY"}}""", items))
-        assertEquals(emptyMap<Int, String>(), parseCategories("""{"candidates":[]}""", items))
-        assertEquals(emptyMap<Int, String>(), parseCategories(response("{\"items\":\"nope\"}"), items))
-        assertEquals(emptyMap<Int, String>(), parseCategories(response("still not json"), items))
+        val standard = JSONObject(buildRequestBody(items)).getJSONObject("generationConfig")
+        val newer = JSONObject(buildRequestBody(items, "gemini-4-neon")).getJSONObject("generationConfig")
+
+        assertEquals("APPLICATION_JSON", standard.getJSONObject("responseFormat").getJSONObject("text").getString("mimeType"))
+        listOf("temperature", "maxOutputTokens", "thinkingConfig").forEach { assertFalse(it, standard.has(it)) }
+        assertEquals("low", newer.getJSONObject("thinkingConfig").getString("thinkingLevel"))
     }
 
     @Test
@@ -209,6 +230,7 @@ class GeminiCategorizerTest {
         val captured = checkNotNull(connection)
         assertNotNull(failure.message)
         assertFalse(checkNotNull(failure.message).contains(API_KEY))
+        assertEquals(GeminiFailure.QUOTA, (failure as GeminiException).failure)
         assertFalse(captured.bodyWasRead)
         assertTrue(captured.disconnected)
     }
