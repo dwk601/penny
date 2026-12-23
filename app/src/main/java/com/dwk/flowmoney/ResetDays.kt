@@ -5,16 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,7 +15,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import java.time.Clock
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -85,8 +76,7 @@ internal fun resetDaysCountLabel(count: TransactionRangeCount): String {
 private data class ResetDaysCountKey(
     val range: PennyLocalDateRange,
     val zoneId: ZoneId,
-    val localRequest: Int,
-    val externalRequest: Int,
+    val request: Int,
 )
 
 private sealed interface ResetDaysCountState {
@@ -109,44 +99,26 @@ private sealed interface ResetDaysCountState {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SimpleFinResetDaysCard(
+internal fun ResetDays(
+    selectedRange: PennyLocalDateRange?,
+    onSelectRange: (PennyLocalDateRange) -> Unit,
     operation: DataOperation?,
     onCountResetDays: suspend (PennyLocalDateRange, ZoneId) -> TransactionRangeCount,
     onResetDays: (PennyLocalDateRange, ZoneId, TransactionRangeCount) -> Unit,
     clock: Clock,
     zoneId: ZoneId,
     rangeResetPending: Boolean,
-    externalRecountRequest: Int,
-    selectionGeneration: Int,
 ) {
-    var selectedStartEpochDay by rememberSaveable(selectionGeneration) { mutableStateOf<Long?>(null) }
-    var selectedEndEpochDay by rememberSaveable(selectionGeneration) { mutableStateOf<Long?>(null) }
-    var showPicker by rememberSaveable(selectionGeneration) { mutableStateOf(false) }
-    var countRequest by remember(selectionGeneration) { mutableStateOf(0) }
-    var countState by remember(selectionGeneration) { mutableStateOf<ResetDaysCountState>(ResetDaysCountState.Idle) }
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    var countRequest by remember { mutableStateOf(0) }
+    var countState by remember { mutableStateOf<ResetDaysCountState>(ResetDaysCountState.Idle) }
     val latestCountResetDays by rememberUpdatedState(onCountResetDays)
-    val selectedRange =
-        remember(selectedStartEpochDay, selectedEndEpochDay) {
-            val startEpochDay = selectedStartEpochDay
-            val endEpochDay = selectedEndEpochDay
-            if (startEpochDay == null || endEpochDay == null) {
-                null
-            } else {
-                runCatching {
-                    PennyLocalDateRange(
-                        startInclusive = LocalDate.ofEpochDay(startEpochDay),
-                        endExclusive = LocalDate.ofEpochDay(endEpochDay),
-                    )
-                }.getOrNull()
-            }
-        }
     val countKey =
         selectedRange?.let { range ->
             ResetDaysCountKey(
                 range = range,
                 zoneId = zoneId,
-                localRequest = countRequest,
-                externalRequest = externalRecountRequest,
+                request = countRequest,
             )
         }
     val visibleCountState =
@@ -176,161 +148,115 @@ internal fun SimpleFinResetDaysCard(
             }
     }
 
-    DataCard(
-        modifier = Modifier.testTag("simplefin_reset_days_card"),
-        backgroundColor = MaterialTheme.colorScheme.errorContainer,
-    ) {
-        Text(
-            "Reset days",
-            color = MaterialTheme.colorScheme.onErrorContainer,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(6.dp))
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().testTag("simplefin_reset_days_card"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             "Remove selected days from Penny, including transactions and SimpleFIN deletion history. " +
                 "A later bank sync can re-download SimpleFIN data only while those days remain in its 45-day window. " +
                 "Manually added and CSV-imported rows cannot be downloaded.",
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            color = secondary,
             style = MaterialTheme.typography.bodyMedium,
         )
         if (rangeResetPending) {
-            Spacer(Modifier.height(8.dp))
             Text(
                 "Undo or dismiss the current reset before resetting more days.",
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.testTag("simplefin_reset_days_pending_message"),
             )
         }
-        Spacer(Modifier.height(12.dp))
         selectedRange?.let { range ->
             Text(
                 resetDaysRangeLabel(range),
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.testTag("simplefin_reset_days_range"),
             )
-            Spacer(Modifier.height(6.dp))
         }
-        Column(modifier = Modifier.fillMaxWidth()) {
-            when (val state = visibleCountState) {
-                ResetDaysCountState.Idle -> {
-                    Text(
-                        "Choose a range to see how many items are affected.",
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier =
-                            Modifier
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .testTag("simplefin_reset_days_count"),
-                    )
-                }
+        val countModifier =
+            Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("simplefin_reset_days_count")
+        when (val state = visibleCountState) {
+            ResetDaysCountState.Idle -> {
+                Text(
+                    "Choose a range to see how many items are affected.",
+                    color = secondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = countModifier,
+                )
+            }
 
-                is ResetDaysCountState.Loading -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            is ResetDaysCountState.Loading -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = countModifier,
+                ) {
+                    CircularProgressIndicator(
                         modifier =
                             Modifier
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .testTag("simplefin_reset_days_count"),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier =
-                                Modifier
-                                    .size(18.dp)
-                                    .testTag("simplefin_reset_days_count_busy"),
-                        )
-                        Text(
-                            "Counting affected data…",
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-
-                is ResetDaysCountState.Loaded -> {
-                    Text(
-                        resetDaysCountLabel(state.count),
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier =
-                            Modifier
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .testTag("simplefin_reset_days_count"),
+                                .size(18.dp)
+                                .testTag("simplefin_reset_days_count_busy"),
                     )
-                }
-
-                is ResetDaysCountState.Failed -> {
-                    Text(
-                        state.message,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier =
-                            Modifier
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .testTag("simplefin_reset_days_count"),
-                    )
-                    TextButton(
-                        onClick = { countRequest += 1 },
-                        enabled = !isBusy,
-                        modifier = Modifier.testTag("simplefin_reset_days_count_retry_button"),
-                    ) { Text("Retry count") }
+                    Text("Counting affected data…", color = secondary, style = MaterialTheme.typography.bodyMedium)
                 }
             }
+
+            is ResetDaysCountState.Loaded -> {
+                Text(resetDaysCountLabel(state.count), style = MaterialTheme.typography.bodyLarge, modifier = countModifier)
+            }
+
+            is ResetDaysCountState.Failed -> {
+                Text(
+                    state.message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = countModifier,
+                )
+                PennyButton(
+                    "Retry count",
+                    { countRequest += 1 },
+                    style = PennyButtonStyle.Text,
+                    small = true,
+                    enabled = !isBusy,
+                    testTag = "simplefin_reset_days_count_retry_button",
+                )
+            }
         }
-        Spacer(Modifier.height(12.dp))
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Button(
-                onClick = { showPicker = true },
+            PennyButton(
+                if (selectedRange == null) "Choose days" else "Change days",
+                { showPicker = true },
+                Modifier.weight(1f),
                 enabled = !isBusy && !isCounting,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                shape = MaterialTheme.shapes.large,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("simplefin_reset_days_picker_button"),
-            ) { Text(if (selectedRange == null) "Choose days" else "Change days") }
+                testTag = "simplefin_reset_days_picker_button",
+            )
             val loadedCount = (visibleCountState as? ResetDaysCountState.Loaded)?.count
-            Button(
-                onClick = {
-                    val range = selectedRange ?: return@Button
-                    val count = loadedCount ?: return@Button
-                    val key = countKey ?: return@Button
+            PennyButton(
+                "Reset…",
+                onClick@{
+                    val range = selectedRange ?: return@onClick
+                    val count = loadedCount ?: return@onClick
+                    val key = countKey ?: return@onClick
                     if (!isSimpleFinResetRangeCurrent(range, clock, zoneId)) {
                         countState =
                             ResetDaysCountState.Failed(
                                 key,
                                 "These days are outside SimpleFIN's current 45-day window. Choose again.",
                             )
-                        return@Button
+                        return@onClick
                     }
                     onResetDays(range, zoneId, count)
                 },
+                Modifier.weight(1f),
+                style = PennyButtonStyle.Danger,
                 enabled = !isBusy && selectedRange != null && loadedCount != null,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                shape = MaterialTheme.shapes.large,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("simplefin_reset_days_reset_button"),
-            ) { Text("Reset…") }
+                testTag = "simplefin_reset_days_reset_button",
+            )
         }
     }
 
@@ -346,8 +272,7 @@ internal fun SimpleFinResetDaysCard(
             },
             onConfirm = { range ->
                 if (!isBusy) {
-                    selectedStartEpochDay = range.startInclusive.toEpochDay()
-                    selectedEndEpochDay = range.endExclusive.toEpochDay()
+                    onSelectRange(range)
                     countRequest += 1
                     showPicker = false
                 }

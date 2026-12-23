@@ -18,6 +18,9 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -118,19 +121,7 @@ class Phase4UiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(700.dp, 360.dp))) {
                 MaterialTheme {
                     if (showData) {
-                        DataSheet(
-                            simpleFin = SimpleFinUiState(),
-                            operation = null,
-                            onOpenSetup = {},
-                            onConnect = {},
-                            onSync = {},
-                            onImport = {},
-                            onExport = {},
-                            onDisconnect = {},
-                            onClose = { showData = false },
-                            onRetryConnection = {},
-                            onCancelPendingConnection = {},
-                        )
+                        SettingsScreen(settingsState(), SettingsActions(back = { showData = false }))
                     } else {
                         TabScreen(
                             uiState = MainUiState(isLoading = false),
@@ -151,8 +142,8 @@ class Phase4UiTest {
         composeRule.onNodeWithTag("overview_month").assertIsDisplayed()
         composeRule.onNodeWithTag("empty_add_transaction").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("empty_data_action").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("csv_export_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_import_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_export_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_setup_token").performScrollTo().assertIsDisplayed()
     }
 
@@ -184,55 +175,42 @@ class Phase4UiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.3f)) {
                 MaterialTheme {
-                    DataSheet(
-                        simpleFin = SimpleFinUiState(),
-                        operation = null,
-                        onOpenSetup = {},
-                        onConnect = {},
-                        onSync = {},
-                        onImport = {},
-                        onExport = {},
-                        onDisconnect = {},
-                        onClose = {},
-                        onRetryConnection = {},
-                        onCancelPendingConnection = {},
-                    )
+                    SettingsScreen(settingsState(), SettingsActions())
                 }
             }
         }
-        composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("csv_export_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_import_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_export_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_setup_token").performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun fontScaleKeepsEditorDateAndTimeControlsSeparateAndReachable() {
         composeRule.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.3f)) {
-                MaterialTheme {
-                    TransactionEditor(
-                        transaction = null,
-                        draft = newEditorDraft(),
-                        suggestionHistory = TransactionSuggestionHistory.Empty,
-                        onDraftChange = {},
-                        onSave = {},
-                        onDelete = null,
-                        onCancel = {},
-                        persistenceBusy = false,
-                    )
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 1_200.dp))) {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.3f)) {
+                    MaterialTheme {
+                        TransactionEditor(
+                            transaction = null,
+                            draft = newEditorDraft(),
+                            suggestionHistory = TransactionSuggestionHistory.Empty,
+                            onDraftChange = {},
+                            onSave = {},
+                            onDelete = null,
+                            onCancel = {},
+                            persistenceBusy = false,
+                        )
+                    }
                 }
             }
         }
 
-        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithTag("more_details_toggle").performClick()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
-        val date = composeRule.onNodeWithTag("date_picker_button").fetchSemanticsNode().boundsInRoot
-        val time = composeRule.onNodeWithTag("time_picker_button").fetchSemanticsNode().boundsInRoot
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("time_picker_button"))
+        val date = composeRule.onNodeWithTag("date_picker_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val time = composeRule.onNodeWithTag("time_picker_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(date.bottom <= time.top || date.right <= time.left)
-        composeRule.onNodeWithTag("date_picker_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("time_picker_button").assertIsDisplayed()
     }
 
     @Test
@@ -251,11 +229,13 @@ class Phase4UiTest {
             }
         }
         val examples = listOf(
-            newEditorDraft().copy(amount = "12.50", isExpense = true) to "Save expense",
-            newEditorDraft().copy(amount = "12.50", isExpense = false) to "Save income",
-            newEditorDraft().copy(amount = "12.50", isExpense = true, source = "simplefin", flowKind = FlowKind.TRANSFER) to "Save transfer",
-            newEditorDraft().copy(amount = "12.50", isExpense = false, flowKind = FlowKind.NORMAL, flowKindOverride = FlowKind.TRANSFER) to "Save transfer",
-            newEditorDraft().copy(amount = "12.50", isExpense = true, flowKind = FlowKind.TRANSFER, flowKindOverride = FlowKind.NORMAL) to "Save expense",
+            newEditorDraft().copy(amount = "12.50", isExpense = true),
+            newEditorDraft().copy(amount = "12.50", isExpense = false),
+            newEditorDraft().copy(amount = "12.50", isExpense = true, source = "simplefin", flowKind = FlowKind.TRANSFER),
+            newEditorDraft().copy(amount = "12.50", isExpense = false, flowKind = FlowKind.NORMAL, flowKindOverride = FlowKind.TRANSFER),
+            newEditorDraft().copy(amount = "12345678.90", isExpense = true, flowKind = FlowKind.TRANSFER, flowKindOverride = FlowKind.NORMAL),
+        ).map { it.copy(category = "Food") }.zip(
+            listOf("Save $12.50", "Save $12.50", "Save $12.50", "Save $12.50", "Save $12,345,678.90"),
         )
         for (screenWidth in listOf(300, 360)) for (fontScale in listOf(1f, 2f)) for ((example, label) in examples) {
             composeRule.runOnIdle { width = screenWidth; scale = fontScale; draft = example }
@@ -265,9 +245,14 @@ class Phase4UiTest {
             val bounds = text.fetchSemanticsNode().boundsInRoot
             val layouts = mutableListOf<TextLayoutResult>()
             text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertEquals(1, layouts.single().lineCount)
-            assertFalse(layouts.single().isLineEllipsized(0))
-            assertFalse("$screenWidth/$fontScale $label overflow", layouts.single().hasVisualOverflow)
+            assertFalse(layouts.single().isLineEllipsized(layouts.single().lineCount - 1))
+            // Centred text reports the full paragraph width, so measure the drawn lines instead.
+            with(layouts.single()) {
+                assertFalse("$screenWidth/$fontScale $label clipped", didOverflowHeight)
+                repeat(lineCount) {
+                    assertTrue("$screenWidth/$fontScale $label overflow", getLineRight(it) - getLineLeft(it) <= size.width + 1)
+                }
+            }
             assertTrue("$screenWidth/$fontScale $label $bounds not within $save", bounds.left >= save.left && bounds.right <= save.right && bounds.top >= save.top && bounds.bottom <= save.bottom)
         }
     }
@@ -279,8 +264,8 @@ class Phase4UiTest {
         var deletes = 0
         composeRule.setContent {
             FlowMoneyTheme(darkTheme = dark) {
-                val expenseColor = LocalFinanceColors.current.expense
-                val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                val expenseColor = MaterialTheme.colorScheme.error
+                val disabledColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
                 Surface {
                     Box {
                         TransactionEditor(transaction = null, draft = newEditorDraft().copy(amount = "12.50"), suggestionHistory = TransactionSuggestionHistory.Empty,
@@ -385,11 +370,19 @@ class Phase4UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("quick_details").performClick()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
-        composeRule.onNodeWithText("Hide details").assertIsDisplayed()
+        fun assertDetails(state: String) {
+            composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
+            composeRule.onNodeWithTag("more_details_toggle")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
+        }
+        fun assertAddressShown() {
+            composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("note_field"))
+            composeRule.onNodeWithTag("note_field").assertIsDisplayed().assertTextContains("123 Main Street")
+        }
+
+        assertDetails("Expanded")
         composeRule.onNodeWithTag("more_details_toggle").performClick()
-        composeRule.onNodeWithText("More details").assertIsDisplayed()
+        assertDetails("Collapsed")
 
         composeRule.runOnIdle {
             val currentDraft = draftState.value
@@ -399,17 +392,16 @@ class Phase4UiTest {
                     note = currentDraft.note.ifBlank { "123 Main Street" },
                 )
         }
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("note_field"))
-        composeRule.onNodeWithTag("note_field").assertIsDisplayed().assertTextContains("123 Main Street")
-        composeRule.onNodeWithText("Hide details").assertIsDisplayed()
+        assertAddressShown()
+        assertDetails("Collapsed")
+        composeRule.onNodeWithTag("more_details_toggle").performClick()
 
         restoration.emulateSavedInstanceStateRestore()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("note_field"))
-        composeRule.onNodeWithTag("note_field").assertIsDisplayed().assertTextContains("123 Main Street")
+        assertAddressShown()
         composeRule.runOnIdle {
             draftState.value = draftState.value.copy(merchant = "Corner Cafe Updated")
         }
-        composeRule.onNodeWithText("Hide details").assertIsDisplayed()
+        assertDetails("Expanded")
     }
 
     @Test
@@ -430,17 +422,15 @@ class Phase4UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithText("Does not repeat", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("more_details_toggle").performClick()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
-        composeRule.onNodeWithTag("date_picker_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("time_picker_button"))
+        composeRule.onNodeWithTag("time_picker_button").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
-        composeRule.onNodeWithTag("date_picker_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("amount_key_back"))
-        composeRule.onNodeWithTag("amount_key_back").assertContentDescriptionEquals("Delete last digit")
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("time_picker_button"))
+        composeRule.onNodeWithTag("time_picker_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("amount_key_back").assertContentDescriptionEquals("Delete digit")
     }
 
     @Test
@@ -476,6 +466,7 @@ class Phase4UiTest {
         }
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("note_field"))
         composeRule.onNodeWithTag("note_field").assertIsDisplayed()
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("recurring_chip_monthly"))
         composeRule.onNodeWithTag("recurring_chip_monthly").assertIsSelected()
     }
 

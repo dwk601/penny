@@ -1,34 +1,31 @@
 package com.dwk.flowmoney
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,22 +34,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.flow.first
-import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+
+private enum class SettingsSheet { SyncFrequency, Accounts, MerchantRules, ResetDays }
 
 @Composable
 internal fun SettingsScreen(
@@ -61,585 +59,147 @@ internal fun SettingsScreen(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier,
 ) {
-    // A running data operation keeps Settings open so its result is seen.
-    BackHandler(enabled = state.operation != null) {}
-    DataSheet(
-        simpleFin = state.simpleFin,
-        operation = state.operation,
-        merchantRules = state.merchantRules.orEmpty(),
-        merchantRulesLoading = state.merchantRules == null,
-        onDeleteMerchantRule = actions.deleteMerchantRule,
-        onOpenSetup = actions.openSetup,
-        onConnect = actions.connect,
-        onSync = actions.syncNow,
-        onAutomaticSyncsPerDayChange = actions.changeSyncsPerDay,
-        onAutomaticSyncTimeChange = actions.changeSyncTime,
-        onCountResetDays = actions.countResetDays,
-        onResetDays = actions.resetDays,
-        resetDaysClock = state.resetDaysClock,
-        resetDaysZoneId = state.resetDaysZoneId,
-        rangeResetPending = state.rangeResetPending,
-        resetDaysRecountRequest = state.resetDaysRecountRequest,
-        resetDaysReselectRequest = state.resetDaysReselectRequest,
-        onImport = actions.importCsv,
-        onExport = actions.exportCsv,
-        onDisconnect = actions.disconnect,
-        onClose = actions.back,
-        onRetryConnection = actions.retryConnection,
-        onCancelPendingConnection = actions.cancelPendingConnection,
-        gemini = state.gemini,
-        geminiActions = actions.gemini,
-        preferences = { AppearanceSettings(state, actions) },
-        modifier = modifier.padding(contentPadding).imePadding().testTag("settings_screen"),
-    )
-}
-
-@Composable
-private fun AppearanceSettings(
-    state: SettingsState,
-    actions: SettingsActions,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DataSheetSectionHeader("Theme")
-        PennySegmentedControl(
-            options = PennyThemeMode.entries.map { it.name },
-            selectedIndex = state.themeMode.ordinal,
-            onSelect = { actions.chooseTheme(PennyThemeMode.entries[it]) },
-            testTag = "settings_theme",
-        )
-        DataSheetSectionHeader("Widgets")
-        PennyGroup {
-            PennySwitchRow(
-                title = "Hide amounts",
-                supporting = "On home screen widgets",
-                checked = state.hideWidgetAmounts,
-                onCheckedChange = actions.setHideWidgetAmounts,
-                testTag = "settings_hide_amounts",
-            )
-            if (state.canAddWidget) {
-                PennyRow(title = "Add widget to home screen", onClick = actions.addWidget, testTag = "settings_add_widget")
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun DataSheet(
-    simpleFin: SimpleFinUiState,
-    operation: DataOperation?,
-    merchantRules: List<MerchantRuleEntity> = emptyList(),
-    merchantRulesLoading: Boolean = false,
-    onDeleteMerchantRule: (String) -> Unit = {},
-    onOpenSetup: () -> Unit,
-    onConnect: (String) -> Unit,
-    onSync: () -> Unit,
-    onAutomaticSyncsPerDayChange: (Int) -> Unit = {},
-    onAutomaticSyncTimeChange: (LocalTime?) -> Unit = {},
-    onCountResetDays: suspend (PennyLocalDateRange, ZoneId) -> TransactionRangeCount = { _, _ ->
-        TransactionRangeCount(transactionCount = 0, tombstoneCount = 0)
-    },
-    onResetDays: (PennyLocalDateRange, ZoneId, TransactionRangeCount) -> Unit = { _, _, _ -> },
-    resetDaysClock: Clock = Clock.systemDefaultZone(),
-    resetDaysZoneId: ZoneId = ZoneId.systemDefault(),
-    rangeResetPending: Boolean = false,
-    resetDaysRecountRequest: Int = 0,
-    resetDaysReselectRequest: Int = 0,
-    onImport: () -> Unit,
-    onExport: () -> Unit,
-    onDisconnect: () -> Unit,
-    onClose: () -> Unit,
-    onRetryConnection: () -> Unit,
-    onCancelPendingConnection: () -> Unit,
-    gemini: GeminiSettingsState = GeminiSettingsState(),
-    geminiActions: GeminiCardActions = GeminiCardActions(),
-    preferences: @Composable () -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    val profile = simpleFin.profile
-    val preferredSyncTime = simpleFin.preferredSyncTime
-    var setupToken by remember { mutableStateOf("") }
-    var automaticSyncsExpanded by rememberSaveable(profile?.connectionId, profile?.isPaused) { mutableStateOf(false) }
+    val profile = state.simpleFin.profile
+    val isBusy = state.operation != null
+    // A recount or reselection closes the sheet, so that the message explaining it is not hidden.
+    var sheet by rememberSaveable(
+        profile?.connectionId,
+        profile?.isPaused,
+        state.resetDaysRecountRequest,
+        state.resetDaysReselectRequest,
+    ) { mutableStateOf<SettingsSheet?>(null) }
     var showSyncTimePicker by rememberSaveable(profile?.connectionId, profile?.isPaused) { mutableStateOf(false) }
+    var resetDays by rememberSaveable(state.resetDaysReselectRequest) { mutableStateOf<Pair<Long, Long>?>(null) }
     var ruleToDelete by remember { mutableStateOf<MerchantRuleEntity?>(null) }
-    val isBusy = operation != null
 
-    fun submitSetupToken() {
-        val token = setupToken.trim()
-        if (token.isNotBlank()) {
-            setupToken = ""
-            onConnect(token)
-        }
-    }
-    val localDataSection: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DataSheetSectionHeader("Import & export")
-            DataCard(modifier = Modifier.testTag("local_data_card")) {
-                Text(
-                    "Import transactions or export a portable CSV copy.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Button(
-                        onClick = onImport,
-                        enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(),
-                        shape = MaterialTheme.shapes.large,
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("csv_import_button"),
-                    ) { Text("Import CSV") }
-                    Button(
-                        onClick = onExport,
-                        enabled = !isBusy,
-                        colors =
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ),
-                        shape = MaterialTheme.shapes.large,
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("csv_export_button"),
-                    ) { Text("Export CSV") }
-                }
-            }
-        }
-    }
-    val bankSyncSectionHeader: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DataSheetSectionHeader("Bank sync")
-            SimpleFinConnectionStatus(simpleFin = simpleFin)
-        }
-    }
-    val resetDaysCard: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DataSheetSectionHeader("Cleanup")
-            SimpleFinResetDaysCard(
-                operation = operation,
-                onCountResetDays = onCountResetDays,
-                onResetDays = onResetDays,
-                clock = resetDaysClock,
-                zoneId = resetDaysZoneId,
-                rangeResetPending = rangeResetPending,
-                externalRecountRequest = resetDaysRecountRequest,
-                selectionGeneration = resetDaysReselectRequest,
-            )
-        }
-    }
+    // A running data operation keeps Settings open so its result is seen.
+    BackHandler(enabled = isBusy) {}
 
-    Box(
-        modifier =
-            modifier
-                .fillMaxSize(),
+    Column(
+        modifier = modifier.padding(contentPadding).imePadding().testTag("settings_screen").fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-        ) {
-            PennyScreenHeader("Settings", onBack = onClose, backEnabled = !isBusy)
-
-            operation?.let {
+        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+            PennyScreenHeader("Settings", onBack = actions.back, backEnabled = !isBusy)
+            state.operation?.let {
                 Text(
                     text = "${it.label}…",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier =
                         Modifier
-                            .padding(top = 4.dp)
+                            .padding(horizontal = 16.dp)
                             .semantics {
                                 liveRegion = LiveRegionMode.Polite
                                 stateDescription = it.label
                             }.testTag("data_operation_status"),
                 )
             }
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag("data_sheet_list"),
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .testTag("settings_list"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             ) {
-                item { preferences() }
-                when {
-                    simpleFin.isConnectionPending -> {
-                        item { bankSyncSectionHeader() }
-                        item {
-                            DataCard(
-                                modifier = Modifier.testTag("simplefin_pending_card"),
-                                backgroundColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            ) {
-                                Text("Connection pending", style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    "Your setup token was accepted, but the first sync did not finish. " +
-                                        "Retry without entering another token.",
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Button(
-                                    onClick = onRetryConnection,
-                                    enabled = !isBusy,
-                                    colors = ButtonDefaults.buttonColors(),
-                                    shape = MaterialTheme.shapes.large,
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .testTag("simplefin_retry_connection_button"),
-                                ) { Text("Retry connection") }
-                                TextButton(
-                                    onClick = onCancelPendingConnection,
-                                    enabled = !isBusy,
-                                    modifier = Modifier.testTag("simplefin_cancel_pending_button"),
-                                ) {
-                                    Text("Cancel and start over", color = LocalFinanceColors.current.expense)
-                                }
-                            }
-                        }
-                        item { localDataSection() }
-                        item { resetDaysCard() }
-                    }
-
-                    profile == null -> {
-                        item { localDataSection() }
-                        item { bankSyncSectionHeader() }
-                        item {
-                            DataCard(modifier = Modifier.testTag("simplefin_setup_card")) {
-                                Text("Connect SimpleFIN", style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    "Open SimpleFIN and copy a setup token.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                TextButton(onClick = onOpenSetup, enabled = !isBusy) { Text("Open setup") }
-                                Text(
-                                    "Paste the token below, then connect.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                OutlinedTextField(
-                                    value = setupToken,
-                                    onValueChange = { setupToken = it },
-                                    label = { Text("Setup token") },
-                                    singleLine = true,
-                                    enabled = !isBusy,
-                                    trailingIcon = {
-                                        TextButton(
-                                            onClick = ::submitSetupToken,
-                                            enabled = !isBusy && setupToken.isNotBlank(),
-                                        ) { Text("Connect") }
-                                    },
-                                    colors = flowTextFieldColors(),
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .testTag("simplefin_setup_token"),
-                                )
-                            }
-                        }
-                        item { resetDaysCard() }
-                    }
-
-                    profile.isPaused -> {
-                        item { bankSyncSectionHeader() }
-                        item {
-                            DataCard(
-                                modifier = Modifier.testTag("simplefin_setup_card"),
-                                backgroundColor = MaterialTheme.colorScheme.errorContainer,
-                            ) {
-                                Text("Reconnect SimpleFIN", style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    "Reconnect to resume bank sync. Your Penny data and CSV tools stay available.",
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.testTag("simplefin_reconnect_message"),
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                StatusLine("Last sync", profile.lastSuccessfulSyncAtEpochMillis.toSyncTime())
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    "Open SimpleFIN and copy a new setup token.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp,
-                                )
-                                TextButton(onClick = onOpenSetup, enabled = !isBusy) { Text("Open setup") }
-                                Text(
-                                    "Paste the token below, then reconnect.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp,
-                                )
-                                OutlinedTextField(
-                                    value = setupToken,
-                                    onValueChange = { setupToken = it },
-                                    label = { Text("New setup token") },
-                                    singleLine = true,
-                                    enabled = !isBusy,
-                                    trailingIcon = {
-                                        TextButton(
-                                            onClick = ::submitSetupToken,
-                                            enabled = !isBusy && setupToken.isNotBlank(),
-                                        ) { Text("Reconnect") }
-                                    },
-                                    colors = flowTextFieldColors(),
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .testTag("simplefin_setup_token"),
-                                )
-                                TextButton(
-                                    onClick = onDisconnect,
-                                    enabled = !isBusy,
-                                    modifier = Modifier.testTag("simplefin_disconnect_button"),
-                                ) {
-                                    Text("Disconnect", color = LocalFinanceColors.current.expense)
-                                }
-                            }
-                        }
-                        item { localDataSection() }
-                        item { resetDaysCard() }
-                    }
-
-                    else -> {
-                        item { bankSyncSectionHeader() }
-                        item {
-                            DataCard(modifier = Modifier.testTag("bank_sync_card")) {
-                                Text("Status", fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.height(6.dp))
-                                StatusLine("Last sync", profile.lastSuccessfulSyncAtEpochMillis.toSyncTime())
-                                StatusLine("Last error", if (profile.lastError.isNullOrBlank()) "None" else "Sync needs attention")
-                                Spacer(Modifier.height(10.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Spacer(Modifier.height(10.dp))
-                                Text("Schedule", fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.height(6.dp))
-                                Row(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .semantics {
-                                                contentDescription = "Automatic sync frequency"
-                                                stateDescription = automaticSyncFrequencyLabel(profile.automaticSyncsPerDay)
-                                            }.testTag("simplefin_auto_sync_frequency_control"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Automatic syncs", fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            automaticSyncFrequencyLabel(profile.automaticSyncsPerDay),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.testTag("simplefin_auto_sync_frequency_value"),
-                                        )
-                                    }
-                                    Box {
-                                        TextButton(
-                                            onClick = { automaticSyncsExpanded = true },
-                                            enabled = !isBusy,
-                                            modifier =
-                                                Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("simplefin_auto_sync_frequency_action")
-                                                    .semantics {
-                                                        contentDescription = "Change automatic sync frequency"
-                                                        stateDescription = automaticSyncFrequencyLabel(profile.automaticSyncsPerDay)
-                                                    },
-                                        ) { Text("Change") }
-                                        DropdownMenu(
-                                            expanded = automaticSyncsExpanded,
-                                            onDismissRequest = { automaticSyncsExpanded = false },
-                                            modifier = Modifier.testTag("simplefin_auto_sync_frequency_menu"),
-                                        ) {
-                                            (1..12).forEach { count ->
-                                                DropdownMenuItem(
-                                                    text = { Text(automaticSyncFrequencyLabel(count)) },
-                                                    onClick = {
-                                                        automaticSyncsExpanded = false
-                                                        onAutomaticSyncsPerDayChange(count)
-                                                    },
-                                                    enabled = !isBusy,
-                                                    modifier =
-                                                        Modifier
-                                                            .testTag("simplefin_auto_sync_frequency_option_$count")
-                                                            .semantics {
-                                                                contentDescription =
-                                                                    "Set automatic sync frequency to ${automaticSyncFrequencyLabel(count)}"
-                                                            },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                Row(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .semantics {
-                                                contentDescription = "Automatic sync time"
-                                                stateDescription = preferredSyncTime?.format(TimeFormatter) ?: "Any time"
-                                            }.testTag("simplefin_sync_time_control"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Sync time", fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            preferredSyncTime?.format(TimeFormatter) ?: "Any time",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.testTag("simplefin_sync_time_value"),
-                                        )
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (preferredSyncTime != null) {
-                                            TextButton(
-                                                onClick = { onAutomaticSyncTimeChange(null) },
-                                                enabled = !isBusy,
-                                                modifier =
-                                                    Modifier
-                                                        .heightIn(min = 48.dp)
-                                                        .testTag("simplefin_sync_time_clear"),
-                                            ) { Text("Clear") }
-                                        }
-                                        TextButton(
-                                            onClick = { showSyncTimePicker = true },
-                                            enabled = !isBusy,
-                                            modifier =
-                                                Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("simplefin_sync_time_action"),
-                                        ) { Text("Change") }
-                                    }
-                                }
-                                Text(
-                                    "The first daily sync is scheduled at this time; later runs follow the interval. Timing is approximate and cannot guarantee SimpleFIN's 24-request daily limit.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Spacer(Modifier.height(10.dp))
-                                Text("Actions", fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.height(6.dp))
-                                Button(
-                                    onClick = onSync,
-                                    enabled = !isBusy,
-                                    colors = ButtonDefaults.buttonColors(),
-                                    shape = MaterialTheme.shapes.large,
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .testTag("simplefin_sync_button"),
-                                ) { Text("Sync now") }
-                                TextButton(
-                                    onClick = onDisconnect,
-                                    enabled = !isBusy,
-                                    modifier = Modifier.testTag("simplefin_disconnect_button"),
-                                ) {
-                                    Text("Disconnect", color = LocalFinanceColors.current.expense)
-                                }
-                            }
-                        }
-                        item {
-                            DataCard(modifier = Modifier.testTag("connected_accounts_card")) {
-                                Text("Connected accounts", style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(8.dp))
-                                if (simpleFin.accounts.isEmpty()) {
-                                    Text("No accounts synced yet", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                } else {
-                                    simpleFin.accounts.forEach { account ->
-                                        Text(account.name, fontWeight = FontWeight.SemiBold)
-                                        account.balanceAmount?.let { balance ->
-                                            Text(
-                                                MoneyFormatter.formatUsd(
-                                                    MoneyFormatter.parseAmountToCents(balance),
-                                                ),
-                                            )
-                                        }
-                                        Text(
-                                            account.institutionName ?: account.currency.orEmpty(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 13.sp,
-                                        )
-                                        if (account.availableBalanceAmount != null &&
-                                            account.availableBalanceAmount != account.balanceAmount
-                                        ) {
-                                            Text(
-                                                "Available ${
-                                                    MoneyFormatter.formatUsd(
-                                                        MoneyFormatter.parseAmountToCents(
-                                                            account.availableBalanceAmount,
-                                                        ),
-                                                    )
-                                                }",
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 13.sp,
-                                            )
-                                        }
-                                        account.balanceDateEpochSeconds?.let { seconds ->
-                                            Text(
-                                                "as of ${
-                                                    Instant
-                                                        .ofEpochMilli(seconds * 1000L)
-                                                        .atZone(ZoneId.systemDefault())
-                                                        .toLocalDateTime()
-                                                        .format(ListDateFormatter)
-                                                }",
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 13.sp,
-                                            )
-                                        }
-                                        Spacer(Modifier.height(8.dp))
-                                    }
-                                }
-                            }
-                        }
-                        item { localDataSection() }
-                        item { resetDaysCard() }
-                    }
-                }
-                item {
-                    GeminiSettings(
-                        state = gemini,
-                        enabled = !isBusy,
-                        onSaveKey = geminiActions.saveKey,
-                        onRemoveKey = geminiActions.removeKey,
-                        onLoadModels = geminiActions.loadModels,
-                        onSelectModel = geminiActions.selectModel,
-                        onSwitchBack = geminiActions.switchBack,
+                AppearanceSettings(state, actions)
+                PennySectionHeader("Bank sync")
+                BankSync(
+                    state = state,
+                    actions = actions,
+                    onChangeFrequency = { sheet = SettingsSheet.SyncFrequency },
+                    onChangeTime = { showSyncTimePicker = true },
+                    onShowAccounts = { sheet = SettingsSheet.Accounts },
+                )
+                GeminiSettings(
+                    state = state.gemini,
+                    enabled = !isBusy,
+                    onSaveKey = actions.gemini.saveKey,
+                    onRemoveKey = actions.gemini.removeKey,
+                    onLoadModels = actions.gemini.loadModels,
+                    onSelectModel = actions.gemini.selectModel,
+                    onSwitchBack = actions.gemini.switchBack,
+                )
+                PennySectionHeader("Merchant rules")
+                PennyGroup {
+                    PennyRow(
+                        title = "Saved rules",
+                        supporting = merchantRuleCount(state.merchantRules),
+                        onClick = { sheet = SettingsSheet.MerchantRules },
+                        trailing = { NextIcon() },
+                        testTag = "merchant_rules_card",
                     )
                 }
-                item {
-                    MerchantRulesCard(
-                        rules = merchantRules,
-                        loading = merchantRulesLoading,
+                PennySectionHeader("Your data")
+                PennyGroup(Modifier.testTag("local_data_card")) {
+                    PennyRow(
+                        title = "Import CSV",
+                        supporting = "Add transactions from a file",
+                        onClick = actions.importCsv,
                         enabled = !isBusy,
-                        onDelete = { ruleToDelete = it },
+                        testTag = "csv_import_button",
+                    )
+                    PennyRow(
+                        title = "Export CSV",
+                        supporting = "Save a portable copy",
+                        onClick = actions.exportCsv,
+                        enabled = !isBusy,
+                        testTag = "csv_export_button",
+                    )
+                    PennyRow(
+                        title = "Reset days",
+                        supporting = "Remove a range of days from Penny",
+                        supportingColor = MaterialTheme.colorScheme.error,
+                        onClick = { sheet = SettingsSheet.ResetDays },
+                        trailing = { NextIcon() },
+                        testTag = "settings_reset_days",
                     )
                 }
             }
         }
+    }
+
+    when (sheet) {
+        null -> Unit
+        SettingsSheet.SyncFrequency ->
+            SyncFrequencySheet(
+                selected = profile?.automaticSyncsPerDay,
+                enabled = !isBusy,
+                onSelect = {
+                    sheet = null
+                    actions.changeSyncsPerDay(it)
+                },
+                onDismiss = { sheet = null },
+            )
+        SettingsSheet.Accounts -> AccountsSheet(state.simpleFin.accounts, onDismiss = { sheet = null })
+        SettingsSheet.MerchantRules ->
+            MerchantRulesSheet(
+                rules = state.merchantRules,
+                enabled = !isBusy,
+                onDelete = { ruleToDelete = it },
+                onDismiss = { sheet = null },
+            )
+        SettingsSheet.ResetDays ->
+            PennyBottomSheet(onDismiss = { sheet = null }, title = "Reset days", testTag = "reset_days_sheet") {
+                ResetDays(
+                    selectedRange =
+                        resetDays?.let { (start, end) ->
+                            PennyLocalDateRange(LocalDate.ofEpochDay(start), LocalDate.ofEpochDay(end))
+                        },
+                    onSelectRange = { resetDays = it.startInclusive.toEpochDay() to it.endExclusive.toEpochDay() },
+                    operation = state.operation,
+                    onCountResetDays = actions.countResetDays,
+                    onResetDays = actions.resetDays,
+                    clock = state.resetDaysClock,
+                    zoneId = state.resetDaysZoneId,
+                    rangeResetPending = state.rangeResetPending,
+                )
+            }
     }
 
     ruleToDelete?.let { rule ->
@@ -656,11 +216,11 @@ internal fun DataSheet(
                 TextButton(
                     onClick = {
                         ruleToDelete = null
-                        onDeleteMerchantRule(rule.normalizedProviderMerchant)
+                        actions.deleteMerchantRule(rule.normalizedProviderMerchant)
                     },
                     enabled = !isBusy,
                     modifier = Modifier.testTag("confirm_delete_merchant_rule"),
-                ) { Text("Delete rule", color = LocalFinanceColors.current.expense) }
+                ) { Text("Delete rule", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { ruleToDelete = null }, enabled = !isBusy) { Text("Cancel") }
@@ -669,6 +229,7 @@ internal fun DataSheet(
     }
 
     if (showSyncTimePicker) {
+        val preferredSyncTime = state.simpleFin.preferredSyncTime
         PennyRichTimePickerDialog(
             initialHour = preferredSyncTime?.hour ?: LocalTime.now().hour,
             initialMinute = preferredSyncTime?.minute ?: LocalTime.now().minute,
@@ -676,169 +237,465 @@ internal fun DataSheet(
             onDismiss = { showSyncTimePicker = false },
             onConfirm = { hour, minute ->
                 showSyncTimePicker = false
-                onAutomaticSyncTimeChange(LocalTime.of(hour, minute))
+                actions.changeSyncTime(LocalTime.of(hour, minute))
             },
         )
     }
 }
 
 @Composable
-private fun MerchantRulesCard(
-    rules: List<MerchantRuleEntity>,
-    loading: Boolean,
-    enabled: Boolean,
-    onDelete: (MerchantRuleEntity) -> Unit,
+private fun AppearanceSettings(
+    state: SettingsState,
+    actions: SettingsActions,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DataSheetSectionHeader("Merchant rules")
-        DataCard(modifier = Modifier.testTag("merchant_rules_card")) {
-            when {
-                loading -> {
-                    Text("Loading saved rules…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-
-                rules.isEmpty() -> {
-                    Text("No saved merchant rules", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-
-                else -> {
-                    rules.forEachIndexed { index, rule ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().testTag("merchant_rule_$index"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(rule.normalizedProviderMerchant, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    buildString {
-                                        append(rule.category)
-                                        rule.merchantOverride?.let { append(" · Display: $it") }
-                                    },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            TextButton(
-                                onClick = { onDelete(rule) },
-                                enabled = enabled,
-                                modifier =
-                                    Modifier
-                                        .heightIn(min = 48.dp)
-                                        .semantics { contentDescription = "Delete rule ${rule.normalizedProviderMerchant}" }
-                                        .testTag("delete_merchant_rule_$index"),
-                            ) { Text("Delete") }
-                        }
-                        if (index < rules.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Deleting a rule does not rewrite historical transactions.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
+    PennySectionHeader("Theme")
+    PennySegmentedControl(
+        options = PennyThemeMode.entries.map { it.name },
+        selectedIndex = state.themeMode.ordinal,
+        onSelect = { actions.chooseTheme(PennyThemeMode.entries[it]) },
+        testTag = "settings_theme",
+    )
+    PennySectionHeader("Widgets")
+    PennyGroup {
+        PennySwitchRow(
+            title = "Hide amounts",
+            supporting = "On home screen widgets",
+            checked = state.hideWidgetAmounts,
+            onCheckedChange = actions.setHideWidgetAmounts,
+            testTag = "settings_hide_amounts",
+        )
+        if (state.canAddWidget) {
+            PennyRow(
+                title = "Add widget",
+                supporting = "To your home screen",
+                onClick = actions.addWidget,
+                trailing = { NextIcon() },
+                testTag = "settings_add_widget",
             )
         }
     }
 }
 
 @Composable
-internal fun DataSheetSectionHeader(text: String) {
-    Text(
-        text = text,
-        color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(horizontal = 4.dp),
+private fun NextIcon() {
+    // Large text stacks trailing content, where a lone chevron would only add a line.
+    if (pennyLargeText()) return
+    Icon(PennyIcons.Next, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun BankSync(
+    state: SettingsState,
+    actions: SettingsActions,
+    onChangeFrequency: () -> Unit,
+    onChangeTime: () -> Unit,
+    onShowAccounts: () -> Unit,
+) {
+    val profile = state.simpleFin.profile
+    val enabled = state.operation == null
+    val connection =
+        when {
+            profile == null -> "Not connected"
+            profile.isPaused -> "Reconnect required"
+            else -> "Connected"
+        }
+    val status =
+        Modifier.semantics(mergeDescendants = true) { stateDescription = connection }
+    when {
+        state.simpleFin.isConnectionPending -> {
+            PennyStrip(
+                title = "Connection pending",
+                supporting = "The first sync did not finish",
+                modifier = status,
+                testTag = "simplefin_connection_status",
+            )
+            Column(Modifier.testTag("simplefin_pending_card")) {
+                Footnote("Your setup token was accepted. Retry without entering another token.")
+                PennyButton(
+                    "Retry connection",
+                    actions.retryConnection,
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    style = PennyButtonStyle.Primary,
+                    enabled = enabled,
+                    testTag = "simplefin_retry_connection_button",
+                )
+                PennyButton(
+                    "Cancel and start over",
+                    actions.cancelPendingConnection,
+                    Modifier.fillMaxWidth(),
+                    style = PennyButtonStyle.Danger,
+                    enabled = enabled,
+                    testTag = "simplefin_cancel_pending_button",
+                )
+            }
+        }
+        profile == null -> {
+            PennyGroup {
+                PennyRow(
+                    title = connection,
+                    supporting = "Sync transactions from your bank with SimpleFIN",
+                    modifier = status,
+                    testTag = "simplefin_connection_status",
+                )
+            }
+            Column(Modifier.testTag("simplefin_setup_card")) {
+                SetupToken(
+                    label = "Setup token",
+                    action = "Connect",
+                    enabled = enabled,
+                    onOpenSetup = actions.openSetup,
+                    onSubmit = actions.connect,
+                )
+            }
+        }
+        profile.isPaused -> {
+            PennyStrip(
+                title = connection,
+                supporting = "Last sync ${profile.lastSuccessfulSyncAtEpochMillis.toSyncTime()}",
+                error = true,
+                modifier = status,
+                testTag = "simplefin_connection_status",
+            )
+            Column(Modifier.testTag("simplefin_setup_card")) {
+                Footnote(
+                    "Reconnect to resume bank sync. Your Penny data and CSV tools stay available.",
+                    Modifier.testTag("simplefin_reconnect_message"),
+                )
+                SetupToken(
+                    label = "New setup token",
+                    action = "Reconnect",
+                    enabled = enabled,
+                    onOpenSetup = actions.openSetup,
+                    onSubmit = actions.connect,
+                )
+                DisconnectButton(enabled, actions.disconnect)
+            }
+        }
+        else -> {
+            val preferredSyncTime = state.simpleFin.preferredSyncTime
+            val health = syncHealthUiState(state.simpleFin, state.operation, System.currentTimeMillis()).kind
+            val lastSync = profile.lastSuccessfulSyncAtEpochMillis
+            val failed = health == SyncHealthKind.Error
+            Column(Modifier.testTag("bank_sync_card")) {
+                PennyGroup {
+                    PennyRow(
+                        title =
+                            when {
+                                health == SyncHealthKind.Syncing -> "Syncing"
+                                failed -> "Last sync failed"
+                                lastSync == null -> "Not synced yet"
+                                else -> "Up to date"
+                            },
+                        supporting =
+                            when {
+                                health == SyncHealthKind.Syncing -> "Checking for new transactions"
+                                lastSync == null -> "No successful sync so far"
+                                failed -> "Last updated ${lastSync.toSyncTime()}. Totals may be behind."
+                                else -> "Last updated ${lastSync.toSyncTime()}"
+                            },
+                        supportingColor =
+                            if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = status,
+                        trailing = {
+                            PennyButton(
+                                if (failed) "Retry" else "Sync",
+                                actions.syncNow,
+                                small = true,
+                                enabled = enabled,
+                                icon = PennyIcons.Sync,
+                                testTag = "simplefin_sync_button",
+                            )
+                        },
+                        testTag = "simplefin_connection_status",
+                    )
+                    PennyRow(
+                        title = "Automatic syncs",
+                        supporting = automaticSyncFrequencyLabel(profile.automaticSyncsPerDay),
+                        onClick = onChangeFrequency,
+                        enabled = enabled,
+                        trailing = { NextIcon() },
+                        testTag = "simplefin_auto_sync_frequency_action",
+                    )
+                    PennyRow(
+                        title = "Sync time",
+                        supporting = preferredSyncTime?.format(TimeFormatter) ?: "Any time",
+                        onClick = onChangeTime,
+                        enabled = enabled,
+                        trailing = {
+                            if (preferredSyncTime == null) {
+                                NextIcon()
+                            } else {
+                                PennyButton(
+                                    "Clear",
+                                    { actions.changeSyncTime(null) },
+                                    style = PennyButtonStyle.Text,
+                                    small = true,
+                                    enabled = enabled,
+                                    testTag = "simplefin_sync_time_clear",
+                                )
+                            }
+                        },
+                        testTag = "simplefin_sync_time_action",
+                    )
+                    val accounts = state.simpleFin.accounts.size
+                    PennyRow(
+                        title = "Accounts",
+                        supporting =
+                            when (accounts) {
+                                0 -> "No accounts synced yet"
+                                1 -> "1 account"
+                                else -> "$accounts accounts"
+                            },
+                        onClick = onShowAccounts,
+                        trailing = { NextIcon() },
+                        testTag = "connected_accounts_card",
+                    )
+                }
+                Footnote(
+                    "The first daily sync is scheduled at the sync time; later runs follow the interval. " +
+                        "Timing is approximate and cannot guarantee SimpleFIN's 24-request daily limit.",
+                )
+                DisconnectButton(enabled, actions.disconnect)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupToken(
+    label: String,
+    action: String,
+    enabled: Boolean,
+    onOpenSetup: () -> Unit,
+    onSubmit: (String) -> Unit,
+) {
+    // Deliberately not saveable: the token must never reach saved instance state.
+    var token by remember { mutableStateOf("") }
+
+    fun submit() {
+        val value = token.trim()
+        if (value.isNotBlank()) {
+            token = ""
+            onSubmit(value)
+        }
+    }
+    Footnote("Open SimpleFIN, copy a setup token and paste it below.")
+    PennyButton(
+        "Open setup",
+        onOpenSetup,
+        Modifier.padding(vertical = 8.dp),
+        small = true,
+        enabled = enabled,
+    )
+    SecretField(
+        value = token,
+        onValueChange = { token = it },
+        label = label,
+        enabled = enabled,
+        testTag = "simplefin_setup_token",
+        trailing = {
+            TextButton(onClick = ::submit, enabled = enabled && token.isNotBlank()) { Text(action) }
+        },
+    )
+}
+
+/** A masked field, so that a key or token is never shown or read aloud. */
+@Composable
+internal fun SecretField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    enabled: Boolean,
+    testTag: String,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        enabled = enabled,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        trailingIcon = trailing,
+        colors = flowTextFieldColors(),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().testTag(testTag),
     )
 }
 
 @Composable
-private fun SimpleFinConnectionStatus(
-    simpleFin: SimpleFinUiState,
-    modifier: Modifier = Modifier,
+private fun DisconnectButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
 ) {
-    val status =
-        when {
-            simpleFin.profile == null -> "Not connected"
-            simpleFin.profile.isPaused -> "Reconnect required"
-            else -> "Connected"
-        }
-    val statusColor =
-        when {
-            simpleFin.profile == null -> MaterialTheme.colorScheme.onSurfaceVariant
-            simpleFin.profile.isPaused -> LocalFinanceColors.current.expense
-            else -> MaterialTheme.colorScheme.secondary
-        }
-    DataCard(
-        modifier =
-            modifier
-                .testTag("simplefin_connection_status")
-                .semantics(mergeDescendants = true) {
-                    contentDescription = "SimpleFIN connection status"
-                    stateDescription = status
-                },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "SimpleFIN",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                status,
-                color = statusColor,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
+    PennyButton(
+        "Disconnect",
+        onClick,
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        style = PennyButtonStyle.Danger,
+        enabled = enabled,
+        testTag = "simplefin_disconnect_button",
+    )
 }
 
+/** The explanation under a group of rows. */
 @Composable
-internal fun DataCard(
+internal fun Footnote(
+    text: String,
     modifier: Modifier = Modifier,
-    backgroundColor: Color? = null,
+) {
+    Text(
+        text,
+        modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+/** One choice in a single-selection group of rows. */
+@Composable
+internal fun SelectableRow(
+    selected: Boolean,
+    enabled: Boolean,
+    first: Boolean,
+    last: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors =
-            CardDefaults.cardColors(
-                containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(pennyRowShape(interactionSource, first, last))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .selectable(
+                    selected = selected,
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    enabled = enabled,
+                    role = Role.RadioButton,
+                    onClick = onSelect,
+                ).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.padding(16.dp)) { content() }
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        content()
     }
 }
 
 @Composable
-internal fun StatusLine(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
+private fun SyncFrequencySheet(
+    selected: Int?,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text(
-            label,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(0.38f),
-        )
-        Text(
-            value,
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(0.62f),
-            textAlign = TextAlign.End,
-        )
+    PennyBottomSheet(onDismiss = onDismiss, title = "Automatic syncs", testTag = "simplefin_auto_sync_frequency_menu") {
+        PennyGroup(Modifier.selectableGroup()) {
+            (1..12).forEach { count ->
+                val label = automaticSyncFrequencyLabel(count)
+                SelectableRow(
+                    selected = count == selected,
+                    enabled = enabled,
+                    first = false,
+                    last = false,
+                    onSelect = { onSelect(count) },
+                    modifier =
+                        Modifier
+                            .testTag("simplefin_auto_sync_frequency_option_$count")
+                            .semantics { contentDescription = "Set automatic sync frequency to $label" },
+                ) { Text(label, style = MaterialTheme.typography.bodyLarge) }
+            }
+        }
     }
 }
+
+@Composable
+private fun AccountsSheet(
+    accounts: List<SimpleFinAccountEntity>,
+    onDismiss: () -> Unit,
+) {
+    PennyBottomSheet(onDismiss = onDismiss, title = "Accounts", testTag = "accounts_sheet") {
+        if (accounts.isEmpty()) {
+            Footnote("No accounts synced yet")
+        }
+        PennyGroup {
+            accounts.forEach { account ->
+                PennyRow(
+                    title = account.name,
+                    supporting = account.institutionName ?: account.currency,
+                    trailing = { AccountBalance(account) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountBalance(account: SimpleFinAccountEntity) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(horizontalAlignment = if (pennyLargeText()) Alignment.Start else Alignment.End) {
+        account.balanceAmount?.let {
+            Text(MoneyFormatter.formatUsd(MoneyFormatter.parseAmountToCents(it)), style = MaterialTheme.typography.titleMedium)
+        }
+        account.availableBalanceAmount?.takeIf { it != account.balanceAmount }?.let {
+            Text(
+                "Available ${MoneyFormatter.formatUsd(MoneyFormatter.parseAmountToCents(it))}",
+                color = secondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        account.balanceDateEpochSeconds?.let { seconds ->
+            val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDateTime()
+            Text("as of ${date.format(ListDateFormatter)}", color = secondary, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun MerchantRulesSheet(
+    rules: List<MerchantRuleEntity>?,
+    enabled: Boolean,
+    onDelete: (MerchantRuleEntity) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PennyBottomSheet(onDismiss = onDismiss, title = "Merchant rules", testTag = "merchant_rules_sheet") {
+        if (rules.isNullOrEmpty()) {
+            Footnote(merchantRuleCount(rules))
+        }
+        PennyGroup {
+            rules.orEmpty().forEachIndexed { index, rule ->
+                PennyRow(
+                    title = rule.normalizedProviderMerchant,
+                    supporting = rule.category + rule.merchantOverride?.let { " · Display: $it" }.orEmpty(),
+                    trailing = {
+                        PennyIconButton(
+                            PennyIcons.Delete,
+                            "Delete rule ${rule.normalizedProviderMerchant}",
+                            { onDelete(rule) },
+                            enabled = enabled,
+                            testTag = "delete_merchant_rule_$index",
+                        )
+                    },
+                    testTag = "merchant_rule_$index",
+                )
+            }
+        }
+        Footnote("Deleting a rule does not rewrite historical transactions.")
+    }
+}
+
+private fun merchantRuleCount(rules: List<MerchantRuleEntity>?): String =
+    when (rules?.size) {
+        null -> "Loading saved rules…"
+        0 -> "No saved merchant rules"
+        1 -> "1 rule"
+        else -> "${rules.size} rules"
+    }
 
 private fun automaticSyncFrequencyLabel(count: Int): String = "$count ${if (count == 1) "sync" else "syncs"} per day"
 
