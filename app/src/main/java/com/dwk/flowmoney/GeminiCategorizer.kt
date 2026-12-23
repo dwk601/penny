@@ -107,9 +107,14 @@ private fun categorySchema(typeName: (String) -> String): JSONObject {
         .put("required", JSONArray().put("items"))
 }
 
+/**
+ * The usable labels by ref. An invented label, an unknown ref or a repeated ref is left out, or makes a
+ * [strict] answer fail. "Other" is a valid answer that labels nothing.
+ */
 internal fun parseCategories(
     body: String,
     items: List<GeminiCategorizationItem>,
+    strict: Boolean = false,
 ): Map<Int, String> {
     val known = items.associateBy { it.ref }
     return try {
@@ -124,19 +129,30 @@ internal fun parseCategories(
                 .filterNot { it.optBoolean("thought") }
                 .joinToString("") { it.optString("text") }
         val entries = JSONObject(text).getJSONArray("items")
-        (0 until entries.length())
-            .map(entries::getJSONObject)
-            .groupBy { it.getInt("ref") }
-            .mapNotNull { (ref, answers) ->
-                val item = known[ref] ?: return@mapNotNull null
-                val category = answers.singleOrNull()?.getString("category") ?: return@mapNotNull null
-                val canonical = item.categories.firstOrNull { it.equals(category, ignoreCase = true) }
-                if (canonical == null || canonical == "Other") null else ref to canonical
-            }.toMap()
+        val valid =
+            (0 until entries.length())
+                .map(entries::getJSONObject)
+                .groupBy({ it.typed<Int>("ref") }, { it.typed<String>("category") })
+                .mapNotNull { (ref, answers) ->
+                    val answer = answers.singleOrNull()
+                    known[ref]?.categories?.firstOrNull { it.equals(answer, ignoreCase = true) }?.let { ref to it }
+                }.toMap()
+        val usable =
+            if (strict) {
+                entries.length() == items.size && valid.size == items.size
+            } else {
+                valid.isNotEmpty() || items.isEmpty()
+            }
+        if (!usable) throw GeminiException(GeminiFailure.BAD_RESPONSE)
+        valid.filterValues { it != "Other" }
     } catch (_: JSONException) {
         throw GeminiException(GeminiFailure.BAD_RESPONSE)
     }
 }
+
+/** `getInt` and `getString` would convert 1.5 to 1 and 1 to "1". */
+private inline fun <reified T> JSONObject.typed(name: String): T =
+    get(name) as? T ?: throw GeminiException(GeminiFailure.BAD_RESPONSE)
 
 private val PROBE_ITEM =
     GeminiCategorizationItem(
@@ -157,12 +173,14 @@ internal class GeminiClient(
         apiKey: String,
         items: List<GeminiCategorizationItem>,
         modelId: String = DEFAULT_GEMINI_MODEL.id,
+        strict: Boolean = false,
     ): Map<Int, String> =
         withContext(Dispatchers.IO) {
             val body = buildRequestBody(items, modelId).toByteArray(StandardCharsets.UTF_8)
             parseCategories(
                 request(URL("$MODELS_ENDPOINT/$modelId:generateContent"), apiKey, body, RESPONSE_BODY_LIMIT),
                 items,
+                strict,
             )
         }
 
@@ -171,9 +189,7 @@ internal class GeminiClient(
         apiKey: String,
         modelId: String,
     ) {
-        if (categorize(apiKey, listOf(PROBE_ITEM), modelId).isEmpty()) {
-            throw GeminiException(GeminiFailure.BAD_RESPONSE)
-        }
+        categorize(apiKey, listOf(PROBE_ITEM), modelId, strict = true)
     }
 
     suspend fun listModels(apiKey: String): List<GeminiModel> =

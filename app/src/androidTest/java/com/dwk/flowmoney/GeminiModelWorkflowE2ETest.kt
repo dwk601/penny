@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -165,6 +166,8 @@ class GeminiModelWorkflowE2ETest {
                 Reply(503, "{}") to GeminiFailure.SERVICE,
                 Reply(200, "not json") to GeminiFailure.BAD_RESPONSE,
                 Reply(200, answer("Spaceships")) to GeminiFailure.BAD_RESPONSE,
+                Reply(200, reply("""{"ref":1,"category":"Groceries"},{"ref":2,"category":"Food"}""")) to GeminiFailure.BAD_RESPONSE,
+                Reply(200, reply("""{"ref":1.5,"category":"Groceries"}""")) to GeminiFailure.BAD_RESPONSE,
                 Reply(200, "x".repeat(300 * 1024)) to GeminiFailure.BAD_RESPONSE,
                 Reply(200, "", bytes = byteArrayOf(0xC3.toByte(), 0x28)) to GeminiFailure.BAD_RESPONSE,
                 Reply(200, "", offline = true) to GeminiFailure.NETWORK,
@@ -263,6 +266,59 @@ class GeminiModelWorkflowE2ETest {
                 assertNull(db.transactionDao().getAll().single { it.id == "second" }.reviewedAtEpochMillis)
                 assertEquals("gemini-helium", GeminiModelStore(context).load().current.id)
                 assertEquals(1, changes)
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun aRunThatOutlivesItsKeyOrModelWritesNothing() =
+        runBlocking {
+            val db = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            val changes =
+                listOf<Pair<(GeminiSettingsController) -> Unit, () -> Boolean>>(
+                    { settings: GeminiSettingsController -> settings.removeKey() } to { keyStore.read() == null },
+                    { settings: GeminiSettingsController -> settings.saveKey(OTHER_API_KEY) } to { keyStore.read() == OTHER_API_KEY },
+                    { settings: GeminiSettingsController -> settings.switchBack(HELIUM) } to { GeminiModelStore(context).load().current == HELIUM },
+                )
+            try {
+                val waiting = purchase("waiting")
+                db.transactionDao().upsert(waiting)
+                changes.forEach { (change, changed) ->
+                    listOf(Reply(200, answer("Groceries")), Reply(429, "{}")).forEach { late ->
+                        reset()
+                        keyStore.save(API_KEY)
+                        val controller = controller()
+                        val status = GeminiRunStatusStore(context)
+                        val started = CountDownLatch(1)
+                        val release = CountDownLatch(1)
+                        respond = {
+                            started.countDown()
+                            release.await(10, TimeUnit.SECONDS)
+                            late
+                        }
+                        val run =
+                            async(Dispatchers.IO) {
+                                runCatching {
+                                    GeminiAutoCategorizer(
+                                        db = db,
+                                        readApiKey = { keyStore.read() },
+                                        requestCategories = { key, items, model -> client.categorize(key, items, model) },
+                                        status = status,
+                                        models = GeminiModelStore(context),
+                                    ).categorizeOneChunk()
+                                }
+                            }
+                        assertTrue(started.await(10, TimeUnit.SECONDS))
+                        compose.runOnUiThread { change(controller) }
+                        compose.waitUntil(10_000, changed)
+                        release.countDown()
+
+                        assertEquals(if (late.status == 200) 0 else null, run.await().getOrNull())
+                        assertEquals(listOf(waiting), db.transactionDao().getAll())
+                        assertEquals(GeminiRunStatus(), status.load())
+                    }
+                }
             } finally {
                 db.close()
             }
@@ -393,8 +449,10 @@ class GeminiModelWorkflowE2ETest {
             vararg models: JSONObject,
         ): String = JSONObject().put("models", JSONArray(models.toList())).putOpt("nextPageToken", token).toString()
 
-        fun answer(category: String): String {
-            val text = """{"items":[{"ref":1,"category":"$category"}]}"""
+        fun answer(category: String): String = reply("""{"ref":1,"category":"$category"}""")
+
+        fun reply(items: String): String {
+            val text = """{"items":[$items]}"""
             val content = JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))
             return JSONObject()
                 .put("candidates", JSONArray().put(JSONObject().put("content", content).put("finishReason", "STOP")))

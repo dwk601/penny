@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
@@ -81,7 +80,6 @@ internal class GeminiSettingsController(
     private val mutableState = MutableStateFlow(GeminiSettingsState())
     val state: StateFlow<GeminiSettingsState> = mutableState.asStateFlow()
 
-    private val keyMutex = Mutex()
     private var listJob: Job? = null
     private var probeJob: Job? = null
 
@@ -148,24 +146,25 @@ internal class GeminiSettingsController(
     /** Saves one of [GeminiSettingsState.switchBackModels] without any request. */
     fun switchBack(model: GeminiModel) {
         probeJob?.cancel()
-        save(model)
+        scope.launch { save(model) }
     }
 
-    private fun save(model: GeminiModel) {
-        modelStore.select(model)
-        statusStore.clear()
-        mutableState.update {
-            it.copy(
-                selection = modelStore.load(),
-                candidate = GeminiCandidate.Saved(model),
-                lastRun = statusStore.load(),
-            )
+    private suspend fun save(model: GeminiModel) =
+        geminiConfigurationLock.withLock {
+            modelStore.select(model)
+            statusStore.clear()
+            mutableState.update {
+                it.copy(
+                    selection = modelStore.load(),
+                    candidate = GeminiCandidate.Saved(model),
+                    lastRun = statusStore.load(),
+                )
+            }
         }
-    }
 
     /** Waits for a pending key change so a request never goes out with the old key. */
     private suspend fun readKey(): String =
-        keyMutex.withLock { withContext(Dispatchers.IO) { keyStore.read() } }
+        geminiConfigurationLock.withLock { withContext(Dispatchers.IO) { keyStore.read() } }
             ?: throw GeminiException(GeminiFailure.INVALID_KEY)
 
     private fun changeKey(
@@ -180,10 +179,12 @@ internal class GeminiSettingsController(
             it.copy(keyError = null, models = GeminiModelList.NotLoaded, candidate = null)
         }
         scope.launch {
-            keyMutex.withLock {
+            geminiConfigurationLock.withLock {
                 try {
-                    withContext(Dispatchers.IO) { change() }
-                    statusStore.clear()
+                    withContext(Dispatchers.IO) {
+                        change()
+                        statusStore.clear()
+                    }
                     mutableState.update { it.copy(keySaved = saved, lastRun = GeminiRunStatus()) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled

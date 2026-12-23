@@ -1,6 +1,7 @@
 package com.dwk.flowmoney
 
 import android.content.Context
+import kotlinx.coroutines.sync.Mutex
 import org.json.JSONObject
 import java.io.IOException
 
@@ -86,6 +87,12 @@ internal fun parseModelPage(body: String): GeminiModelPage =
     } catch (_: org.json.JSONException) {
         throw GeminiException(GeminiFailure.BAD_RESPONSE)
     }
+
+/**
+ * Held while the key or model changes, and while a categorization run commits its outcome. A run that
+ * started with another key or model therefore writes nothing.
+ */
+internal val geminiConfigurationLock = Mutex()
 
 internal data class GeminiModelSelection(
     val current: GeminiModel = DEFAULT_GEMINI_MODEL,

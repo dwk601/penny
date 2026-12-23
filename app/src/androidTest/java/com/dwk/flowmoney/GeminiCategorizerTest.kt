@@ -129,7 +129,7 @@ class GeminiCategorizerTest {
 
     @Test
     fun parseCategoriesDropsInventedLabelsCrossFlowLabelsUnknownRefsAndOther() {
-        val items = listOf(item(ref = 1, isExpense = true), item(ref = 2, isExpense = true))
+        val items = (1..4).map { item(ref = it, isExpense = true) }
 
         val parsed =
             parseCategories(
@@ -138,16 +138,22 @@ class GeminiCategorizerTest {
                     {"items":[
                       {"ref":1,"category":"Spaceships"},
                       {"ref":2,"category":"Salary"},
-                      {"ref":3,"category":"Food"},
-                      {"ref":1,"category":"Other"}
+                      {"ref":9,"category":"Food"},
+                      {"ref":1,"category":"Food"},
+                      {"ref":3,"category":"Other"},
+                      {"ref":4,"category":"Coffee"}
                     ]}
                     """.trimIndent(),
                 ),
                 items,
             )
 
-        // An invented label, an income label on an expense row, an out-of-range ref, and "Other" are all dropped.
-        assertEquals(emptyMap<Int, String>(), parsed)
+        // A repeated ref, an income label on an expense row, an unknown ref, and "Other" are all dropped.
+        assertEquals(mapOf(4 to "Coffee"), parsed)
+        assertEquals(
+            emptyMap<Int, String>(),
+            parseCategories(response("""{"items":[{"ref":3,"category":"Other"}]}"""), items),
+        )
     }
 
     @Test
@@ -164,6 +170,14 @@ class GeminiCategorizerTest {
             """{"candidates":[]}""",
             response("{\"items\":\"nope\"}"),
             response("still not json"),
+            response("""{"items":[]}"""),
+            response("""{"items":[{"ref":1.5,"category":"Groceries"}]}"""),
+            response("""{"items":[{"ref":1.0,"category":"Groceries"}]}"""),
+            response("""{"items":[{"ref":"1","category":"Groceries"}]}"""),
+            response("""{"items":[{"ref":1,"category":7}]}"""),
+            response("""{"items":[{"ref":2,"category":"Groceries"}]}"""),
+            response("""{"items":[{"ref":1,"category":"Spaceships"}]}"""),
+            response("""{"items":[{"ref":1,"category":"Groceries"},{"ref":1,"category":"Food"}]}"""),
             truncated.toString(),
         ).forEach { body ->
             val failure = assertThrows(body, GeminiException::class.java) { parseCategories(body, items) }
