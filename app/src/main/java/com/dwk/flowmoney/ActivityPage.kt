@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -60,15 +61,18 @@ internal data class TransactionDayGroup(
     val receivedCents: Long,
 )
 
-internal fun transactionDayGroups(transactions: List<Transaction>): List<TransactionDayGroup> {
+internal fun transactionDayGroups(
+    transactions: List<Transaction>,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): List<TransactionDayGroup> {
     // Neighbours usually share a day, so its bounds save a calendar conversion per row.
     var date = LocalDate.MIN
     var instants = LongRange.EMPTY
     return transactions
         .groupBy {
             if (it.occurredAtEpochMillis !in instants) {
-                date = it.localDate()
-                instants = epochMillisBetween(date, date.plusDays(1))
+                date = it.localDate(zoneId)
+                instants = epochMillisBetween(date, date.plusDays(1), zoneId)
             }
             date
         }
@@ -82,6 +86,7 @@ internal fun transactionDayGroups(transactions: List<Transaction>): List<Transac
             )
         }
 }
+
 /** One item of the Activity list. */
 internal sealed interface ActivityEntry {
     data class Day(
@@ -97,9 +102,13 @@ internal sealed interface ActivityEntry {
 
 internal class ActivityResults(
     val matches: List<Transaction>,
+    private val zone: ZoneId,
+    private val filtered: Boolean,
 ) {
+    val summary: String by lazy { transactionSummary(matches, filtered) }
+
     val entries: List<ActivityEntry> by lazy {
-        transactionDayGroups(matches).flatMap { group ->
+        transactionDayGroups(matches, zone).flatMap { group ->
             listOf(ActivityEntry.Day(group)) +
                 group.transactions.mapIndexed { index, transaction ->
                     ActivityEntry.Row(transaction, first = index == 0, last = index == group.transactions.lastIndex)
@@ -108,12 +117,14 @@ internal class ActivityResults(
     }
 }
 
-/** What Activity derives from the whole history, kept while the history is the same. */
+/** What Activity derives from the whole history, kept while the history and [day] are the same. */
 internal class ActivityIndex(
     private val transactions: List<Transaction>,
+    val day: ReportingDay,
+    /** Independent of the day, so it can outlive this index. */
+    private val searchTexts: TransactionSearchTexts = TransactionSearchTexts(transactions),
 ) {
-    private val everything = ActivityResults(transactions)
-    private val searchTexts = TransactionSearchTexts(transactions)
+    private val everything = ActivityResults(transactions, day.zone, filtered = false)
 
     /** Searched within a frame. */
     val isSmall = transactions.size <= 2_000
@@ -122,13 +133,18 @@ internal class ActivityIndex(
         if (filter == TransactionFilter()) {
             everything
         } else {
-            ActivityResults(TransactionFilters.apply(transactions, filter, searchTexts = searchTexts))
+            ActivityResults(
+                TransactionFilters.apply(transactions, filter, day.today, day.zone, searchTexts),
+                day.zone,
+                filtered = true,
+            )
         }
 
     /** Does the slow first-time work before a tap or a keystroke needs it. */
     suspend fun prepare() =
         withContext(Dispatchers.Default) {
             everything.entries
+            everything.summary
             if (transactions.isNotEmpty()) searchTexts[0]
         }
 }
@@ -142,7 +158,13 @@ private fun activityResults(
     if (index.isSmall) return remember(index, filter) { index.results(filter) }
     var results by remember { mutableStateOf(index.results(filter)) }
     LaunchedEffect(index, filter) {
-        results = withContext(Dispatchers.Default) { index.results(filter).also { it.entries } }
+        results =
+            withContext(Dispatchers.Default) {
+                index.results(filter).also {
+                    it.entries
+                    it.summary
+                }
+            }
     }
     return results
 }
@@ -156,20 +178,21 @@ internal fun ActivityScreen(
     modifier: Modifier = Modifier,
 ) {
     val transactions = state.transactions
+    val day = state.index.day
     val filter = state.filter
     val currentFilter by rememberUpdatedState(filter)
     fun change(update: (TransactionFilter) -> TransactionFilter) = actions.changeFilter(update(currentFilter))
     var viewMode by rememberSaveable { mutableStateOf(TransactionViewMode.List) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val options by remember(transactions, state.accounts) { lazy { filterOptions(state) } }
+    val options by remember(transactions, state.accounts, day) { lazy { filterOptions(state) } }
     val geocoder =
         remember(context) {
             PlaceGeocoder(dao = FlowMoneyDatabase.get(context).placeGeocodeDao(), context = context)
         }
     val results = activityResults(state.index, filter)
     val filtered = results.matches
-    val chips = activeFilterChips(filter, state.accounts)
+    val chips = activeFilterChips(filter, state.accounts, day.today)
     val filterCount = activeFilterCount(filter)
 
     LaunchedEffect(filter, transactions, state.accounts) {
@@ -216,14 +239,15 @@ internal fun ActivityScreen(
         if (chips.isNotEmpty()) {
             item { ActiveFilterChips(chips, ::change) }
         }
-        if (filtered.isNotEmpty() && (filterCount > 0 || filter.where.isNotBlank())) {
-            item { FoundSummary(filtered) }
+        if (filtered.isNotEmpty()) {
+            item { ActivitySummary(results.summary) }
         }
         when {
             viewMode == TransactionViewMode.Map ->
                 item {
                     TransactionMap(
                         transactions = filtered,
+                        day = day,
                         geocoder = geocoder,
                         onEdit = actions.editTransaction,
                         suggestions = state.suggestions,
@@ -263,10 +287,11 @@ internal fun ActivityScreen(
                     contentType = { it::class },
                 ) { entry ->
                     when (entry) {
-                        is ActivityEntry.Day -> ActivityDayHeader(entry.group)
+                        is ActivityEntry.Day -> ActivityDayHeader(entry.group, day.today)
                         is ActivityEntry.Row ->
                             SwipeTransactionRow(
                                 transaction = entry.transaction,
+                                day = day,
                                 onEdit = { actions.editTransaction(entry.transaction) },
                                 onDelete = { actions.deleteTransaction(entry.transaction) },
                                 first = entry.first,
@@ -282,6 +307,7 @@ internal fun ActivityScreen(
         FilterSheet(
             filter = filter,
             options = options,
+            today = day.today,
             matches = filtered.size,
             change = ::change,
             onDismiss = { showFilters = false },
@@ -303,7 +329,7 @@ private data class FilterOptions(
 private fun filterOptions(state: ActivityState): FilterOptions {
     val rows = state.transactions
     return FilterOptions(
-        months = transactionDayGroups(rows).map { YearMonth.from(it.date) }.distinct().sortedDescending(),
+        months = transactionDayGroups(rows, state.index.day.zone).map { YearMonth.from(it.date) }.distinct().sortedDescending(),
         categories = TransactionFilters.rankedCategories(rows),
         hasUncategorized = rows.any { it.reportingSpendingCategory() == CategoryKey.Uncategorized },
         accounts = TransactionFilters.accountOptions(state.accounts),
@@ -326,12 +352,13 @@ private class ActiveFilterChip(
 private fun activeFilterChips(
     filter: TransactionFilter,
     accounts: List<SimpleFinAccountEntity>,
+    today: LocalDate,
 ): List<ActiveFilterChip> =
     listOfNotNull(
         filter.type.takeIf { it != TransactionTypeFilter.All }?.let { type ->
             ActiveFilterChip("type", type.label) { it.copy(type = TransactionTypeFilter.All) }
         },
-        filter.month?.let { month -> ActiveFilterChip("month", monthChipLabel(month)) { it.copy(month = null) } },
+        filter.month?.let { month -> ActiveFilterChip("month", monthChipLabel(month, today)) { it.copy(month = null) } },
         filter.time.takeIf { it != TransactionTimeFilter.All }?.let { time ->
             ActiveFilterChip("period", time.chipLabel) { it.copy(time = TransactionTimeFilter.All) }
         },
@@ -381,6 +408,7 @@ private const val PrimaryCategoryChips = 8
 private fun FilterSheet(
     filter: TransactionFilter,
     options: FilterOptions,
+    today: LocalDate,
     matches: Int,
     change: ((TransactionFilter) -> TransactionFilter) -> Unit,
     onDismiss: () -> Unit,
@@ -402,7 +430,7 @@ private fun FilterSheet(
                         change { it.copy(month = null) }
                     }
                     months.forEach { month ->
-                        FilterChoice(monthChipLabel(month), filter.month == month, "transaction_month_filter_$month") {
+                        FilterChoice(monthChipLabel(month, today), filter.month == month, "transaction_month_filter_$month") {
                             change { it.copy(month = month, time = TransactionTimeFilter.All) }
                         }
                     }
@@ -733,17 +761,30 @@ private fun ActiveFilterChips(
     }
 }
 
-/** "$12.00 spent", with the income if there is any; transfers count as neither. */
-internal fun flowTotals(transactions: List<Transaction>): String {
+/** "2 transactions, $12.00 spent, $5.00 income, 1 transfer not counted", without the parts that are zero. */
+internal fun transactionSummary(
+    transactions: List<Transaction>,
+    filtered: Boolean = false,
+): String {
+    fun counted(
+        count: Int,
+        noun: String,
+    ) = "${"%,d".format(Locale.US, count)} $noun" + if (count == 1) "" else "s"
     val metrics = DashboardAnalytics.metrics(transactions)
-    return "${MoneyFormatter.formatUsd(metrics.spentCents)} spent" +
-        if (metrics.incomeCents > 0) ", ${MoneyFormatter.formatUsd(metrics.incomeCents)} income" else ""
+    val count = metrics.transactionCount
+    val transfers = transactions.size - count
+    return listOfNotNull(
+        if (filtered) "${"%,d".format(Locale.US, count)} found" else counted(count, "transaction"),
+        "${MoneyFormatter.formatUsd(metrics.spentCents)} spent",
+        "${MoneyFormatter.formatUsd(metrics.incomeCents)} income".takeIf { metrics.incomeCents > 0 },
+        "${counted(transfers, "transfer")} not counted".takeIf { transfers > 0 },
+    ).joinToString(", ")
 }
 
 @Composable
-private fun FoundSummary(filtered: List<Transaction>) {
+private fun ActivitySummary(text: String) {
     Text(
-        text = remember(filtered) { "${"%,d".format(Locale.US, filtered.size)} found, ${flowTotals(filtered)}" },
+        text = text,
         modifier =
             Modifier
                 .padding(start = 4.dp, top = 12.dp)
@@ -756,7 +797,10 @@ private fun FoundSummary(filtered: List<Transaction>) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActivityDayHeader(group: TransactionDayGroup) {
+private fun ActivityDayHeader(
+    group: TransactionDayGroup,
+    today: LocalDate,
+) {
     val style = MaterialTheme.typography.titleSmall
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     FlowRow(
@@ -772,7 +816,7 @@ private fun ActivityDayHeader(group: TransactionDayGroup) {
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = dayName(group.date),
+            text = dayName(group.date, today),
             modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
             fontSize = 18.sp,
@@ -837,7 +881,7 @@ private fun NoTransactions(
 /** "Dec", or "Dec 2025" for another year. */
 internal fun monthChipLabel(
     month: YearMonth,
-    today: LocalDate = LocalDate.now(),
+    today: LocalDate,
 ): String = month.format(if (month.year == today.year) ChipMonthFormatter else ChipMonthYearFormatter)
 
 private val ChipMonthFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)

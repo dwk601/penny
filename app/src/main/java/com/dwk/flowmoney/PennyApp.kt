@@ -747,7 +747,7 @@ internal fun FlowMoneyApp(
 
     val openSettings = { openRoute(PennyRoute.Settings) }
     val openReview = { openRoute(PennyRoute.Review) }
-    val openCategory = { category: CategoryKey, month: YearMonth -> openRoute(PennyRoute.CategoryDetail(category, month)) }
+    val openCategory = { category: CategoryKey, month: YearMonth, range: ChartRangeMode? -> openRoute(PennyRoute.CategoryDetail(category, month, range)) }
     val openLimit = { target: BudgetTarget -> limitTarget = (target as? BudgetTarget.Category)?.name.orEmpty() }
     val syncHealth = syncHealthUiState(uiState.simpleFin, dataOperation, syncHealthNow)
     val settingsActions =
@@ -944,7 +944,8 @@ internal fun FlowMoneyApp(
 
     val canAddWidget = remember(context) { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
     val openNewTransaction = { openQuickAdd(null) }
-    val activityIndex = remember(uiState.sortedTransactions) { ActivityIndex(uiState.sortedTransactions) }
+    val searchTexts = remember(uiState.sortedTransactions) { TransactionSearchTexts(uiState.sortedTransactions) }
+    val activityIndex = remember(searchTexts, uiState.day) { ActivityIndex(uiState.sortedTransactions, uiState.day, searchTexts) }
     LaunchedEffect(activityIndex) { activityIndex.prepare() }
     val stateHolder = rememberSaveableStateHolder()
     val liveStateKeys = navigationState.stack.map(PennyRoute::encode)
@@ -981,6 +982,7 @@ internal fun FlowMoneyApp(
                             HomeScreen(
                                 state =
                                     HomeState(
+                                        day = uiState.day,
                                         overview = uiState.overview,
                                         budget = uiState.budget,
                                         simpleFin = uiState.simpleFin,
@@ -1035,10 +1037,12 @@ internal fun FlowMoneyApp(
                             InsightsScreen(
                                 state =
                                     InsightsState(
+                                        day = uiState.day,
                                         transactions = uiState.sortedTransactions,
                                         rangeTransactions = uiState.rangeTransactions,
                                         metrics = uiState.metrics,
                                         dailySpending = uiState.dailySpending,
+                                        rangeCategories = uiState.rangeCategories,
                                         dateRange = uiState.dateRange,
                                         chartRangeMode = uiState.chartRangeMode,
                                         selectedMonth = uiState.selectedMonth,
@@ -1062,6 +1066,7 @@ internal fun FlowMoneyApp(
                     ReviewScreen(
                         state =
                             ReviewState(
+                                day = uiState.day,
                                 queue = uiState.overview.review,
                                 suggestions = uiState.overview.suggestions,
                                 history = uiState.suggestionHistory,
@@ -1104,7 +1109,7 @@ internal fun FlowMoneyApp(
                     )
                 is PennyRoute.CategoryDetail ->
                     CategoryDetailScreen(
-                        state = CategoryDetailState(pushed.category, pushed.month, uiState.sortedTransactions, uiState.budget, uiState.overview.suggestions),
+                        state = CategoryDetailState(uiState.day, pushed.category, pushed.month, pushed.range, uiState.sortedTransactions, uiState.budget, uiState.overview.suggestions),
                         actions =
                             CategoryDetailActions(
                                 back = ::goBack,
@@ -1131,7 +1136,7 @@ internal fun FlowMoneyApp(
                     openTransactions = {
                         limitTarget = null
                         if (target is BudgetTarget.Category) {
-                            openCategory(CategoryKey.Named(target.name), uiState.budget.month)
+                            openCategory(CategoryKey.Named(target.name), uiState.budget.month, null)
                         } else {
                             openActivity(TransactionFilter(time = TransactionTimeFilter.Month, type = TransactionTypeFilter.Expense))
                         }

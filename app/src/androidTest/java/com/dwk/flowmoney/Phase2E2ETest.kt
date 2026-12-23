@@ -129,6 +129,21 @@ class Phase2E2ETest {
     }
 
     @Test
+    fun importedRowShowsItsAccountInTheEditorWithoutGainingAnAccountKey() {
+        val original = transaction(id = "csv:imported", merchant = "Imported Cafe", accountName = "Invented Savings").copy(reviewedAtEpochMillis = 1)
+        seed(original)
+        composeRule.onNodeWithTag("tab_activity").performClick()
+        waitForMerchant(original.merchant)
+        composeRule.onNodeWithTag("transaction_content_${original.id}").performClick()
+        scrollEditorTo("more_details_toggle").assertTextContains("Invented Savings", substring = true)
+        composeRule.onNodeWithTag("note_field").performTextReplacement("Edited note")
+        closeKeyboard()
+        composeRule.onNodeWithTag("save_transaction_button").performClick()
+        awaitRows { it.singleOrNull()?.note == "Edited note" }
+        assertEquals(original.copy(note = "Edited note"), rows().single())
+    }
+
+    @Test
     fun rapidAmountDigitsAccumulateWithoutBeingDropped() {
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         val one =

@@ -42,18 +42,21 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class MainUiState(
     val isLoading: Boolean = true,
+    val day: ReportingDay = ReportingDay.now(),
     val sortedTransactions: List<Transaction> = emptyList(),
     val rangeTransactions: List<Transaction> = emptyList(),
     val metrics: DashboardMetrics = DashboardMetrics(spentCents = 0, incomeCents = 0, transactionCount = 0),
-    val dateRange: DashboardDateRange = DashboardAnalytics.rangeFor(ChartRangeMode.Week, YearMonth.now()),
+    val dateRange: DashboardDateRange = DashboardAnalytics.rangeFor(ChartRangeMode.Week, YearMonth.from(day.today), day.today),
     val chartRangeMode: ChartRangeMode = ChartRangeMode.Week,
-    val selectedMonth: YearMonth = YearMonth.now(),
-    val availableMonths: List<YearMonth> = listOf(YearMonth.now()),
+    val selectedMonth: YearMonth = YearMonth.from(day.today),
+    val availableMonths: List<YearMonth> = listOf(YearMonth.from(day.today)),
     val dailySpending: List<DailySpend> = emptyList(),
+    /** Spending by category over [dateRange], largest first. */
+    val rangeCategories: List<CategoryTotal> = DashboardAnalytics.categoryTotals(rangeTransactions, limit = Int.MAX_VALUE),
     val suggestionHistory: TransactionSuggestionHistory = TransactionSuggestionHistory.Empty,
-    val overview: OverviewSnapshot = ReportingIndex(sortedTransactions).overview(selectedMonth, LocalDate.now()),
+    val overview: OverviewSnapshot = ReportingIndex(sortedTransactions, day.zone).overview(selectedMonth, day.today),
     val budget: BudgetSnapshot =
-        BudgetAnalytics.snapshot(emptyList(), sortedTransactions, sortedTransactions.lastOrNull()?.occurredAtEpochMillis),
+        BudgetAnalytics.snapshot(emptyList(), sortedTransactions, sortedTransactions.lastOrNull()?.occurredAtEpochMillis, day.today, day.zone),
     val simpleFin: SimpleFinUiState = SimpleFinUiState(),
     /** UI contract: optional correction workload already included in selected-range reporting. */
     val pendingReviewSummary: UnreviewedSpendingSummary = UnreviewedSpendingSummary(spentCents = 0, transactionCount = 0),
@@ -125,7 +128,7 @@ class MainViewModel(
             .transformLatest {
                 while (true) {
                     val now = ZonedDateTime.now()
-                    emit(CalendarDay(now.toLocalDate(), now.zone))
+                    emit(ReportingDay(now.toLocalDate(), now.zone))
                     val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
                     delay(Duration.between(now, midnight).toMillis() + 1)
                 }
@@ -177,6 +180,7 @@ class MainViewModel(
             val ranged = index.range(range)
             MainUiState(
                 isLoading = false,
+                day = day,
                 sortedTransactions = snapshot.sortedTransactions,
                 rangeTransactions = ranged,
                 metrics = DashboardAnalytics.metrics(ranged),
@@ -675,13 +679,8 @@ private data class TransactionSnapshot(
     val suggestionHistory: TransactionSuggestionHistory,
 )
 
-private data class CalendarDay(
-    val today: LocalDate,
-    val zone: ZoneId,
-)
-
 private data class BudgetedSnapshot(
     val transactions: TransactionSnapshot,
-    val day: CalendarDay,
+    val day: ReportingDay,
     val budget: BudgetSnapshot,
 )

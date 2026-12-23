@@ -17,14 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.time.LocalDate
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.abs
-
-private val detailMonthLabel = DateTimeFormatter.ofPattern("MMMM", Locale.US)
-private val detailMonthYearLabel = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
 
 @Composable
 internal fun CategoryDetailScreen(
@@ -35,15 +28,28 @@ internal fun CategoryDetailScreen(
 ) {
     val category = state.category
     val month = state.month
-    val today = state.budget.today
-    val rows =
-        remember(state.transactions, category, month) {
-            state.transactions.inMonth(month).filter { it.reportingSpendingCategory() == category }
+    val (today, zone) = state.day
+    val interval =
+        remember(month, state.range, today) {
+            state.range?.let { DashboardAnalytics.rangeFor(it, month, today) } ?: DashboardAnalytics.monthRange(month, today)
         }
-    val spent = remember(rows, today) { rows.filter { it.localDate() <= today }.sumOf { -it.cents.toLong() } }
+    val rows =
+        remember(state.transactions, category, interval, zone) {
+            state.transactions.within(interval, zone).filter { it.reportingSpendingCategory() == category }
+        }
+    val spent = remember(rows) { rows.sumOf { -it.cents.toLong() } }
+    val compared =
+        remember(month, today, state.range, category) {
+            DashboardAnalytics.comparedRange(month, today).takeIf { state.range == null && category != CategoryKey.Uncategorized }
+        }
     val previousSpent =
-        remember(state.transactions, category, month, today) { previousSpent(state.transactions, category, month, today) }
-    val monthName = month.format(if (month.year == today.year) detailMonthLabel else detailMonthYearLabel)
+        remember(state.transactions, category, compared, zone) {
+            compared
+                ?.let { state.transactions.within(it, zone) }
+                ?.takeIf { it.isNotEmpty() }
+                ?.sumOf { if (it.reportingSpendingCategory() == category) -it.cents.toLong() else 0L }
+        }
+    val period = if (state.range == ChartRangeMode.Week) "the last 7 days" else interval.label
 
     Column(
         modifier.fillMaxSize().padding(contentPadding),
@@ -60,10 +66,10 @@ internal fun CategoryDetailScreen(
         ) {
             item {
                 Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 16.dp)) {
-                    Text("Spent in $monthName", style = MaterialTheme.typography.titleMedium)
+                    Text("Spent in $period", style = MaterialTheme.typography.titleMedium)
                     PennyBigAmount(spent, Modifier.fillMaxWidth(), maxSize = 72.dp, testTag = "category_detail_spent")
-                    if (previousSpent != null) {
-                        val label = DashboardAnalytics.comparisonLabel(month, today)
+                    if (compared != null && previousSpent != null) {
+                        val label = compared.label
                         Text(
                             text =
                                 if (spent == previousSpent) {
@@ -78,7 +84,7 @@ internal fun CategoryDetailScreen(
                     }
                 }
             }
-            if (category is CategoryKey.Named && month == state.budget.month) {
+            if (category is CategoryKey.Named && state.range == null && month == state.budget.month) {
                 item {
                     BudgetRow(
                         title = category.label,
@@ -101,7 +107,7 @@ internal fun CategoryDetailScreen(
                     )
                 }
             }
-            item { PennySectionHeader("Transactions") }
+            item { PennySectionHeader("Transactions", trailing = interval.daysLabel, testTag = "category_detail_interval") }
             if (rows.isEmpty()) {
                 item {
                     if (category == CategoryKey.Uncategorized) {
@@ -109,8 +115,8 @@ internal fun CategoryDetailScreen(
                     } else {
                         PennyEmptyState(
                             categoryIcon(category.label),
-                            "None this month",
-                            "No ${category.label} spending in $monthName.",
+                            if (state.range == null) "None this month" else "None in this period",
+                            "No ${category.label} spending in $period.",
                         )
                     }
                 }
@@ -118,6 +124,7 @@ internal fun CategoryDetailScreen(
             itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
                 SwipeTransactionRow(
                     transaction = row,
+                    day = state.day,
                     onEdit = { actions.editTransaction(row) },
                     onDelete = { actions.deleteTransaction(row) },
                     first = index == 0,
@@ -128,21 +135,4 @@ internal fun CategoryDetailScreen(
             }
         }
     }
-}
-
-/** The same days of the month before; null for Uncategorized or without history that month. */
-private fun previousSpent(
-    transactions: List<Transaction>,
-    category: CategoryKey,
-    month: YearMonth,
-    today: LocalDate,
-): Long? {
-    if (category == CategoryKey.Uncategorized) return null
-    val previous = month.minusMonths(1)
-    val rows = transactions.inMonth(previous)
-    if (rows.isEmpty()) return null
-    val lastDay = if (month == YearMonth.from(today)) today.dayOfMonth else previous.lengthOfMonth()
-    return rows
-        .filter { it.reportingSpendingCategory() == category && it.localDate().dayOfMonth <= lastDay }
-        .sumOf { -it.cents.toLong() }
 }

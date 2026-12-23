@@ -196,6 +196,7 @@ class ColdStartNavigationUiTest {
         val state =
             DashboardNavigationState(selectedTab = DashboardTab.Budgets)
                 .push(PennyRoute.CategoryDetail(CategoryKey.Named("Dining: out"), YearMonth.of(2026, 7)))
+                .push(PennyRoute.CategoryDetail(CategoryKey.Named("Food/Drink: in"), YearMonth.of(2026, 7), ChartRangeMode.Quarter))
                 .push(PennyRoute.CategoryDetail(CategoryKey.Uncategorized, YearMonth.of(2026, 7)))
                 .push(PennyRoute.Review)
         val saved = with(DashboardNavigationStateSaver) { SaverScope { true }.save(state) }!!

@@ -41,7 +41,7 @@ class OverviewFirstE2ETest {
             sample,
             sample.copy(id = "pay", occurredAtEpochMillis = at(today) + 2000, merchant = "Studio North", cents = 384000, category = "Salary", reviewedAtEpochMillis = 1),
             sample.copy(id = "move", occurredAtEpochMillis = at(today) + 1000, merchant = "Card payment", cents = -99000, flowKind = FlowKind.TRANSFER, reviewedAtEpochMillis = 1),
-            sample.copy(id = "cafe", occurredAtEpochMillis = at(today), merchant = "Bloom Coffee", cents = -580),
+            sample.copy(id = "cafe", occurredAtEpochMillis = at(today) + 500, merchant = "Bloom Coffee", cents = -580),
             sample.copy(id = "home", occurredAtEpochMillis = at(first), merchant = "Willow Court", cents = -65000, category = "Home", reviewedAtEpochMillis = 1),
             sample.copy(id = "learn", occurredAtEpochMillis = at(first.minusMonths(1)), cents = -65000, category = "Groceries", reviewedAtEpochMillis = 1),
             sample.copy(id = "rail", occurredAtEpochMillis = at(today.minusDays(today.dayOfMonth / 2L)), merchant = "Metro Loop", cents = -13500, category = "Travel", reviewedAtEpochMillis = 1),

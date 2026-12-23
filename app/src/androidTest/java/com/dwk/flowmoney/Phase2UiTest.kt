@@ -101,6 +101,7 @@ class Phase2UiTest {
         )
         val state = MainUiState(
             isLoading = false,
+            day = ReportingDay(LocalDate.of(2026, 9, 15), java.time.ZoneId.systemDefault()),
             sortedTransactions = listOf(transaction),
             rangeTransactions = listOf(transaction),
             metrics = DashboardMetrics(500, 0, 1),

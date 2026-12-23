@@ -11,6 +11,7 @@ import java.time.ZoneId
  */
 
 internal data class HomeState(
+    val day: ReportingDay,
     val overview: OverviewSnapshot,
     /** Always the current month. */
     val budget: BudgetSnapshot,
@@ -38,7 +39,7 @@ internal data class ActivityState(
     /** Proposed categories of unreviewed rows by transaction ID. */
     val suggestions: Map<String, String> = emptyMap(),
     /** Pass one that outlives the screen, so that opening it does not index the history again. */
-    val index: ActivityIndex = ActivityIndex(transactions),
+    val index: ActivityIndex = ActivityIndex(transactions, ReportingDay.now()),
 )
 
 internal data class ActivityActions(
@@ -76,10 +77,13 @@ internal data class LimitActions(
 )
 
 internal data class InsightsState(
+    val day: ReportingDay,
     val transactions: List<Transaction>,
     val rangeTransactions: List<Transaction>,
     val metrics: DashboardMetrics,
     val dailySpending: List<DailySpend>,
+    /** Spending by category over [dateRange], largest first. */
+    val rangeCategories: List<CategoryTotal>,
     val dateRange: DashboardDateRange,
     val chartRangeMode: ChartRangeMode,
     val selectedMonth: YearMonth,
@@ -94,12 +98,16 @@ internal data class InsightsActions(
     val editTransaction: (Transaction) -> Unit = {},
     val addTransaction: (() -> Unit)? = null,
     val openReview: () -> Unit = {},
-    val openCategory: (CategoryKey, YearMonth) -> Unit = { _, _ -> },
+    /** Opens the category in the month, or over the range that ends with it. */
+    val openCategory: (CategoryKey, YearMonth, ChartRangeMode?) -> Unit = { _, _, _ -> },
 )
 
 internal data class CategoryDetailState(
+    val day: ReportingDay,
     val category: CategoryKey,
     val month: YearMonth,
+    /** Null for the month alone. */
+    val range: ChartRangeMode?,
     /** All transactions, newest first. */
     val transactions: List<Transaction>,
     val budget: BudgetSnapshot,
@@ -116,6 +124,7 @@ internal data class CategoryDetailActions(
 )
 
 internal data class ReviewState(
+    val day: ReportingDay,
     /** Newest first. */
     val queue: List<Transaction>,
     /** Learned or provider categories by transaction ID; absent when there is no real suggestion. */

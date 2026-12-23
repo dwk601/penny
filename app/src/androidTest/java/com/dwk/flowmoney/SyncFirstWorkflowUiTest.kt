@@ -99,6 +99,7 @@ class SyncFirstWorkflowUiTest {
                     onBulkAcceptOther = {},
                     operationBusy = false,
                     modifier = Modifier.fillMaxSize(),
+                    day = ReportingDay(LocalDate.of(2026, 9, 15), ZoneId.systemDefault()),
                 )
             }
         }
@@ -126,8 +127,8 @@ class SyncFirstWorkflowUiTest {
                 .fetchSemanticsNode()
                 .boundsInRoot.top
         assertTrue("newer=$newerTop older=$olderTop", newerTop < olderTop)
-        composeRule.onNodeWithText(dayName(LocalDate.of(2026, 7, 10))).assertIsDisplayed()
-        composeRule.onNodeWithText(dayName(LocalDate.of(2026, 7, 9))).assertIsDisplayed()
+        composeRule.onNodeWithText("Fri, Jul 10").assertIsDisplayed()
+        composeRule.onNodeWithText("Thu, Jul 9").assertIsDisplayed()
     }
 
     @Test
@@ -485,7 +486,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("transaction_filter_sheet").fetchSemanticsNodes().isEmpty() }
         composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters")
         composeRule.onNodeWithTag("transaction_active_filters").assertDoesNotExist()
-        composeRule.onNodeWithTag("transaction_filter_summary").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("1 transaction, \$5.00 spent")
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_brooklyn"))
         composeRule.onNodeWithTag("transaction_content_brooklyn").assertIsDisplayed()
     }
@@ -580,7 +581,7 @@ class SyncFirstWorkflowUiTest {
         composeRule.onNodeWithTag("transaction_filter_summary").assertIsDisplayed().assertTextEquals("1 found, \$5.00 spent")
         composeRule.onNodeWithTag("transaction_active_filters").assertDoesNotExist()
         composeRule.onNodeWithTag("transaction_search_clear").performClick()
-        composeRule.onNodeWithTag("transaction_filter_summary").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("1 transaction, \$5.00 spent")
         composeRule.onNodeWithTag("transaction_search_clear").assertDoesNotExist()
         assertEquals("", composeRule.onNodeWithTag("transaction_where_filter").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
