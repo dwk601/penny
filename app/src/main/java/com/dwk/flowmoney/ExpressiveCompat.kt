@@ -1,6 +1,13 @@
 package com.dwk.flowmoney
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -270,4 +277,51 @@ private class SimpleFinResyncSelectableDates(
     override fun isSelectableDate(utcTimeMillis: Long): Boolean = isPickerDateSelectable(utcTimeMillis, selectableRange)
 
     override fun isSelectableYear(year: Int): Boolean = year in selectableRange.startInclusive.year..selectableRange.lastInclusive.year
+}
+
+/** Modal sheet with the drag handle; [scrollable] is false when [content] scrolls itself. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PennyBottomSheet(
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    scrollable: Boolean = true,
+    horizontalPadding: Dp = 16.dp,
+    testTag: String = "bottom_sheet",
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = modifier.pennyTag(testTag),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = 640.dp,
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+        containerColor = MaterialTheme.colorScheme.background,
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f),
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(vertical = 14.dp)
+                    .size(width = 32.dp, height = 4.dp)
+                    .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp)),
+            )
+        },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(start = horizontalPadding, end = horizontalPadding, bottom = 16.dp),
+        ) {
+            if (title != null) {
+                Text(
+                    text = title,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 12.dp).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            }
+            content()
+        }
+    }
 }

@@ -1,0 +1,179 @@
+package com.dwk.flowmoney
+
+import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
+import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import java.time.LocalDate
+
+class PennyComponentsUiTest {
+    @get:Rule val composeRule = createComposeRule()
+
+    private fun compactLargeText(
+        dark: Boolean,
+        content: @Composable () -> Unit,
+    ) {
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 780.dp))) {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
+                    FlowMoneyTheme(darkTheme = dark) { Column(Modifier.width(360.dp)) { content() } }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun numberPadEntersExactCentsAndAnnouncesThem() {
+        var entry by mutableStateOf(pennyAmountEntry(1_200))
+        composeRule.setContent {
+            FlowMoneyTheme {
+                Column {
+                    PennyAmountDisplay(entry)
+                    PennyNumberPad(onKey = { entry = entry.press(it) })
+                }
+            }
+        }
+        fun tap(vararg keys: String) = keys.forEach { composeRule.onNodeWithTag("key-$it").performClick() }
+        fun assertCents(expected: Long) = composeRule.runOnIdle { assertEquals(expected, entry.cents) }
+
+        tap("0", "0", "7")
+        assertCents(700)
+        tap("dot", "dot", "0", "5", "9")
+        assertCents(705)
+        composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount $7.05")
+        tap("back", "back", "back", "back")
+        assertCents(0)
+        tap("9", "9", "9", "9", "9", "9", "9", "9")
+        assertCents(999_999_900)
+        composeRule.onNodeWithTag("key-back").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun heroAmountAndControlsFitCompactLargeTextInDarkTheme() {
+        compactLargeText(dark = true) {
+            PennyBigAmount(cents = -123_456_789_012, testTag = "hero")
+            PennySegmentedControl(listOf("System", "Light", "Dark"), selectedIndex = 0, onSelect = {})
+            PennyBudgetBar(
+                title = "Entertainment",
+                amount = "$12,345.67 over",
+                amountSupporting = "of $20,000",
+                status = "Over limit",
+                tone = PennyTone.Over,
+                progress = 1f,
+                onClick = {},
+                testTag = "bar",
+            )
+        }
+
+        val hero = composeRule.onNodeWithTag("hero").assertContentDescriptionEquals("-$1,234,567,890.12")
+        val bounds = hero.getUnclippedBoundsInRoot()
+        assertTrue("$bounds", bounds.left >= 0.dp && bounds.right <= 360.dp)
+        composeRule.onNodeWithTag("segment-2").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithText("$12,345.67 over", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("bar").assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+    }
+
+    @Test
+    fun categoryGridKeepsOutsideSelectionVisibleAndSearchesEveryLabel() {
+        var selected by mutableStateOf<String?>("Charity")
+        compactLargeText(dark = false) {
+            PennyCategoryGrid(CategoryCatalog.expenseCategories, selected, onSelect = { selected = it })
+        }
+        val isSelected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+
+        composeRule.onNodeWithTag("category-Food").assertIsDisplayed()
+        composeRule.onNodeWithTag("category-Charity").assert(isSelected)
+        composeRule.onNodeWithTag("category-Debt").assertDoesNotExist()
+        composeRule.onNodeWithTag("category-more").performClick()
+        composeRule.onNodeWithTag("category-search").performTextInput("deb")
+        composeRule.onNodeWithTag("category-option-Debt").performClick()
+
+        composeRule.onNodeWithTag("category-sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("category-Debt").assert(isSelected)
+        composeRule.onNodeWithTag("category-Food").assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals("Debt", selected) }
+    }
+
+    @Test
+    fun calendarChangesMonthAndRejectsDatesPastTheLimit() {
+        val today = LocalDate.of(2026, 3, 15)
+        var picked: LocalDate? = null
+        composeRule.setContent {
+            FlowMoneyTheme {
+                PennyMonthCalendarSheet(today, today, onSelect = { picked = it }, onDismiss = {}, maxDate = today)
+            }
+        }
+
+        composeRule.onNodeWithTag("calendar_next").assertIsNotEnabled()
+        composeRule.onNodeWithTag("day-2026-03-16").assertIsNotEnabled()
+        composeRule.onNodeWithTag("calendar_previous").performClick()
+        composeRule.onNodeWithText("February 2026").assertIsDisplayed()
+        composeRule.onNodeWithTag("day-2026-02-28").assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.runOnIdle { assertEquals(LocalDate.of(2026, 2, 28), picked) }
+    }
+
+    @Test
+    fun displaySettingsPersistAndDriveTheSwitchRow() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val stored = context.getSharedPreferences("penny_preferences", Context.MODE_PRIVATE)
+        val preferences = PennyPreferences.get(context)
+        preferences.setHideWidgetAmounts(false)
+        try {
+            composeRule.setContent {
+                var hidden by remember { mutableStateOf(preferences.settings.value.hideWidgetAmounts) }
+                FlowMoneyTheme {
+                    PennySwitchRow(
+                        title = "Hide amounts",
+                        checked = hidden,
+                        onCheckedChange = {
+                            preferences.setHideWidgetAmounts(it)
+                            hidden = it
+                        },
+                        testTag = "hide",
+                    )
+                }
+            }
+            composeRule.onNodeWithTag("hide").performClick()
+            preferences.setThemeMode(PennyThemeMode.Dark)
+
+            composeRule.runOnIdle {
+                assertEquals(PennySettings(PennyThemeMode.Dark, hideWidgetAmounts = true), preferences.settings.value)
+                assertEquals("Dark", stored.getString("theme_mode", null))
+                assertTrue(stored.getBoolean("hide_widget_amounts", false))
+            }
+        } finally {
+            preferences.setThemeMode(PennyThemeMode.System)
+            preferences.setHideWidgetAmounts(false)
+        }
+    }
+}
