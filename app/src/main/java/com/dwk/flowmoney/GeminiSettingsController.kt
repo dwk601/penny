@@ -53,7 +53,14 @@ internal data class GeminiSettingsState(
     val models: GeminiModelList = GeminiModelList.NotLoaded,
     val candidate: GeminiCandidate? = null,
     val lastRun: GeminiRunStatus = GeminiRunStatus(),
-)
+) {
+    /** Models that already worked, offered without a test so a failing one is never a trap. */
+    val switchBackModels: List<GeminiModel>
+        get() =
+            listOfNotNull(selection.previous, DEFAULT_GEMINI_MODEL)
+                .distinctBy { it.id }
+                .filter { it.id != selection.current.id }
+}
 
 /** Drives the Gemini settings card. Call every method from [scope]'s single thread. */
 internal class GeminiSettingsController(
@@ -118,8 +125,12 @@ internal class GeminiSettingsController(
             }
     }
 
-    /** Tests [model] and saves it only if it answers; also used to switch back. */
+    /** Saves the default model at once; any other is saved only if it answers a test. */
     fun selectModel(model: GeminiModel) {
+        if (model.id == DEFAULT_GEMINI_MODEL.id) {
+            switchBack(model)
+            return
+        }
         probeJob?.cancel()
         mutableState.update { it.copy(candidate = GeminiCandidate.Testing(model)) }
         probeJob =
@@ -130,20 +141,32 @@ internal class GeminiSettingsController(
                     mutableState.update { it.copy(candidate = GeminiCandidate.Failed(model, failure.failure)) }
                     return@launch
                 }
-                modelStore.select(model)
-                statusStore.clear()
-                mutableState.update {
-                    it.copy(
-                        selection = modelStore.load(),
-                        candidate = GeminiCandidate.Saved(model),
-                        lastRun = statusStore.load(),
-                    )
-                }
+                save(model)
             }
     }
 
+    /** Saves one of [GeminiSettingsState.switchBackModels] without any request. */
+    fun switchBack(model: GeminiModel) {
+        probeJob?.cancel()
+        save(model)
+    }
+
+    private fun save(model: GeminiModel) {
+        modelStore.select(model)
+        statusStore.clear()
+        mutableState.update {
+            it.copy(
+                selection = modelStore.load(),
+                candidate = GeminiCandidate.Saved(model),
+                lastRun = statusStore.load(),
+            )
+        }
+    }
+
+    /** Waits for a pending key change so a request never goes out with the old key. */
     private suspend fun readKey(): String =
-        withContext(Dispatchers.IO) { keyStore.read() } ?: throw GeminiException(GeminiFailure.INVALID_KEY)
+        keyMutex.withLock { withContext(Dispatchers.IO) { keyStore.read() } }
+            ?: throw GeminiException(GeminiFailure.INVALID_KEY)
 
     private fun changeKey(
         saved: Boolean,

@@ -172,14 +172,26 @@ class GeminiCategorizerTest {
     }
 
     @Test
-    fun requestUsesStructuredOutputWithoutSamplingAndLimitsThinkingOnlyForHighThinkingModels() {
+    fun theDefaultModelSendsTheSameBytesAsVersion118() {
+        val items = listOf(item(ref = 1, isExpense = true).copy(categories = listOf("Groceries", "Other")))
+        val expected =
+            """{"contents":[{"parts":[{"text":"you are labelling US bank\/credit-card statement lines; the description often carries a store number and CITY STATE; choose exactly one label from the provided list for each item; do not invent labels.\n{\"items\":[{\"ref\":1,\"merchant\":\"TRADER JOES #123\",\"description\":\"TRADER JOES #123 PORTLAND OR\",\"amountDollars\":\"-31.11\",\"accountName\":\"Checking\",\"city\":\"PORTLAND\",\"state\":\"OR\",\"categories\":[\"Groceries\",\"Other\"]}]}"}]}],"generationConfig":{"temperature":0,"responseMimeType":"application\/json","responseSchema":{"type":"OBJECT","properties":{"items":{"type":"ARRAY","items":{"type":"OBJECT","properties":{"ref":{"type":"INTEGER"},"category":{"type":"STRING"}},"required":["ref","category"]}}},"required":["items"]}}}"""
+
+        assertEquals(expected, buildRequestBody(items))
+    }
+
+    @Test
+    fun otherModelsSendTheDocumentedResponseFormatAndLimitHighThinking() {
         val items = listOf(item(ref = 1, isExpense = true))
 
-        val standard = JSONObject(buildRequestBody(items)).getJSONObject("generationConfig")
+        val other = JSONObject(buildRequestBody(items, "gemini-3.8-flash")).getJSONObject("generationConfig")
         val newer = JSONObject(buildRequestBody(items, "gemini-4-neon")).getJSONObject("generationConfig")
 
-        assertEquals("APPLICATION_JSON", standard.getJSONObject("responseFormat").getJSONObject("text").getString("mimeType"))
-        listOf("temperature", "maxOutputTokens", "thinkingConfig").forEach { assertFalse(it, standard.has(it)) }
+        val format = other.getJSONObject("responseFormat").getJSONObject("text")
+        assertEquals("APPLICATION_JSON", format.getString("mimeType"))
+        assertEquals("object", format.getJSONObject("schema").getString("type"))
+        listOf("temperature", "responseMimeType", "responseSchema", "maxOutputTokens", "thinkingConfig")
+            .forEach { assertFalse(it, other.has(it)) }
         assertEquals("low", newer.getJSONObject("thinkingConfig").getString("thinkingLevel"))
     }
 

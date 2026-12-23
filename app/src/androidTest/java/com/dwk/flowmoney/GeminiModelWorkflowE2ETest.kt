@@ -92,6 +92,7 @@ class GeminiModelWorkflowE2ETest {
                     onRemoveKey = controller::removeKey,
                     onLoadModels = controller::loadModels,
                     onSelectModel = controller::selectModel,
+                    onSwitchBack = controller::switchBack,
                 )
             }
         }
@@ -125,16 +126,29 @@ class GeminiModelWorkflowE2ETest {
         }
 
         compose.onNodeWithText("Close").performClick()
+        respond = { Reply(429, "{}") }
+        val sent = requests.size
         compose.onNodeWithText("Switch back to ${DEFAULT_GEMINI_MODEL.name}").performClick()
         awaitText("gemini_model_status", "Now using ${DEFAULT_GEMINI_MODEL.name}.")
         val restored = GeminiModelStore(context).load()
         assertEquals(DEFAULT_GEMINI_MODEL, restored.current)
         assertEquals("gemini-helium", restored.previous?.id)
+        assertEquals(sent, requests.size)
+
+        compose.onNodeWithText("Switch back to Gemini Helium").performClick()
+        awaitText("gemini_model_status", "Now using Gemini Helium.")
+        GeminiRunStatusStore(context).recordFailure(0, GeminiFailure.QUOTA, "gemini-helium")
+        compose.runOnUiThread { controller.load() }
+        awaitText("gemini_key_run_status", "Last run failed")
+        compose.runOnUiThread { controller.selectModel(DEFAULT_GEMINI_MODEL) }
+        assertEquals(restored.current, GeminiModelStore(context).load().current)
+        assertEquals(GeminiRunStatus(), GeminiRunStatusStore(context).load())
+        assertEquals(sent, requests.size)
 
         compose.onNodeWithTag("gemini_key_clear_button").performClick()
         awaitText("gemini_key_status", "no key saved")
         assertNull(keyStore.read())
-        assertEquals(restored, GeminiModelStore(context).load())
+        assertEquals(restored.current, GeminiModelStore(context).load().current)
     }
 
     @Test
@@ -178,27 +192,43 @@ class GeminiModelWorkflowE2ETest {
     }
 
     @Test
-    fun removingTheKeyDiscardsAPendingModelTest() {
-        keyStore.save(API_KEY)
-        val started = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        respond = {
-            started.countDown()
-            release.await(10, TimeUnit.SECONDS)
-            Reply(200, answer("Groceries"))
-        }
+    fun changingOrRemovingTheKeyDiscardsAPendingTestOrListing() {
         val controller = controller()
-        compose.runOnUiThread { controller.selectModel(HELIUM) }
-        assertTrue(started.await(10, TimeUnit.SECONDS))
+        val keyChanges =
+            listOf<Pair<String?, () -> Unit>>(
+                null to { controller.removeKey() },
+                OTHER_API_KEY to { controller.saveKey(OTHER_API_KEY) },
+            )
+        val pendingRequests =
+            listOf<() -> Unit>(
+                { controller.selectModel(HELIUM) },
+                { controller.loadModels() },
+            )
 
-        compose.runOnUiThread { controller.removeKey() }
-        release.countDown()
-        await(controller) { it.keySaved == false }
-        compose.waitUntil(10_000) { requests.single().disconnected }
-        compose.waitForIdle()
+        keyChanges.forEach { (keyAfter, changeKey) ->
+            pendingRequests.forEach { start ->
+                keyStore.save(API_KEY)
+                requests.clear()
+                val started = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                respond = {
+                    started.countDown()
+                    release.await(10, TimeUnit.SECONDS)
+                    Reply(200, answer("Groceries"))
+                }
+                compose.runOnUiThread(start)
+                assertTrue(started.await(10, TimeUnit.SECONDS))
 
-        assertNull(controller.state.value.candidate)
-        assertEquals(GeminiModelSelection(), GeminiModelStore(context).load())
+                compose.runOnUiThread(changeKey)
+                release.countDown()
+                compose.waitUntil(10_000) { keyStore.read() == keyAfter && requests.single().disconnected }
+                compose.waitForIdle()
+
+                assertNull(controller.state.value.candidate)
+                assertEquals(GeminiModelList.NotLoaded, controller.state.value.models)
+                assertEquals(GeminiModelSelection(), GeminiModelStore(context).load())
+            }
+        }
     }
 
     @Test
@@ -328,6 +358,7 @@ class GeminiModelWorkflowE2ETest {
 
     private companion object {
         const val API_KEY = "test-gemini-api-key-fixture"
+        const val OTHER_API_KEY = "test-gemini-api-key-replacement"
         val HELIUM = GeminiModel("gemini-helium", "Gemini Helium")
 
         val firstPage =

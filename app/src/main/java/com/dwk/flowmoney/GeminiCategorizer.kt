@@ -57,37 +57,22 @@ internal fun buildRequestBody(
         )
     }
     val prompt = instruction + "\n" + JSONObject().put("items", itemsJson).toString()
-    val itemSchema =
-        JSONObject()
-            .put("type", "object")
-            .put(
-                "properties",
-                JSONObject()
-                    .put("ref", JSONObject().put("type", "integer"))
-                    .put("category", JSONObject().put("type", "string")),
-            )
-            .put("required", JSONArray().put("ref").put("category"))
-    val schema =
-        JSONObject()
-            .put("type", "object")
-            .put(
-                "properties",
+    val generationConfig =
+        if (modelId == DEFAULT_GEMINI_MODEL.id) {
+            // The request 1.1.8 sends every day; keep it byte for byte.
+            JSONObject()
+                .put("temperature", 0)
+                .put("responseMimeType", "application/json")
+                .put("responseSchema", categorySchema { it.uppercase() })
+        } else {
+            JSONObject().put(
+                "responseFormat",
                 JSONObject().put(
-                    "items",
-                    JSONObject()
-                        .put("type", "array")
-                        .put("items", itemSchema),
+                    "text",
+                    JSONObject().put("mimeType", "APPLICATION_JSON").put("schema", categorySchema { it }),
                 ),
             )
-            .put("required", JSONArray().put("items"))
-    val generationConfig =
-        JSONObject().put(
-            "responseFormat",
-            JSONObject().put(
-                "text",
-                JSONObject().put("mimeType", "APPLICATION_JSON").put("schema", schema),
-            ),
-        )
+        }
     // These models think at "high" by default, which is slow and costly for picking a label.
     if (modelId == "gemini-helium" || modelId.startsWith("gemini-4-")) {
         generationConfig.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
@@ -104,6 +89,22 @@ internal fun buildRequestBody(
         )
         .put("generationConfig", generationConfig)
         .toString()
+}
+
+private fun categorySchema(typeName: (String) -> String): JSONObject {
+    fun typed(type: String) = JSONObject().put("type", typeName(type))
+    val itemSchema =
+        typed("object")
+            .put(
+                "properties",
+                JSONObject()
+                    .put("ref", typed("integer"))
+                    .put("category", typed("string")),
+            )
+            .put("required", JSONArray().put("ref").put("category"))
+    return typed("object")
+        .put("properties", JSONObject().put("items", typed("array").put("items", itemSchema)))
+        .put("required", JSONArray().put("items"))
 }
 
 internal fun parseCategories(

@@ -43,6 +43,7 @@ internal fun GeminiSettings(
     onRemoveKey: () -> Unit,
     onLoadModels: () -> Unit,
     onSelectModel: (GeminiModel) -> Unit,
+    onSwitchBack: (GeminiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val keySaved = state.keySaved
@@ -69,8 +70,7 @@ internal fun GeminiSettings(
             if (keySaved == true) LastRun(state)
             KeyField(state, enabled, onSaveKey, onRemoveKey)
             if (keySaved == true) {
-                val current = state.selection.current
-                Text("Model: ${current.name}")
+                Text("Model: ${state.selection.current.name}")
                 OutlinedButton(
                     onClick = {
                         pickerOpen = true
@@ -79,10 +79,10 @@ internal fun GeminiSettings(
                     enabled = enabled,
                     modifier = Modifier.fillMaxWidth().testTag("gemini_model_row"),
                 ) { Text("Change model") }
-                val previous = state.selection.previous
-                previous?.let { SwitchButton("Switch back to ${it.name}", it, enabled, onSelectModel) }
-                if (current.id != DEFAULT_GEMINI_MODEL.id && previous?.id != DEFAULT_GEMINI_MODEL.id) {
-                    SwitchButton("Use default ${DEFAULT_GEMINI_MODEL.name}", DEFAULT_GEMINI_MODEL, enabled, onSelectModel)
+                state.switchBackModels.forEach { model ->
+                    TextButton(onClick = { onSwitchBack(model) }, enabled = enabled) {
+                        Text("Switch back to ${model.name}")
+                    }
                 }
                 if (!pickerOpen) CandidateStatus(state.candidate)
             }
@@ -175,16 +175,6 @@ private fun KeyField(
 }
 
 @Composable
-private fun SwitchButton(
-    label: String,
-    model: GeminiModel,
-    enabled: Boolean,
-    onSelectModel: (GeminiModel) -> Unit,
-) {
-    TextButton(onClick = { onSelectModel(model) }, enabled = enabled) { Text(label) }
-}
-
-@Composable
 private fun CandidateStatus(candidate: GeminiCandidate?) {
     val announced = Modifier.testTag("gemini_model_status").semantics { liveRegion = LiveRegionMode.Polite }
     when (candidate) {
@@ -216,7 +206,7 @@ private fun ModelPicker(
         title = { Text("Gemini model") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Penny tests a model with a made-up purchase before switching to it.")
+                Text("Penny tests a new model with a made-up purchase before switching to it.")
                 CandidateStatus(state.candidate)
                 when (val list = state.models) {
                     GeminiModelList.NotLoaded -> Unit
