@@ -1,7 +1,10 @@
 package com.dwk.flowmoney
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +30,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -45,6 +50,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -233,13 +239,60 @@ internal fun Long?.toSyncTime(): String =
             .format(ListDateFormatter)
     } ?: "Never"
 
+/**
+ * The list of a screen. It fills the space down to the bottom edge, so that rows fade behind the dock,
+ * and takes the bottom of [insets] as padding, so that the last row scrolls clear of it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun PennyScreenList(
+    insets: PaddingValues,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    content: LazyListScope.() -> Unit,
+) {
+    val direction = LocalLayoutDirection.current
+    val bottom = insets.calculateBottomPadding() + 16.dp
+    val bottomPx = with(LocalDensity.current) { bottom.toPx() }
+    val platformSpec = LocalBringIntoViewSpec.current
+    // A row that takes focus must not stay behind the dock.
+    val aboveDock =
+        remember(platformSpec, bottomPx) {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(
+                    offset: Float,
+                    size: Float,
+                    containerSize: Float,
+                ) = platformSpec.calculateScrollDistance(offset, size, containerSize - bottomPx)
+            }
+        }
+    Box(
+        modifier
+            .fillMaxSize()
+            .padding(
+                start = insets.calculateStartPadding(direction),
+                top = insets.calculateTopPadding(),
+                end = insets.calculateEndPadding(direction),
+            ),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides aboveDock) {
+            LazyColumn(
+                Modifier.widthIn(max = 632.dp).fillMaxSize().testTag(testTag),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottom),
+                content = content,
+            )
+        }
+    }
+}
+
 private val NavigationBreakpoint = 600.dp
 private val FullDockBarWidth = 270.dp
 private val DockFadeHeight = 16.dp
 
 /**
- * Lays out the tab dock or rail, the Add button and the snackbar around [content]. The dock hides
- * on pushed screens, and [content] is given the space they occupy as padding.
+ * Lays out the tab dock or rail, the Add button and the snackbar over [content]. The dock hides
+ * on pushed screens, and [content] is given the space they cover as padding.
  */
 @Composable
 internal fun AdaptiveFlowMoneyShell(

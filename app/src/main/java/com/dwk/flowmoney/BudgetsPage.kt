@@ -8,12 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
@@ -75,87 +72,82 @@ internal fun BudgetsScreen(
             )
         }
     var choosingCategory by rememberSaveable { mutableStateOf(false) }
-    Box(modifier.fillMaxSize().padding(contentPadding), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier.widthIn(max = 632.dp).fillMaxSize().testTag("budgets_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        ) {
-            item {
-                Box(Modifier.heightIn(min = 64.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        "${budgetMonthLabel.format(budget.month)} budgets",
-                        Modifier.semantics { heading() },
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight(650),
-                    )
-                }
-            }
-            item {
+    PennyScreenList(contentPadding, "budgets_list", modifier) {
+        item {
+            Box(Modifier.heightIn(min = 64.dp), contentAlignment = Alignment.CenterStart) {
                 Text(
-                    budgetHeadline(budget),
-                    Modifier.padding(top = 4.dp, bottom = 20.dp).testTag("budgets_headline"),
-                    style = MaterialTheme.typography.displaySmall,
+                    "${budgetMonthLabel.format(budget.month)} budgets",
+                    Modifier.semantics { heading() },
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight(650),
                 )
             }
-            item {
-                val openOverall = { actions.openLimit(BudgetTarget.Overall) }
-                if (overallLimit == null) {
-                    SpentHero(
-                        budget.overall.spentCents,
-                        openOverall,
-                        Modifier.testTag("budget_overall").clip(HeroShape).clickable(role = Role.Button, onClick = openOverall),
-                    )
-                } else {
-                    BudgetRow("Overall", budget.overall, openOverall, prominent = true, testTag = "budget_overall")
-                }
-            }
-            if (budget.uncategorizedCents > 0) {
-                item {
-                    PennyStrip(
-                        title = "${MoneyFormatter.formatUsd(budget.uncategorizedCents)} has no category",
-                        modifier = Modifier.padding(top = 8.dp),
-                        supporting = "Counted overall. Review to add it below.",
-                        onClick = actions.openReview,
-                        testTag = "budgets_review",
-                    )
-                }
-            }
-            budgetGroup(
-                "Needs attention",
-                byUse.filter { it.progress.status == BudgetStatus.Over || it.progress.status == BudgetStatus.Near },
-                actions,
+        }
+        item {
+            Text(
+                budgetHeadline(budget),
+                Modifier.padding(top = 4.dp, bottom = 20.dp).testTag("budgets_headline"),
+                style = MaterialTheme.typography.displaySmall,
             )
-            budgetGroup("On track", byUse.filter { it.progress.status == BudgetStatus.OnTrack }, actions)
-            budgetGroup("No limit", byUse.filter { it.progress.status == BudgetStatus.None }, actions)
+        }
+        item {
+            val openOverall = { actions.openLimit(BudgetTarget.Overall) }
+            if (overallLimit == null) {
+                SpentHero(
+                    budget.overall.spentCents,
+                    openOverall,
+                    Modifier.testTag("budget_overall").clip(HeroShape).clickable(role = Role.Button, onClick = openOverall),
+                )
+            } else {
+                BudgetRow("Overall", budget.overall, openOverall, prominent = true, testTag = "budget_overall")
+            }
+        }
+        if (budget.uncategorizedCents > 0) {
             item {
-                PennyRow(
-                    title = "Add a category limit",
-                    modifier = Modifier.padding(top = 16.dp),
-                    onClick = { choosingCategory = true },
-                    leading = { PennyIconBadge(PennyIcons.Add) },
-                    first = true,
-                    last = true,
-                    testTag = "add_category_limit",
+                PennyStrip(
+                    title = "${MoneyFormatter.formatUsd(budget.uncategorizedCents)} has no category",
+                    modifier = Modifier.padding(top = 8.dp),
+                    supporting = "Counted overall. Review to add it below.",
+                    onClick = actions.openReview,
+                    testTag = "budgets_review",
                 )
             }
-            val limitsSum = budget.categoryLimitsSumCents
-            if (overallLimit != null && limitsSum > 0) {
-                item {
-                    val above = limitsSum > overallLimit
-                    Text(
-                        if (above) {
-                            "Category limits add up to ${formatShortUsd(limitsSum)}, which is " +
-                                "${formatShortUsd(limitsSum - overallLimit)} more than your overall budget."
-                        } else {
-                            "Category limits use ${formatShortUsd(limitsSum)} of your ${formatShortUsd(overallLimit)} budget."
-                        },
-                        Modifier.padding(horizontal = 4.dp, vertical = 16.dp).testTag("budgets_sum_note"),
-                        color =
-                            if (above) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight(550),
-                    )
-                }
+        }
+        budgetGroup(
+            "Needs attention",
+            byUse.filter { it.progress.status == BudgetStatus.Over || it.progress.status == BudgetStatus.Near },
+            actions,
+        )
+        budgetGroup("On track", byUse.filter { it.progress.status == BudgetStatus.OnTrack }, actions)
+        budgetGroup("No limit", byUse.filter { it.progress.status == BudgetStatus.None }, actions)
+        item {
+            PennyRow(
+                title = "Add a category limit",
+                modifier = Modifier.padding(top = 16.dp),
+                onClick = { choosingCategory = true },
+                leading = { PennyIconBadge(PennyIcons.Add) },
+                first = true,
+                last = true,
+                testTag = "add_category_limit",
+            )
+        }
+        val limitsSum = budget.categoryLimitsSumCents
+        if (overallLimit != null && limitsSum > 0) {
+            item {
+                val above = limitsSum > overallLimit
+                Text(
+                    if (above) {
+                        "Category limits add up to ${formatShortUsd(limitsSum)}, which is " +
+                            "${formatShortUsd(limitsSum - overallLimit)} more than your overall budget."
+                    } else {
+                        "Category limits use ${formatShortUsd(limitsSum)} of your ${formatShortUsd(overallLimit)} budget."
+                    },
+                    Modifier.padding(horizontal = 4.dp, vertical = 16.dp).testTag("budgets_sum_note"),
+                    color =
+                        if (above) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight(550),
+                )
             }
         }
     }

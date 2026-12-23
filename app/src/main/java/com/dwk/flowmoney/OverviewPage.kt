@@ -8,14 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -53,71 +51,66 @@ internal fun HomeScreen(
     val budget = state.budget
     val recent = state.overview.recent
     val review = state.overview.review
-    Box(modifier.fillMaxSize().padding(contentPadding), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            Modifier.widthIn(max = 632.dp).fillMaxSize().testTag("overview_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        ) {
+    PennyScreenList(contentPadding, "overview_list", modifier) {
+        item {
+            HomeHeader(
+                title = homeMonthLabel.format(budget.month),
+                syncHealth = state.syncHealth,
+                syncEnabled = !state.syncBusy,
+                onSync = actions.retrySync,
+                onSettings = actions.openSettings,
+            )
+        }
+        item { SyncStrip(state, actions) }
+        item {
+            val setBudget = { actions.openLimit(BudgetTarget.Overall) }
+            if (budget.overall.limitCents == null) {
+                SpentHero(budget.overall.spentCents, setBudget, Modifier.testTag("monthly_summary"))
+            } else {
+                BudgetHero(budget)
+            }
+        }
+        if (review.isNotEmpty()) item {
+            val first = review.first().merchant.ifBlank { "Untitled" }
+            val more = review.size - 1
+            PennyStrip(
+                title = "${review.size} to review",
+                supporting = if (more == 0) first else "$first and $more more",
+                onClick = actions.openReview,
+                modifier =
+                    Modifier.padding(top = 8.dp).semantics {
+                        contentDescription =
+                            "Review ${review.size} synced ${if (review.size == 1) "transaction" else "transactions"}"
+                    },
+                testTag = "overview_review_action",
+            )
+        }
+        item {
+            PennySectionHeader(
+                "Recent",
+                actionLabel = "See all".takeIf { recent.isNotEmpty() },
+                onAction = { actions.openActivity(TransactionFilter()) },
+                testTag = "overview_recent",
+            )
+        }
+        if (recent.isEmpty()) {
             item {
-                HomeHeader(
-                    title = homeMonthLabel.format(budget.month),
-                    syncHealth = state.syncHealth,
-                    syncEnabled = !state.syncBusy,
-                    onSync = actions.retrySync,
-                    onSettings = actions.openSettings,
+                HomeEmptyState(
+                    actions,
+                    disconnected = state.simpleFin.profile == null && !state.simpleFin.isConnectionPending,
                 )
             }
-            item { SyncStrip(state, actions) }
-            item {
-                val setBudget = { actions.openLimit(BudgetTarget.Overall) }
-                if (budget.overall.limitCents == null) {
-                    SpentHero(budget.overall.spentCents, setBudget, Modifier.testTag("monthly_summary"))
-                } else {
-                    BudgetHero(budget)
-                }
-            }
-            if (review.isNotEmpty()) item {
-                val first = review.first().merchant.ifBlank { "Untitled" }
-                val more = review.size - 1
-                PennyStrip(
-                    title = "${review.size} to review",
-                    supporting = if (more == 0) first else "$first and $more more",
-                    onClick = actions.openReview,
-                    modifier =
-                        Modifier.padding(top = 8.dp).semantics {
-                            contentDescription =
-                                "Review ${review.size} synced ${if (review.size == 1) "transaction" else "transactions"}"
-                        },
-                    testTag = "overview_review_action",
-                )
-            }
-            item {
-                PennySectionHeader(
-                    "Recent",
-                    actionLabel = "See all".takeIf { recent.isNotEmpty() },
-                    onAction = { actions.openActivity(TransactionFilter()) },
-                    testTag = "overview_recent",
-                )
-            }
-            if (recent.isEmpty()) {
-                item {
-                    HomeEmptyState(
-                        actions,
-                        disconnected = state.simpleFin.profile == null && !state.simpleFin.isConnectionPending,
-                    )
-                }
-            }
-            itemsIndexed(recent, key = { _, row -> row.id }) { index, row ->
-                SwipeTransactionRow(
-                    transaction = row,
-                    onEdit = { actions.editTransaction(row) },
-                    onDelete = { actions.deleteTransaction(row) },
-                    first = index == 0,
-                    last = index == recent.lastIndex,
-                    showDate = true,
-                    suggestion = state.overview.suggestions[row.id],
-                )
-            }
+        }
+        itemsIndexed(recent, key = { _, row -> row.id }) { index, row ->
+            SwipeTransactionRow(
+                transaction = row,
+                onEdit = { actions.editTransaction(row) },
+                onDelete = { actions.deleteTransaction(row) },
+                first = index == 0,
+                last = index == recent.lastIndex,
+                showDate = true,
+                suggestion = state.overview.suggestions[row.id],
+            )
         }
     }
 }

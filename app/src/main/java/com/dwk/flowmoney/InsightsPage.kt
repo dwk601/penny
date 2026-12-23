@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -102,61 +100,51 @@ internal fun InsightsScreen(
         }
     val shownRows = bucketRows.filter { bucketCategory == null || it.reportingSpendingCategory() == bucketCategory }
 
-    Box(modifier = modifier.padding(contentPadding)) {
-        LazyColumn(
-            modifier =
-                Modifier
-                    .widthIn(max = 632.dp)
-                    .fillMaxSize()
-                    .align(Alignment.TopCenter)
-                    .testTag("insights_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        ) {
-            item { PennyPageTitle("Insights") }
-            item { MonthSelector(month, state.availableMonths, actions.selectMonth) }
-            monthReport(state, actions, today)
-            if (state.transactions.isNotEmpty()) {
-                if (state.overview.spentCents > 0 || state.overview.previous.isNotEmpty()) {
-                    item { PennySectionHeader("Day by day") }
-                    item { ComparisonChart(state.overview, month) }
+    PennyScreenList(contentPadding, "insights_list", modifier) {
+        item { PennyPageTitle("Insights") }
+        item { MonthSelector(month, state.availableMonths, actions.selectMonth) }
+        monthReport(state, actions, today)
+        if (state.transactions.isNotEmpty()) {
+            if (state.overview.spentCents > 0 || state.overview.previous.isNotEmpty()) {
+                item { PennySectionHeader("Day by day") }
+                item { ComparisonChart(state.overview, month) }
+            }
+            item { PennySectionHeader("Over time") }
+            item { RangeSummary(state, actions.selectRange) }
+            if (buckets.isNotEmpty()) {
+                item {
+                    SpendingBucketsChart(
+                        buckets = buckets,
+                        selectedKey = bucketKey,
+                        onSelect = { bucketKey = if (bucketKey == it.key) null else it.key },
+                        range = state.dateRange,
+                    )
                 }
-                item { PennySectionHeader("Over time") }
-                item { RangeSummary(state, actions.selectRange) }
-                if (buckets.isNotEmpty()) {
-                    item {
-                        SpendingBucketsChart(
-                            buckets = buckets,
-                            selectedKey = bucketKey,
-                            onSelect = { bucketKey = if (bucketKey == it.key) null else it.key },
-                            range = state.dateRange,
-                        )
-                    }
+            }
+            if (bucket != null) {
+                item { BucketSelection(bucket, bucketRows, bucketCategory) { bucketCategory = it } }
+                itemsIndexed(shownRows, key = { _, row -> "insight_${row.id}" }) { index, transaction ->
+                    TransactionRow(
+                        transaction = transaction,
+                        onClick = { actions.editTransaction(transaction) },
+                        first = index == 0,
+                        last = index == shownRows.lastIndex,
+                        modifier = Modifier.testTag("insight_transaction_${transaction.id}"),
+                        showDate = true,
+                        suggestion = state.overview.suggestions[transaction.id],
+                    )
                 }
-                if (bucket != null) {
-                    item { BucketSelection(bucket, bucketRows, bucketCategory) { bucketCategory = it } }
-                    itemsIndexed(shownRows, key = { _, row -> "insight_${row.id}" }) { index, transaction ->
-                        TransactionRow(
-                            transaction = transaction,
-                            onClick = { actions.editTransaction(transaction) },
-                            first = index == 0,
-                            last = index == shownRows.lastIndex,
-                            modifier = Modifier.testTag("insight_transaction_${transaction.id}"),
-                            showDate = true,
-                            suggestion = state.overview.suggestions[transaction.id],
-                        )
-                    }
-                }
-                val pending = state.pendingReviewSummary
-                if (pending.transactionCount > 0) {
-                    item {
-                        PennyStrip(
-                            title = "${MoneyFormatter.formatUsd(pending.spentCents)} has no category",
-                            supporting = "${pending.transactionCount} in this range, counted as Uncategorized.",
-                            onClick = actions.openReview,
-                            modifier = Modifier.padding(top = 16.dp),
-                            testTag = "insights_pending_review_action",
-                        )
-                    }
+            }
+            val pending = state.pendingReviewSummary
+            if (pending.transactionCount > 0) {
+                item {
+                    PennyStrip(
+                        title = "${MoneyFormatter.formatUsd(pending.spentCents)} has no category",
+                        supporting = "${pending.transactionCount} in this range, counted as Uncategorized.",
+                        onClick = actions.openReview,
+                        modifier = Modifier.padding(top = 16.dp),
+                        testTag = "insights_pending_review_action",
+                    )
                 }
             }
         }

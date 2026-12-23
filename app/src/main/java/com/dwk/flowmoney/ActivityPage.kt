@@ -11,13 +11,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -197,97 +194,87 @@ internal fun ActivityScreen(
         if (pruned != filter) actions.changeFilter(pruned)
     }
 
-    Box(modifier = modifier.padding(contentPadding)) {
-        LazyColumn(
-            modifier =
-                Modifier
-                    .widthIn(max = 632.dp)
-                    .fillMaxSize()
-                    .align(Alignment.TopCenter)
-                    .testTag("transactions_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        ) {
-            item { PennyPageTitle("Activity") }
-            stickyHeader {
-                SearchBar(
-                    query = filter.where,
-                    onQueryChange = { query -> change { it.copy(where = query) } },
-                    filterCount = filterCount,
-                    onFilters = { showFilters = true },
-                )
-            }
-            item {
-                PennySegmentedControl(
-                    options = TransactionViewMode.entries.map { it.label },
-                    selectedIndex = viewMode.ordinal,
-                    onSelect = { viewMode = TransactionViewMode.entries[it] },
-                    testTag = "transaction_view_mode_group",
-                    optionTags = TransactionViewMode.entries.map { "transaction_view_${it.name.lowercase(Locale.US)}" },
-                )
-            }
-            if (chips.isNotEmpty()) {
-                item { ActiveFilterChips(chips, ::change) }
-            }
-            if (filtered.isNotEmpty() && (filterCount > 0 || filter.where.isNotBlank())) {
-                item { FoundSummary(filtered) }
-            }
-            when {
-                viewMode == TransactionViewMode.Map ->
-                    item {
-                        TransactionMap(
-                            transactions = filtered,
-                            geocoder = geocoder,
-                            onEdit = actions.editTransaction,
-                            suggestions = state.suggestions,
-                            modifier =
-                                Modifier
-                                    .padding(top = 8.dp)
-                                    .fillMaxWidth()
-                                    .fillParentMaxHeight(0.72f)
-                                    .heightIn(min = 320.dp),
+    PennyScreenList(contentPadding, "transactions_list", modifier) {
+        item { PennyPageTitle("Activity") }
+        stickyHeader {
+            SearchBar(
+                query = filter.where,
+                onQueryChange = { query -> change { it.copy(where = query) } },
+                filterCount = filterCount,
+                onFilters = { showFilters = true },
+            )
+        }
+        item {
+            PennySegmentedControl(
+                options = TransactionViewMode.entries.map { it.label },
+                selectedIndex = viewMode.ordinal,
+                onSelect = { viewMode = TransactionViewMode.entries[it] },
+                testTag = "transaction_view_mode_group",
+                optionTags = TransactionViewMode.entries.map { "transaction_view_${it.name.lowercase(Locale.US)}" },
+            )
+        }
+        if (chips.isNotEmpty()) {
+            item { ActiveFilterChips(chips, ::change) }
+        }
+        if (filtered.isNotEmpty() && (filterCount > 0 || filter.where.isNotBlank())) {
+            item { FoundSummary(filtered) }
+        }
+        when {
+            viewMode == TransactionViewMode.Map ->
+                item {
+                    TransactionMap(
+                        transactions = filtered,
+                        geocoder = geocoder,
+                        onEdit = actions.editTransaction,
+                        suggestions = state.suggestions,
+                        modifier =
+                            Modifier
+                                .padding(top = 8.dp)
+                                .fillMaxWidth()
+                                .fillParentMaxHeight(0.72f)
+                                .heightIn(min = 320.dp),
+                    )
+                }
+            transactions.isEmpty() -> item { NoTransactions(actions.addTransaction, actions.openSettings) }
+            filtered.isEmpty() ->
+                item {
+                    PennyEmptyState(
+                        PennyIcons.Search,
+                        "No matches",
+                        "Try another merchant, or remove a filter.",
+                        testTag = "transactions_empty_filter",
+                    ) {
+                        PennyButton(
+                            "Clear search and filters",
+                            { actions.changeFilter(TransactionFilter()) },
+                            testTag = "transaction_filter_clear_compact",
                         )
                     }
-                transactions.isEmpty() -> item { NoTransactions(actions.addTransaction, actions.openSettings) }
-                filtered.isEmpty() ->
-                    item {
-                        PennyEmptyState(
-                            PennyIcons.Search,
-                            "No matches",
-                            "Try another merchant, or remove a filter.",
-                            testTag = "transactions_empty_filter",
-                        ) {
-                            PennyButton(
-                                "Clear search and filters",
-                                { actions.changeFilter(TransactionFilter()) },
-                                testTag = "transaction_filter_clear_compact",
-                            )
-                        }
-                    }
-                else ->
-                    items(
-                        results.entries,
-                        key = { entry ->
-                            when (entry) {
-                                is ActivityEntry.Day -> "transaction_day_${entry.group.date}"
-                                is ActivityEntry.Row -> entry.transaction.id
-                            }
-                        },
-                        contentType = { it::class },
-                    ) { entry ->
+                }
+            else ->
+                items(
+                    results.entries,
+                    key = { entry ->
                         when (entry) {
-                            is ActivityEntry.Day -> ActivityDayHeader(entry.group)
-                            is ActivityEntry.Row ->
-                                SwipeTransactionRow(
-                                    transaction = entry.transaction,
-                                    onEdit = { actions.editTransaction(entry.transaction) },
-                                    onDelete = { actions.deleteTransaction(entry.transaction) },
-                                    first = entry.first,
-                                    last = entry.last,
-                                    suggestion = state.suggestions[entry.transaction.id],
-                                )
+                            is ActivityEntry.Day -> "transaction_day_${entry.group.date}"
+                            is ActivityEntry.Row -> entry.transaction.id
                         }
+                    },
+                    contentType = { it::class },
+                ) { entry ->
+                    when (entry) {
+                        is ActivityEntry.Day -> ActivityDayHeader(entry.group)
+                        is ActivityEntry.Row ->
+                            SwipeTransactionRow(
+                                transaction = entry.transaction,
+                                onEdit = { actions.editTransaction(entry.transaction) },
+                                onDelete = { actions.deleteTransaction(entry.transaction) },
+                                first = entry.first,
+                                last = entry.last,
+                                suggestion = state.suggestions[entry.transaction.id],
+                            )
                     }
-            }
+                }
         }
     }
 

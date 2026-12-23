@@ -185,9 +185,7 @@ class OverviewFirstE2ETest {
             ui.waitUntil(5000) { rows().none { it.id == "market" } }
             await(hasText("Undo"))
             ui.waitForIdle()
-            val list = tag("overview_list").fetchSemanticsNode().boundsInRoot
-            val snackbar = tag("app_snackbar_host").fetchSemanticsNode().boundsInRoot
-            assertTrue("list=$list snackbar=$snackbar", list.bottom <= snackbar.top + 1f)
+            assertLastRowScrollsClearOf("app_snackbar_host")
             ui.onNodeWithText("Undo").performClick()
             ui.waitUntil(5000) { rows() == before }
         }
@@ -222,6 +220,16 @@ class OverviewFirstE2ETest {
         }
     }
 
+    private fun assertLastRowScrollsClearOf(overlay: String) {
+        repeat(3) { tag("overview_list").performTouchInput { swipeUp(startY = height * .6f, endY = height * .1f) } }
+        ui.waitForIdle()
+        val last = rows().sortedByDescending { it.occurredAtEpochMillis }.take(4).last().id
+        val row = tag("transaction_content_$last").assertIsDisplayed().fetchSemanticsNode()
+        val cover = tag(overlay).fetchSemanticsNode().boundsInRoot
+        assertEquals("last row clipped", row.size.height.toFloat(), row.boundsInRoot.height, 1f)
+        assertTrue("row=${row.boundsInRoot} $overlay=$cover", row.boundsInRoot.bottom <= cover.top)
+    }
+
     private fun scrollRange() = tag("overview_list").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
 
     @Test fun compactHomeAndKeypadFit() {
@@ -239,13 +247,15 @@ class OverviewFirstE2ETest {
             shows("\$1,030.00")
             val viewport = tag("overview_list").fetchSemanticsNode().boundsInRoot
             val dock = tag("compact_navigation").fetchSemanticsNode().boundsInRoot
-            assertTrue("$width viewport=$viewport dock=$dock", viewport.bottom <= dock.top)
+            assertTrue("$width rows must pass behind the dock: viewport=$viewport dock=$dock", viewport.bottom >= dock.bottom)
             for (name in listOf("penny_top_bar", "monthly_summary", "overview_review_action")) {
                 val node = tag(name).assertIsDisplayed().fetchSemanticsNode()
                 val bounds = node.boundsInRoot
                 assertTrue("$width $name: $bounds / $viewport", bounds.left >= viewport.left - 1 && bounds.right <= viewport.right + 1 && bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1)
                 assertEquals("$name clipped vertically", node.size.height.toFloat(), bounds.height, 1f)
+                assertTrue("$width $name behind the dock", bounds.bottom <= dock.top)
             }
+            assertLastRowScrollsClearOf("compact_navigation")
             tag("tab_insights").performClick()
             val latest = "insight_bucket_$today"
             tag("insights_list").performScrollToNode(hasTestTag(latest))

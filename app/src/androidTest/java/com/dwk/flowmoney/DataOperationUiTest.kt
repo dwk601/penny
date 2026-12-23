@@ -468,7 +468,10 @@ class DataOperationUiTest {
             // Saving a replacement key resets the recorded run and confirms the state change.
             composeRule.onNodeWithTag("gemini_key_field").performTextInput(REPLACEMENT_GEMINI_KEY)
             // A touch can miss while the keyboard is still resizing the list, so click through semantics.
-            composeRule.onNodeWithTag("gemini_key_save_button").performScrollTo().assertIsDisplayed().assertIsEnabled()
+            composeRule.waitUntil(5_000) {
+                runCatching { composeRule.onNodeWithTag("gemini_key_save_button").performScrollTo().assertIsDisplayed() }.isSuccess
+            }
+            composeRule.onNodeWithTag("gemini_key_save_button").assertIsEnabled()
                 .performSemanticsAction(SemanticsActions.OnClick)
             composeRule.waitUntil(5_000) {
                 keyStore.read() == REPLACEMENT_GEMINI_KEY && statusStore.load() == GeminiRunStatus()
