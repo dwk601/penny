@@ -123,12 +123,13 @@ private fun SyncStrip(
     actions: HomeActions,
 ) {
     val health = state.syncHealth
+
+    fun moment(epochMillis: Long): String {
+        val at = epochMillis.toLocalDateTime()
+        return at.format(if (at.toLocalDate() == state.day.today) TimeFormatter else ListDateFormatter)
+    }
     val updated =
-        state.simpleFin.profile?.lastSuccessfulSyncAtEpochMillis?.let {
-            val at = it.toLocalDateTime()
-            val format = if (at.toLocalDate() == state.day.today) TimeFormatter else ListDateFormatter
-            "Last updated ${at.format(format)}."
-        } ?: "Not updated yet."
+        state.simpleFin.profile?.lastSuccessfulSyncAtEpochMillis?.let { "Last updated ${moment(it)}." } ?: "Not updated yet."
     val spacing = Modifier.padding(bottom = 8.dp)
     when (health.kind) {
         SyncHealthKind.Error -> {
@@ -138,7 +139,7 @@ private fun SyncStrip(
                     ?.let(::simpleFinNextEligibleSyncAt)
             PennyStrip(
                 title = "Bank sync failed",
-                supporting = "$updated " + (retryAt?.let { "Retry after ${it.toSyncTime()}." } ?: "Totals may be behind."),
+                supporting = "$updated " + (retryAt?.let { "Retry after ${moment(it)}." } ?: "Totals may be behind."),
                 modifier = spacing,
                 error = true,
                 actionLabel = "Retry".takeIf { health.manualSync },

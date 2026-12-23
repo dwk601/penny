@@ -141,6 +141,17 @@ class OverviewFirstE2ETest {
             reveal("empty_add_transaction").assertIsDisplayed()
             tag("overview_recent-action").assertDoesNotExist()
             tag("overview_review_action").assertDoesNotExist()
+            tag("tab_activity").performClick()
+            ui.revealAboveDock("transactions_list", hasTestTag("empty_add_transaction"))
+            tag("empty_add_transaction").performClick()
+            tag("transaction_editor").assertIsDisplayed()
+            tag("editor_close").performClick()
+            tag("tab_insights").performClick()
+            ui.revealAboveDock("insights_list", hasTestTag("insights_empty_add"))
+            tag("insights_empty_add").performClick()
+            tag("transaction_editor").assertIsDisplayed()
+            tag("editor_close").performClick()
+            tag("tab_home").performClick()
             reveal("empty_data_action").performClick()
             tag("settings_screen").assertExists()
         }
@@ -165,7 +176,9 @@ class OverviewFirstE2ETest {
             tag("sync_strip-action").performClick()
             ui.waitUntil(5000) { syncs == 1 }
             runBlocking { bank.upsertProfile(failed.copy(lastSyncAttemptAtEpochMillis = System.currentTimeMillis())) }
-            await(hasText("Retry after", substring = true))
+            val retry = java.time.Instant.ofEpochMilli(checkNotNull(simpleFinNextEligibleSyncAt(runBlocking { checkNotNull(bank.getProfile()) }))).atZone(ZoneId.systemDefault())
+            val format = if (retry.toLocalDate() == LocalDate.now()) TimeFormatter else ListDateFormatter
+            await(hasText("Retry after ${retry.format(format)}.", substring = true))
             tag("sync_strip-action").assertDoesNotExist()
             runBlocking { bank.upsertProfile(failed.copy(isPaused = true)) }
             await(hasText("Bank connection paused"))

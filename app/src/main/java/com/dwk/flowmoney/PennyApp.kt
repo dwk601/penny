@@ -232,7 +232,7 @@ internal fun FlowMoneyApp(
                             viewModel.completePendingRangeResetRestore(id) {
                                 bestEffortWidgetRefresh { transactionWidgetRefresh(context.applicationContext) }
                             }
-                        if (completed) snackbarHostState.showSnackbar("Restored $rangeLabel")
+                        if (completed) snackbarHostState.showSnackbar(rangeRestoredMessage(rangeLabel, current))
                         break
                     }
 
@@ -1442,6 +1442,18 @@ internal fun LoadingState(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+    }
+}
+
+private fun rangeRestoredMessage(
+    rangeLabel: String,
+    reset: PendingRangeResetState,
+): String {
+    val kept = "${reset.keptNewerCount} newer ${if (reset.keptNewerCount == 1L) "item" else "items"}"
+    return when (reset.keptNewerCount) {
+        0L -> "Restored $rangeLabel"
+        reset.count.affectedCount -> "Nothing to restore for $rangeLabel. Kept $kept."
+        else -> "Restored $rangeLabel. Kept $kept."
     }
 }
 

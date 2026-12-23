@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 private fun strokeIcon(pathData: String): ImageVector =
     ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
@@ -74,6 +75,7 @@ private val utensils by lazy {
 private val giftBox by lazy {
     strokeIcon("M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C10 3 6.5 3.5 7 5.5S10 7 12 7zM12 7c2-4 5.5-3.5 5-1.5S14 7 12 7z")
 }
+private val key by lazy { strokeIcon(circle(7.5f, 15.5f, 4.5f) + "M11 12l9.5-9.5M16 7l3.5 3.5") }
 private val tag by lazy { strokeIcon("M3 4v7.5l9 9 8-8-9-9H3.5zM7.5 8h.01") }
 
 private val categoryIcons: Map<String, Lazy<ImageVector>> =
@@ -87,7 +89,7 @@ private val categoryIcons: Map<String, Lazy<ImageVector>> =
         "Ride share" to lazy { strokeIcon("M12 11s4-3.2 4-5.5a4 4 0 0 0-8 0C8 7.8 12 11 12 11zM5 19v-2.5l2-3h10l2 3V19zM7 19v2M17 19v2") },
         "Car" to lazy { strokeIcon("M3 17v-4l2.5-6h13l2.5 6v4zM3 13h18M6 17v2.5M18 17v2.5M7 15h.01M17 15h.01") },
         "Parking" to lazy { strokeIcon("M4 4h16v16H4zM9.5 17V7H13a3 3 0 0 1 0 6H9.5") },
-        "Rent" to lazy { strokeIcon(circle(7.5f, 15.5f, 4.5f) + "M11 12l9.5-9.5M16 7l3.5 3.5") },
+        "Rent" to lazy { key },
         "Mortgage" to lazy { strokeIcon("M3 9l9-6 9 6zM5 9v9M10 9v9M14 9v9M19 9v9M3 21h18") },
         "Utilities" to lazy { strokeIcon("M13 2L4 14h7l-1 8 9-12h-7z") },
         "Phone" to lazy { strokeIcon("M5 4h4l1.5 5-2.3 1.5a12 12 0 0 0 5.3 5.3L15 13.5l5 1.5v4a1.5 1.5 0 0 1-1.5 1.5A15 15 0 0 1 3.5 5.5 1.5 1.5 0 0 1 5 4z") },
@@ -98,7 +100,7 @@ private val categoryIcons: Map<String, Lazy<ImageVector>> =
         "Fitness" to lazy { strokeIcon("M6.5 6v12M17.5 6v12M3.5 9v6M20.5 9v6M6.5 12h11") },
         "Shopping" to lazy { strokeIcon("M5 8h14l1 13H4zM8.5 11V7a3.5 3.5 0 0 1 7 0v4") },
         "Clothing" to lazy { strokeIcon("M8 4L3 7l2 4 2-1v10h10V10l2 1 2-4-5-3a4 4 0 0 1-8 0z") },
-        "Home" to lazy { PennyIcons.Home },
+        "Home" to lazy { key },
         "Pets" to lazy {
             strokeIcon(
                 "M12 12c-2.5 0-5.500 3.500-5.500 5.5a2.500 2.500 0 0 0 2.500 2.500c1.200 0 2-.7 3-.7s1.8.7 3 .7a2.500 2.500 0 0 0 2.500-2.500c0-2-3-5.500-5.500-5.500z" +
@@ -131,5 +133,67 @@ private val categoryIcons: Map<String, Lazy<ImageVector>> =
         "Other" to lazy { tag },
     )
 
-/** Custom labels share the Other tag. */
-internal fun categoryIcon(category: String): ImageVector = categoryIcons[category]?.value ?: tag
+/** Common words for a budget category, by the built-in category whose icon fits them. */
+private val iconWords: Map<String, String> =
+    mapOf(
+        "Food" to "dining,dinner,lunch,breakfast,brunch,meal,eat,snack",
+        "Groceries" to "grocery,supermarket,market,produce,household",
+        "Restaurants" to "restaurant,takeout,takeaway,delivery,fast food,eating out",
+        "Coffee" to "cafe,tea,bakery",
+        "Transit" to "transport,transportation,commute,commuting,bus,train,subway,metro,rail,toll",
+        "Gas" to "fuel,petrol,gasoline",
+        "Ride share" to "rideshare,taxi,cab,uber,lyft",
+        "Car" to "auto,automobile,vehicle,automotive,mechanic,car wash",
+        "Rent" to "housing",
+        "Mortgage" to "bank,banking,hoa",
+        "Utilities" to "utility,electricity,electric,electrical,energy,power,water,sewer,heating,trash,bill",
+        "Phone" to "mobile,cell,cellphone,telephone",
+        "Internet" to "wifi,broadband,cable",
+        "Healthcare" to "health,medical,doctor,dentist,dental,vision,hospital,clinic,therapy,wellness",
+        "Pharmacy" to "medicine,medication,prescription,drugstore,vitamin,supplement",
+        "Fitness" to "gym,sport,exercise,workout,yoga",
+        "Shopping" to "shop,store,amazon,electronic,beauty,cosmetic,personal care,haircut,hair,salon",
+        "Clothing" to "clothes,apparel,shoe,fashion,laundry",
+        "Home" to "house,furniture,garden,gardening,hardware,home improvement,maintenance,repair,cleaning",
+        "Pets" to "pet,pet food,pet care,vet,veterinary,dog,cat",
+        "Kids" to "kid,child,children,childcare,daycare,baby,family,babysitter,babysitting,toy",
+        "Entertainment" to "leisure,fun,movie,cinema,concert,event,ticket,game,gaming,hobby,music,recreation,streaming",
+        "Travel" to "trip,vacation,holiday,flight,airline,airfare,hotel,lodging",
+        "Subscriptions" to "subscription,membership,software,app",
+        "Education" to "school,tuition,college,university,course,class,book,learning,student",
+        "Gifts" to "gift,present,birthday,wedding",
+        "Charity" to "donation,donate,giving,church,tithe",
+        "Taxes" to "tax",
+        "Fees" to "fee,charge,fine,penalty",
+        "Debt" to "loan,credit card,credit",
+        "Salary" to "paycheck,payroll,wage,pay,income,work,job",
+        "Bonus" to "reward,cashback,prize",
+        "Freelance" to "consulting,contract,side hustle,gig",
+        "Business" to "office",
+        "Dividends" to "dividend",
+        "Investments" to "investment,investing,stock,brokerage,crypto,retirement,saving",
+        "Refund" to "return",
+        "Reimbursement" to "reimburse",
+        "Transfer" to "payment,venmo,zelle",
+        "Sale" to "cash,atm,withdrawal,deposit",
+    )
+
+private val iconCategoryByWord: Map<String, String> =
+    iconWords.flatMap { (category, words) -> words.split(',').map { it to category } }.toMap() +
+        categoryIcons.keys.filter { it != "Other" }.associateBy { it.lowercase(Locale.US) }
+
+/** The icon for the whole label, or for its last familiar word, so that "Car insurance" is insurance. */
+internal fun categoryIcon(category: String): ImageVector {
+    categoryIcons[category]?.let { return it.value }
+    val words = category.lowercase(Locale.US).split(NonLetters).filter(String::isNotEmpty)
+    val match =
+        iconCategoryFor(words.joinToString(" "))
+            ?: words.asReversed().firstNotNullOfOrNull(::iconCategoryFor)
+    return match?.let(categoryIcons::getValue)?.value ?: tag
+}
+
+private val NonLetters = Regex("[^\\p{L}]+")
+
+private fun iconCategoryFor(word: String): String? =
+    sequenceOf(word, word + "s", word.removeSuffix("s"), word.removeSuffix("es"), word.removeSuffix("ies") + "y")
+        .firstNotNullOfOrNull(iconCategoryByWord::get)

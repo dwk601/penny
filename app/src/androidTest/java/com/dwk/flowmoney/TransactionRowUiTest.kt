@@ -5,7 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -51,6 +53,7 @@ class TransactionRowUiTest {
         val row = composeRule.onNodeWithTag(rowTag).assertIsDisplayed().assertHasClickAction()
         val rowNode = row.fetchSemanticsNode()
         assertTrue(rowNode.boundsInRoot.height / composeRule.density.density >= 48f)
+        assertEquals(Role.Button, rowNode.config[SemanticsProperties.Role])
         assertEquals(
             listOf("Edit", "Delete"),
             rowNode.config[SemanticsActions.CustomActions].map { it.label },
@@ -128,11 +131,13 @@ class TransactionRowUiTest {
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNode(hasText("Other, $account", substring = true) and hasAnyAncestor(hasTestTag("transaction_content_imported")), useUnmergedTree = true)
+        val time = imported.occurredAtDateTime().format(TimeFormatter)
+        composeRule.onNode(hasText("Other, Invented", substring = true) and hasAnyAncestor(hasTestTag("transaction_content_imported")), useUnmergedTree = true)
             .assertIsDisplayed()
+            .assert(hasText("…, $time", substring = true))
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(1, layouts.single().lineCount)
-        assertTrue(layouts.single().isLineEllipsized(0))
+        assertFalse("the category and the time stay whole", layouts.single().isLineEllipsized(0))
         composeRule.onNode(hasText("New York, NY", substring = true) and hasAnyAncestor(hasTestTag("transaction_content_placed")), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText(account, substring = true) and hasAnyAncestor(hasTestTag("transaction_content_placed")), useUnmergedTree = true).assertDoesNotExist()
 

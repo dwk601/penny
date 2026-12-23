@@ -66,6 +66,9 @@ data class CategoryUse(
     val lastUsedAtEpochMillis: Long,
 )
 
+/** Below SQLite's oldest limit of 999 bound values. */
+private const val ID_BATCH_SIZE = 500
+
 @Dao
 interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY occurredAtEpochMillis DESC")
@@ -223,10 +226,10 @@ interface TransactionDao {
         endExclusiveEpochMillis: Long,
     ): Int
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun restoreTransactions(transactions: List<TransactionEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun restoreTombstones(tombstones: List<SimpleFinIgnoredTransactionEntity>)
 
     @Transaction
@@ -253,12 +256,23 @@ interface TransactionDao {
         return TransactionRangeResetSnapshot(transactions, tombstones)
     }
 
-    /** Restores snapshot rows directly so transaction upserts cannot clear restored tombstones. */
+    /**
+     * Restores a reset verbatim and returns what was restored. An id that exists again, as a row or as
+     * the record of a newer deletion, keeps its newer state.
+     */
     @Transaction
     suspend fun restoreRange(snapshot: TransactionRangeResetSnapshot): TransactionRangeCount {
-        if (snapshot.transactionRows.isNotEmpty()) restoreTransactions(snapshot.transactionRows)
-        if (snapshot.tombstoneRows.isNotEmpty()) restoreTombstones(snapshot.tombstoneRows)
-        return snapshot.count
+        val ids = (snapshot.transactionRows.map { it.id } + snapshot.tombstoneRows.map { it.transactionId }).distinct()
+        val newer =
+            ids.chunked(ID_BATCH_SIZE).flatMapTo(mutableSetOf()) { batch ->
+                transactionsForIds(batch).map { it.id } + ignoredTransactionIds(batch)
+            }
+        val transactions = snapshot.transactionRows.filterNot { it.id in newer }
+        val tombstones = snapshot.tombstoneRows.filterNot { it.transactionId in newer }
+        // Written directly, because a transaction upsert would clear its restored tombstone.
+        if (transactions.isNotEmpty()) restoreTransactions(transactions)
+        if (tombstones.isNotEmpty()) restoreTombstones(tombstones)
+        return TransactionRangeCount(transactions.size.toLong(), tombstones.size.toLong())
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

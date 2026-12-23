@@ -83,6 +83,8 @@ data class PendingRangeResetState(
     val zoneId: ZoneId,
     val count: TransactionRangeCount,
     val status: PendingRangeResetStatus,
+    /** Reset items that Undo left alone because newer ones had taken their place. */
+    val keptNewerCount: Long = 0,
 )
 
 enum class PendingRangeResetRestoreResult {
@@ -426,13 +428,15 @@ class MainViewModel(
                         viewModelScope
                             .async(ioDispatcher, start = CoroutineStart.LAZY) {
                                 try {
-                                    check(repository.restoreRange(record.snapshot) == record.snapshot.count) {
-                                        "Range restore count did not match its snapshot"
-                                    }
+                                    val restored = repository.restoreRange(record.snapshot)
                                     synchronized(pendingRangeResetLock) {
                                         pendingRangeResetRecord
                                             ?.takeIf { it === record }
-                                            ?.let { updatePendingRangeResetStatusLocked(it, PendingRangeResetStatus.Restored) }
+                                            ?.let {
+                                                it.state =
+                                                    it.state.copy(keptNewerCount = record.snapshot.affectedCount - restored.affectedCount)
+                                                updatePendingRangeResetStatusLocked(it, PendingRangeResetStatus.Restored)
+                                            }
                                     }
                                     PendingRangeResetRestoreResult.Restored
                                 } catch (cancelled: CancellationException) {

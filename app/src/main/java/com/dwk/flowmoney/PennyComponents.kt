@@ -340,7 +340,7 @@ internal fun PennyTag(
         Icon(tone.icon, contentDescription = null, Modifier.size(18.dp), tint = tint)
         Column {
             Text(text, color = tint, style = MaterialTheme.typography.titleSmall)
-            if (supporting != null) Text(supporting, color = tint, style = MaterialTheme.typography.bodyMedium)
+            if (supporting != null) Text(supporting, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

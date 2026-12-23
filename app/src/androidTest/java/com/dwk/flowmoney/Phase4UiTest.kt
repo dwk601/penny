@@ -437,6 +437,67 @@ class Phase4UiTest {
     }
 
     @Test
+    fun landscapePhonesKeepThePadAmountAndSaveVisible() {
+        var size by mutableStateOf(DpSize(640.dp, 312.dp))
+        var scale by mutableStateOf(1f)
+        var draft by mutableStateOf(newEditorDraft())
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(size)) {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
+                    FlowMoneyTheme {
+                        TransactionEditor(
+                            transaction = null,
+                            draft = { draft },
+                            suggestionHistory = TransactionSuggestionHistory.Empty,
+                            onDraftChange = { draft = it(draft) },
+                            onSave = {},
+                            onDelete = null,
+                            onCancel = {},
+                            persistenceBusy = false,
+                        )
+                    }
+                }
+            }
+        }
+        for (window in listOf(DpSize(640.dp, 312.dp), DpSize(880.dp, 364.dp))) for (fontScale in listOf(1f, 2f)) {
+            composeRule.runOnIdle { size = window; scale = fontScale; draft = newEditorDraft() }
+            listOf("amount_key_4", "amount_key_8").forEach { composeRule.onNodeWithTag(it).performClick() }
+            val editor = composeRule.onNodeWithTag("transaction_editor").fetchSemanticsNode().boundsInRoot
+            for (tag in listOf("amount_display", "amount_key_1", "amount_key_back", "save_transaction_button", "transaction_editor_form")) {
+                val bounds = composeRule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                assertTrue("$window/$fontScale $tag $bounds not within $editor", bounds.height > 0 && bounds.bottom <= editor.bottom + 1)
+            }
+            composeRule.onNodeWithTag("save_transaction_button").assertTextContains("Save $48.00")
+        }
+    }
+
+    @Test
+    fun openingMoreDetailsScrollsThemAboveThePinnedPad() {
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(412.dp, 867.dp))) {
+                FlowMoneyTheme {
+                    TransactionEditor(
+                        transaction = null,
+                        draft = { newEditorDraft() },
+                        suggestionHistory = TransactionSuggestionHistory.Empty,
+                        onDraftChange = {},
+                        onSave = {},
+                        onDelete = null,
+                        onCancel = {},
+                        persistenceBusy = false,
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("more_details_toggle").performClick()
+        val form = composeRule.onNodeWithTag("transaction_editor_form").fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("more_details_toggle", "transfer_status_control", "time_picker_button")) {
+            val bounds = composeRule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+            assertTrue("$tag is cut off", bounds.positionInRoot.y >= form.top && bounds.positionInRoot.y + bounds.size.height <= form.bottom)
+        }
+    }
+
+    @Test
     fun advancedRecordsAutoExpandMoreDetails() {
         val advancedDraft =
             newEditorDraft().copy(

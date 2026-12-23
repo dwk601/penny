@@ -466,6 +466,40 @@ class TransactionDaoDataPathTest {
             }
         }
 
+    @Test fun rangeRestoreKeepsWhatCameBackSinceTheResetAndRestoresTheRest() =
+        runBlocking {
+            val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            try {
+                val dao = database.transactionDao()
+                val repository = TransactionRepository(dao)
+                val zoneId = ZoneId.of("UTC")
+                val range = PennyLocalDateRange(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 2))
+                val occurredAt = range.startInclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+                fun row(id: String) = entity(id, occurredAt).copy(category = "Before reset", source = "simplefin", accountKey = "account-key")
+
+                fun deletion(id: String) =
+                    SimpleFinIgnoredTransactionEntity(transactionId = id, ignoredAtEpochMillis = 1, occurredAtEpochMillis = occurredAt)
+                val gone = row("still-gone")
+                dao.upsertAll(listOf(gone, row("synced-again"), row("deleted-again")))
+                listOf("deleted-before", "synced-after-deletion").forEach { database.simpleFinDao().insertIgnored(deletion(it)) }
+                val snapshot = repository.resetRange(range, zoneId, repository.countRange(range, zoneId))
+                val syncedAgain = row("synced-again").copy(category = "After reset")
+                val syncedAfterDeletion = row("synced-after-deletion").copy(category = "After reset")
+                dao.upsertAll(listOf(syncedAgain, syncedAfterDeletion, row("deleted-again")))
+                dao.deleteWithSimpleFinTombstone("deleted-again")
+                val newerDeletion = checkNotNull(dao.ignoredTransaction("deleted-again"))
+
+                assertEquals(TransactionRangeCount(transactionCount = 1, tombstoneCount = 1), repository.restoreRange(snapshot))
+
+                assertEquals(setOf(gone, syncedAgain, syncedAfterDeletion), dao.getAll().toSet())
+                assertEquals(setOf(newerDeletion, deletion("deleted-before")), database.simpleFinIdentityDao().tombstones().toSet())
+                assertEquals(TransactionRangeCount(transactionCount = 0, tombstoneCount = 0), repository.restoreRange(snapshot))
+            } finally {
+                database.close()
+            }
+        }
+
     @Test fun realRoomRollsBackBothTablesWhenRangeResetOrRestoreFails() =
         runBlocking {
             val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()

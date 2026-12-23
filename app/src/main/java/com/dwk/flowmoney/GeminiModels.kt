@@ -2,6 +2,7 @@ package com.dwk.flowmoney
 
 import android.content.Context
 import kotlinx.coroutines.sync.Mutex
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 
@@ -65,8 +66,18 @@ private val NON_TEXT_MODEL =
     Regex("image|banana|tts|audio|live|transcribe|translate|embedding|omni|robotics|computer-use")
 private const val MAX_MODEL_NAME_CHARS = 60
 
-internal fun parseModelPage(body: String): GeminiModelPage =
+/** Every answer is read through here. Deep nesting overflows the stack of the recursive JSON parser. */
+internal inline fun <T> readGeminiJson(read: () -> T): T =
     try {
+        read()
+    } catch (_: JSONException) {
+        throw GeminiException(GeminiFailure.BAD_RESPONSE)
+    } catch (_: StackOverflowError) {
+        throw GeminiException(GeminiFailure.BAD_RESPONSE)
+    }
+
+internal fun parseModelPage(body: String): GeminiModelPage =
+    readGeminiJson {
         val page = JSONObject(body)
         val entries = page.optJSONArray("models")
         val models =
@@ -84,8 +95,6 @@ internal fun parseModelPage(body: String): GeminiModelPage =
                 }
             }
         GeminiModelPage(models, page.optString("nextPageToken").ifBlank { null })
-    } catch (_: org.json.JSONException) {
-        throw GeminiException(GeminiFailure.BAD_RESPONSE)
     }
 
 /**

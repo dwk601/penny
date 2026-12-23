@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -117,7 +116,7 @@ internal fun parseCategories(
     strict: Boolean = false,
 ): Map<Int, String> {
     val known = items.associateBy { it.ref }
-    return try {
+    return readGeminiJson {
         val candidate = JSONObject(body).getJSONArray("candidates").getJSONObject(0)
         if (candidate.optString("finishReason", "STOP") != "STOP") {
             throw GeminiException(GeminiFailure.BAD_RESPONSE)
@@ -145,8 +144,6 @@ internal fun parseCategories(
             }
         if (!usable) throw GeminiException(GeminiFailure.BAD_RESPONSE)
         valid.filterValues { it != "Other" }
-    } catch (_: JSONException) {
-        throw GeminiException(GeminiFailure.BAD_RESPONSE)
     }
 }
 
@@ -267,12 +264,12 @@ internal class GeminiClient(
     private fun isInvalidKey(connection: HttpURLConnection): Boolean =
         try {
             val body = connection.errorStream?.let { StrictUtf8Reader.read(it, ERROR_BODY_LIMIT) }
-            val details = body?.let { JSONObject(it).optJSONObject("error")?.optJSONArray("details") }
-            details != null &&
-                (0 until details.length()).any { details.optJSONObject(it)?.optString("reason") == "API_KEY_INVALID" }
+            readGeminiJson {
+                val details = body?.let { JSONObject(it).optJSONObject("error")?.optJSONArray("details") }
+                details != null &&
+                    (0 until details.length()).any { details.optJSONObject(it)?.optString("reason") == "API_KEY_INVALID" }
+            }
         } catch (_: IOException) {
-            false
-        } catch (_: JSONException) {
             false
         }
 

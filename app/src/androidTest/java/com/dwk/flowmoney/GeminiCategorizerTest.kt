@@ -179,10 +179,30 @@ class GeminiCategorizerTest {
             response("""{"items":[{"ref":1,"category":"Spaceships"}]}"""),
             response("""{"items":[{"ref":1,"category":"Groceries"},{"ref":1,"category":"Food"}]}"""),
             truncated.toString(),
+            "[".repeat(100_000),
+            """{"candidates":""" + "[".repeat(100_000),
+            response("""{"items":""" + "[".repeat(100_000)),
         ).forEach { body ->
             val failure = assertThrows(body, GeminiException::class.java) { parseCategories(body, items) }
             assertEquals(body, GeminiFailure.BAD_RESPONSE, failure.failure)
         }
+    }
+
+    @Test
+    fun deeplyNestedAnswersFailLikeAnyOtherUnusableAnswer() {
+        fun failure(
+            status: Int,
+            body: String,
+            call: suspend (GeminiClient) -> Unit,
+        ): GeminiFailure =
+            assertThrows(GeminiException::class.java) {
+                runBlocking { call(GeminiClient { url -> FakeConnection(url, status, body) }) }
+            }.failure
+        val nested = """{"models":""" + "[".repeat(100_000)
+
+        assertEquals(GeminiFailure.BAD_RESPONSE, failure(200, nested) { it.listModels(API_KEY) })
+        assertEquals(GeminiFailure.BAD_RESPONSE, failure(200, nested) { it.probe(API_KEY, "gemini-3.8-flash") })
+        assertEquals(GeminiFailure.UNSUPPORTED, failure(400, "[".repeat(50_000)) { it.listModels(API_KEY) })
     }
 
     @Test

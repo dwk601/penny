@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,12 +39,16 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -60,6 +65,9 @@ import kotlin.math.absoluteValue
 
 /** Amounts longer than this use smaller type so the merchant keeps its room. */
 private const val LONG_AMOUNT_LENGTH = 11
+
+/** A shorter piece of an account name says nothing, so the row leaves it out. */
+private const val MIN_ACCOUNT_LENGTH = 3
 
 /**
  * A [TransactionRow] that edits or deletes on a swipe. [first] and [last] mark the ends of its group.
@@ -178,6 +186,7 @@ private fun TransactionRowContent(
             .clickable(interactionSource, ripple(), onClickLabel = "Edit", onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = spoken
+                role = Role.Button
                 customActions =
                     listOfNotNull(
                         CustomAccessibilityAction("Edit") {
@@ -273,9 +282,22 @@ private fun TransactionSubtitle(
     suggestion: String?,
 ) {
     val colors = MaterialTheme.colorScheme
+    val large = pennyLargeText()
     val details =
         remember(transaction, showDate, day) {
             transaction.rowDetails(if (showDate) transaction.dayLabel(day.today) else null)
+        }
+
+    fun line(account: String?): AnnotatedString =
+        buildAnnotatedString {
+            val rest = (details.beforeAccount + listOfNotNull(account) + details.afterAccount).joinToString(", ")
+            if (needsReview) {
+                withStyle(SpanStyle(color = colors.tertiary, fontWeight = FontWeight.SemiBold)) {
+                    append("Review: ${suggestion?.let { "$it?" } ?: "choose category"}")
+                }
+                if (rest.isNotEmpty()) append(", ")
+            }
+            append(rest)
         }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (transaction.recurringInterval != null) {
@@ -286,29 +308,54 @@ private fun TransactionSubtitle(
                 tint = colors.onSurfaceVariant,
             )
         }
-        Text(
-            buildAnnotatedString {
-                if (needsReview) {
-                    withStyle(SpanStyle(color = colors.tertiary, fontWeight = FontWeight.SemiBold)) {
-                        append("Review: ${suggestion?.let { "$it?" } ?: "choose category"}")
+        val style = MaterialTheme.typography.bodyMedium
+        val text: @Composable (AnnotatedString) -> Unit = { shown ->
+            Text(
+                shown,
+                color = colors.onSurfaceVariant,
+                style = style,
+                maxLines =
+                    when {
+                        large -> Int.MAX_VALUE
+                        // A purchase that posted later needs room for its own date.
+                        transaction.purchaseDate() != null -> 2
+                        else -> 1
+                    },
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val account = details.account
+        if (account == null || large || transaction.purchaseDate() != null) {
+            text(line(account))
+        } else {
+            BoxWithConstraints {
+                val measurer = rememberTextMeasurer()
+                val shown =
+                    remember(transaction, suggestion, details, constraints.maxWidth, style, colors) {
+                        line(fittingAccount(account) { measurer.measure(line(it), style, softWrap = false).size.width <= constraints.maxWidth })
                     }
-                    if (details.isNotEmpty()) append(", ")
-                }
-                append(details)
-            },
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines =
-                when {
-                    pennyLargeText() -> Int.MAX_VALUE
-                    // A purchase that posted later needs room for its own date.
-                    transaction.purchaseDate() != null -> 2
-                    else -> 1
-                },
-            overflow = TextOverflow.Ellipsis,
-        )
+                text(shown)
+            }
+        }
     }
 }
+
+/** As much of [account] as fits, so that a long name never hides the category or the time. */
+private fun fittingAccount(
+    account: String,
+    fits: (String) -> Boolean,
+): String? {
+    if (fits(account)) return account
+    var shortest = 0
+    var tooLong = account.length
+    while (tooLong - shortest > 1) {
+        val length = (shortest + tooLong) / 2
+        if (fits(account.shortened(length))) shortest = length else tooLong = length
+    }
+    return account.shortened(shortest).takeIf { shortest >= MIN_ACCOUNT_LENGTH }
+}
+
+private fun String.shortened(length: Int) = take(length).trimEnd() + "…"
 
 internal val Transaction.isTransfer: Boolean get() = effectiveFlowKind == FlowKind.TRANSFER
 
@@ -379,8 +426,14 @@ private fun Transaction.timeLabel(): String? {
     return if (sameDay) time else "${dateTime.format(ShortDateFormatter)}, $time"
 }
 
-/** The account stands in for a missing place in lists without dates, and tells the two ends of a transfer apart. */
-private fun Transaction.rowDetails(day: String?): String {
+private data class RowDetails(
+    val beforeAccount: List<String>,
+    /** Stands in for a missing place in lists without dates, and tells the two ends of a transfer apart. */
+    val account: String?,
+    val afterAccount: List<String>,
+)
+
+private fun Transaction.rowDetails(day: String?): RowDetails {
     val category =
         when {
             isTransfer -> "Transfer"
@@ -388,14 +441,11 @@ private fun Transaction.rowDetails(day: String?): String {
             else -> storedCategoryLabel()
         }
     val place = placeLabel()
-    return listOfNotNull(
-        day,
-        category,
-        accountName?.trim()?.ifEmpty { null }.takeIf { isTransfer || (day == null && place == null) },
-        if (day == null) timeLabel() else null,
-        place,
-        note.trim().ifEmpty { null },
-    ).joinToString(", ")
+    return RowDetails(
+        beforeAccount = listOfNotNull(day, category),
+        account = accountName?.trim()?.ifEmpty { null }.takeIf { isTransfer || (day == null && place == null) },
+        afterAccount = listOfNotNull(if (day == null) timeLabel() else null, place, note.trim().ifEmpty { null }),
+    )
 }
 
 private fun Transaction.placeLabel(): String? =

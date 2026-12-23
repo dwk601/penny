@@ -30,8 +30,7 @@
                 <TextView
                     android:id="@+id/widget_spent_label"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
+                    android:layout_height="17dp"
                     android:autoSizeMaxTextSize="14sp"
                     android:autoSizeMinTextSize="8dp"
                     android:autoSizeTextType="uniform"
@@ -41,12 +40,12 @@
                     android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:gravity="center_vertical" />
+                    android:gravity="bottom" />
                 <TextView
                     android:id="@+id/widget_amount"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="2.6"
+                    android:layout_height="54dp"
+                    android:layout_weight="1"
                     android:autoSizeMaxTextSize="46sp"
                     android:autoSizeMinTextSize="8dp"
                     android:autoSizeTextType="uniform"
@@ -57,12 +56,11 @@
                     android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:gravity="center_vertical" />
+                    android:gravity="top" />
                 <TextView
                     android:id="@+id/widget_count"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
+                    android:layout_height="18dp"
                     android:autoSizeMaxTextSize="14sp"
                     android:autoSizeMinTextSize="8dp"
                     android:autoSizeTextType="uniform"
@@ -72,7 +70,12 @@
                     android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:gravity="center_vertical" />
+                    android:gravity="top" />
+                <FrameLayout
+                    android:id="@+id/widget_headline_space"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1000" />
             </LinearLayout>
             <FrameLayout
                 android:id="@+id/widget_privacy_button"

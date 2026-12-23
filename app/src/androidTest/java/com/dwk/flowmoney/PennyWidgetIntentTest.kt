@@ -121,6 +121,29 @@ class PennyWidgetIntentTest {
     }
 
     @Test
+    fun headlineTextStaysTogetherAtEveryHeight() {
+        val density = context.resources.displayMetrics.density
+        for ((name, state) in listOf("budget" to snapshot(), "no budget" to snapshot(overallLimit = null))) {
+            for ((variant, heights) in listOf(WidgetVariant.Medium to listOf(170, 224, 264), WidgetVariant.Large to listOf(370, 420, 520))) {
+                for (height in heights) {
+                    val root = render(state)(variant).applied(variant, widthDp = 360, heightDp = height)
+                    val lines =
+                        listOf(R.id.widget_spent_label, R.id.widget_amount, R.id.widget_count).map { id ->
+                            val text = root.findViewById<TextView>(id)
+                            val bounds = descendantBounds(root, text)
+                            val top = bounds.top + text.totalPaddingTop
+                            top to top + text.layout.height
+                        }
+                    lines.zipWithNext { above, below ->
+                        val gap = (below.first - above.second) / density
+                        assertTrue("$name $variant at $height dp has a $gap dp gap", gap <= 8)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun budgetStatesBindTheirLabelAmountAndDailyContext() {
         fun headline(
             snapshot: PennyWidgetSnapshot,
@@ -173,7 +196,7 @@ class PennyWidgetIntentTest {
             val before = visibleDescendants(root).size
 
             views.reapply(context, root)
-            root.layoutAt(variant, context)
+            root.layoutAt(variant.minWidthDp, variant.minHeightDp, context)
 
             assertEquals("$variant", before, visibleDescendants(root).size)
         }
@@ -605,6 +628,29 @@ class PennyWidgetIntentTest {
     }
 
     @Test
+    fun theLargeHeadlineOpensBudgetsWhereverItIsTapped() {
+        resetDatabase()
+        context.getSharedPreferences("flow_money", Context.MODE_PRIVATE).edit().clear().putBoolean("room_migrated", true).commit()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        lateinit var activity: MainActivity
+        scenario.onActivity { activity = it }
+        try {
+            for ((variant, tab) in listOf(WidgetVariant.Large to "tab_budgets", WidgetVariant.Medium to "tab_home")) {
+                val root = render(snapshot())(variant).applied(variant)
+                for (id in listOf(R.id.widget_root, R.id.widget_amount)) {
+                    composeRule.onNodeWithTag("tab_insights").performClick().assertIsSelected()
+                    composeRule.runOnUiThread { root.findViewById<View>(id).performClick() }
+                    composeRule.waitUntil(10_000) { runCatching { composeRule.onNodeWithTag(tab).assertIsSelected() }.isSuccess }
+                }
+            }
+        } finally {
+            scenario.onActivity { it.finishAndRemoveTask() }
+            composeRule.waitUntil(10_000) { activity.isDestroyed }
+            resetDatabase()
+        }
+    }
+
+    @Test
     fun coldStartQuickAddWaitsForLearnedHistoryAndRequiresAnAmount() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         FlowMoneyDatabase.resetForTest()
@@ -880,16 +926,19 @@ class PennyWidgetIntentTest {
     private fun RemoteViews.applied(
         variant: WidgetVariant,
         host: Context = context,
-    ): ViewGroup = (apply(host, null) as ViewGroup).also { it.layoutAt(variant, host) }
+        widthDp: Int = variant.minWidthDp,
+        heightDp: Int = variant.minHeightDp,
+    ): ViewGroup = (apply(host, null) as ViewGroup).also { it.layoutAt(widthDp, heightDp, host) }
 
     private fun ViewGroup.layoutAt(
-        variant: WidgetVariant,
+        widthDp: Int,
+        heightDp: Int,
         host: Context,
     ) {
         val density = host.resources.displayMetrics.density
         measure(
-            View.MeasureSpec.makeMeasureSpec((variant.minWidthDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec((variant.minHeightDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((widthDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((heightDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY),
         )
         layout(0, 0, measuredWidth, measuredHeight)
     }

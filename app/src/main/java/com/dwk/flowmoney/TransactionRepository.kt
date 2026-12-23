@@ -80,6 +80,7 @@ interface TransactionGateway {
         expectedCount: TransactionRangeCount,
     ): TransactionRangeResetSnapshot = throw UnsupportedOperationException("Range reset is not supported by this gateway")
 
+    /** Returns what was restored; ids that exist again keep their newer state. */
     suspend fun restoreRange(snapshot: TransactionRangeResetSnapshot): TransactionRangeCount =
         throw UnsupportedOperationException("Range reset is not supported by this gateway")
 }

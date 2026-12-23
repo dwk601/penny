@@ -234,6 +234,25 @@ class RangeResetUiTest {
         assertEquals(1, gateway.tombstoneCount)
     }
 
+    @Test
+    fun undoKeepsRowsImportedAgainSinceTheResetAndSaysSo() {
+        val today = LocalDate.of(2026, 3, 15)
+        val first = transaction("undo-first", today, 12, -500)
+        val second = transaction("undo-second", today, 13, -600)
+        val gateway = FakeRangeGateway(listOf(first, second), initialTombstoneCount = 0)
+        setApp(gateway, SnackbarHostState(), AtomicInteger(), AtomicInteger())
+        openResetConfirmation(gateway, expectedAffectedCount = 2)
+        composeRule.onNodeWithTag("simplefin_reset_days_confirm_button").performClick()
+        composeRule.waitUntil(5_000) { gateway.rows.value.isEmpty() }
+        val importedAgain = first.copy(category = "Groceries")
+        composeRule.runOnIdle { gateway.rows.value = listOf(importedAgain) }
+
+        composeRule.onNodeWithText("Undo").performClick()
+
+        composeRule.waitUntil(5_000) { gateway.rows.value.toSet() == setOf(importedAgain, second) }
+        composeRule.onNodeWithText("Restored March 15, 2026. Kept 1 newer item.").assertIsDisplayed()
+    }
+
     private fun saveOverallBudget(dollars: String) {
         composeRule.onNodeWithTag("budgets_list").performScrollToNode(hasTestTag("budget_overall"))
         composeRule.onNodeWithTag("budget_overall").performClick()
@@ -515,11 +534,11 @@ class RangeResetUiTest {
         override suspend fun restoreRange(snapshot: TransactionRangeResetSnapshot): TransactionRangeCount {
             restoreCalls += 1
             beforeRestore()
-            val restoredTransactions = snapshot.transactionRows.map(TransactionEntity::toTransaction)
-            val restoredIds = restoredTransactions.mapTo(mutableSetOf()) { it.id }
-            rows.value = restoredTransactions + rows.value.filterNot { it.id in restoredIds }
+            val present = rows.value.map { it.id }
+            val restored = snapshot.transactionRows.map(TransactionEntity::toTransaction).filterNot { it.id in present }
+            rows.value = restored + rows.value
             tombstoneCount = snapshot.tombstoneRows.size
-            return snapshot.count
+            return TransactionRangeCount(restored.size.toLong(), snapshot.tombstoneRows.size.toLong())
         }
 
         private fun transactionsInRange(

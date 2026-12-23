@@ -99,10 +99,9 @@ internal class PennyWidgetViews(
         if (cookie) squareCookie(views)
         bindHeadline(views, variant)
         bindPrivacy(views, variant)
-        views.setOnClickPendingIntent(
-            R.id.widget_root,
-            open(if (variant.categoryRows > 0) PennyDestination.Budgets else PennyDestination.Home),
-        )
+        val headline = open(if (variant.categoryRows > 0) PennyDestination.Budgets else PennyDestination.Home)
+        views.setOnClickPendingIntent(R.id.widget_root, headline)
+        views.setOnClickPendingIntent(R.id.widget_amount, headline)
         when (variant.layout) {
             R.layout.widget_penny_line -> bindAdd(views)
             R.layout.widget_penny_medium -> {
@@ -169,12 +168,13 @@ internal class PennyWidgetViews(
         views.setTextViewText(R.id.widget_amount, amount)
         views.textColor(R.id.widget_amount, content)
         views.setContentDescription(R.id.widget_amount, description)
-        views.setOnClickPendingIntent(R.id.widget_amount, open(PennyDestination.Home))
         if (variant.layout == R.layout.widget_penny_line) return
 
         views.setTextViewText(R.id.widget_count, supportingText(variant))
         views.textColor(R.id.widget_count, supporting)
         views.setViewVisibility(R.id.widget_count, visible(variant != WidgetVariant.MediumShort))
+        // Takes the spare height, which a short widget needs for its amount.
+        views.setViewVisibility(R.id.widget_headline_space, visible(variant == WidgetVariant.Medium))
         if (snapshot != null && limit == null) {
             views.setOnClickPendingIntent(R.id.widget_count, open(PennyDestination.Budgets))
         }
