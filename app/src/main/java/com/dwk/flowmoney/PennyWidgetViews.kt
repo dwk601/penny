@@ -217,7 +217,7 @@ internal class PennyWidgetViews(
             R.id.widget_privacy_button,
             context.getString(if (hidden) R.string.widget_show_amounts else R.string.widget_hide_amounts),
         )
-        views.setOnClickPendingIntent(R.id.widget_privacy_button, PennyWidgetProvider.togglePrivacyIntent(context))
+        views.setOnClickPendingIntent(R.id.widget_privacy_button, PennyWidgetProvider.privacyIntent(context, hide = !hidden))
     }
 
     private fun bindAdd(views: RemoteViews) {
@@ -253,7 +253,12 @@ internal class PennyWidgetViews(
     private fun bindWave(views: RemoteViews) {
         val show = !hidden && limit != null
         views.setViewVisibility(R.id.widget_wave, visible(show))
-        if (!show) return
+        if (!show) {
+            // Reapplying to a live widget keeps earlier bitmaps, which would still hold the progress.
+            views.setImageViewResource(R.id.widget_wave_track, 0)
+            views.setImageViewResource(R.id.widget_wave_fill, 0)
+            return
+        }
         val fraction = (checkNotNull(overall).spentCents.toFloat() / checkNotNull(limit)).coerceIn(0f, 1f)
         val density = context.resources.displayMetrics.density.coerceAtMost(2f)
         val waveWidth = if (widthDp > WAVE_INSET_DP) widthDp - WAVE_INSET_DP else DEFAULT_WAVE_WIDTH_DP

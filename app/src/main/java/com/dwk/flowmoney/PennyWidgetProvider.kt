@@ -13,6 +13,7 @@ import android.util.SizeF
 import android.widget.RemoteViews
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,10 +25,9 @@ open class PennyWidgetProvider : AppWidgetProvider() {
         context: Context,
         intent: Intent,
     ) {
-        if (intent.action == ACTION_TOGGLE_PRIVACY) {
-            val preferences = PennyPreferences.get(context)
-            preferences.setHideWidgetAmounts(!preferences.settings.value.hideWidgetAmounts)
-            launchBroadcastUpdate { refreshAll(context.applicationContext) }
+        if (intent.action == ACTION_HIDE_AMOUNTS || intent.action == ACTION_SHOW_AMOUNTS) {
+            val hidden = intent.action == ACTION_HIDE_AMOUNTS
+            launchBroadcastUpdate { setAmountsHidden(context, hidden) }
         } else if (isRefreshBroadcast(intent.action)) {
             launchBroadcastUpdate { refreshAll(context.applicationContext) }
         } else {
@@ -42,7 +42,7 @@ open class PennyWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         launchBroadcastUpdate {
-            updateWidgets(context.applicationContext, appWidgetManager, appWidgetIds)
+            refresh(context, LauncherWidgets(appWidgetManager, appWidgetIds))
         }
     }
 
@@ -54,7 +54,7 @@ open class PennyWidgetProvider : AppWidgetProvider() {
     ) {
         // Padding and the wave are drawn for the current size, so a resize redraws on every version.
         launchBroadcastUpdate {
-            updateWidgets(context.applicationContext, appWidgetManager, intArrayOf(appWidgetId))
+            refresh(context, LauncherWidgets(appWidgetManager, intArrayOf(appWidgetId)))
         }
     }
 
@@ -80,7 +80,10 @@ open class PennyWidgetProvider : AppWidgetProvider() {
 
         internal const val OVERVIEW_REQUEST_CODE = 1
         internal const val ADD_REQUEST_CODE = 2
-        internal const val ACTION_TOGGLE_PRIVACY = "com.dwk.flowmoney.TOGGLE_WIDGET_PRIVACY"
+
+        // Explicit rather than a toggle, so that a repeated tap on "Hide" never shows the amounts.
+        internal const val ACTION_HIDE_AMOUNTS = "com.dwk.flowmoney.HIDE_WIDGET_AMOUNTS"
+        internal const val ACTION_SHOW_AMOUNTS = "com.dwk.flowmoney.SHOW_WIDGET_AMOUNTS"
 
         private const val DEFAULT_WIDTH_DP = 110
         private const val DEFAULT_HEIGHT_DP = 110
@@ -93,28 +96,51 @@ open class PennyWidgetProvider : AppWidgetProvider() {
                 Intent.ACTION_LOCALE_CHANGED,
             )
 
-        // Loading and publishing happen under one lock, so an older visible render cannot replace a hidden one.
+        // Privacy changes, loading and publishing share one lock, so no visible render can follow a hidden one.
         private val renderLock = Mutex()
 
         internal fun isRefreshBroadcast(action: String?): Boolean = action in refreshBroadcasts
 
-        suspend fun refreshAll(context: Context) =
-            withContext(Dispatchers.IO) {
-                val appContext = context.applicationContext
-                val manager = AppWidgetManager.getInstance(appContext)
-                val ids = manager.getAppWidgetIds(ComponentName(appContext, PennyWidgetProvider::class.java))
-                if (ids.isNotEmpty()) updateWidgets(appContext, manager, ids)
-            }
+        suspend fun refreshAll(context: Context) = refresh(context, LauncherWidgets.all(context))
 
-        private suspend fun updateWidgets(
+        internal suspend fun refresh(
             context: Context,
-            manager: AppWidgetManager,
-            ids: IntArray,
-        ) = renderLock.withLock {
-            val snapshot = snapshotOrNull(context)
+            widgets: PlacedWidgets,
+            loader: suspend (Context) -> PennyWidgetSnapshot = { PennyWidgetSnapshot.load(it) },
+        ) = withContext(Dispatchers.IO) {
+            renderLock.withLock { publish(context.applicationContext, widgets, loader) }
+        }
+
+        /** The only way to change widget privacy. Once started it finishes, even if its caller goes away. */
+        internal suspend fun setAmountsHidden(
+            context: Context,
+            hidden: Boolean,
+            widgets: PlacedWidgets = LauncherWidgets.all(context),
+        ) = withContext(NonCancellable) {
+            // Taking the lock before changing threads keeps quick changes in the order they were made.
+            renderLock.withLock {
+                withContext(Dispatchers.IO) {
+                    PennyPreferences.get(context).setHideWidgetAmounts(hidden)
+                    publish(context.applicationContext, widgets) { PennyWidgetSnapshot.load(it) }
+                }
+            }
+        }
+
+        private suspend fun publish(
+            context: Context,
+            widgets: PlacedWidgets,
+            loader: suspend (Context) -> PennyWidgetSnapshot,
+        ) {
+            val ids = widgets.ids()
+            if (ids.isEmpty()) return
+            val snapshot = snapshotOrNull(context, loader)
             val settings = PennyPreferences.get(context).settings.value
             ids.forEach { id ->
-                manager.updateAppWidget(id, viewsFor(context, snapshot, settings, manager.getAppWidgetOptions(id)))
+                try {
+                    widgets.update(id, viewsFor(context, snapshot, settings, widgets.options(id)))
+                } catch (_: Exception) {
+                    // The other widgets still need this update; a later refresh retries this one.
+                }
             }
         }
 
@@ -223,13 +249,53 @@ open class PennyWidgetProvider : AppWidgetProvider() {
             return intent.setData(uri.build())
         }
 
-        internal fun togglePrivacyIntent(context: Context): PendingIntent =
+        internal fun privacyIntent(
+            context: Context,
+            hide: Boolean,
+        ): PendingIntent =
             PendingIntent.getBroadcast(
                 context,
                 0,
-                Intent(context, PennyWidgetProvider::class.java).setAction(ACTION_TOGGLE_PRIVACY),
+                Intent(context, PennyWidgetProvider::class.java).setAction(if (hide) ACTION_HIDE_AMOUNTS else ACTION_SHOW_AMOUNTS),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
+    }
+}
+
+/** The widgets that one refresh draws. */
+internal interface PlacedWidgets {
+    fun ids(): IntArray
+
+    fun options(id: Int): Bundle
+
+    fun update(
+        id: Int,
+        views: RemoteViews,
+    )
+}
+
+private class LauncherWidgets(
+    private val manager: AppWidgetManager,
+    private val findIds: () -> IntArray,
+) : PlacedWidgets {
+    constructor(manager: AppWidgetManager, ids: IntArray) : this(manager, { ids })
+
+    override fun ids() = findIds()
+
+    override fun options(id: Int): Bundle = manager.getAppWidgetOptions(id)
+
+    override fun update(
+        id: Int,
+        views: RemoteViews,
+    ) = manager.updateAppWidget(id, views)
+
+    companion object {
+        fun all(context: Context): LauncherWidgets {
+            val manager = AppWidgetManager.getInstance(context.applicationContext)
+            return LauncherWidgets(manager) {
+                manager.getAppWidgetIds(ComponentName(context.applicationContext, PennyWidgetProvider::class.java))
+            }
+        }
     }
 }
 

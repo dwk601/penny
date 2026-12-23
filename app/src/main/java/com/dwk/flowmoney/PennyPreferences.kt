@@ -36,8 +36,10 @@ internal class PennyPreferences private constructor(
         state.update { it.copy(themeMode = mode) }
     }
 
+    /** Placed widgets follow only through [PennyWidgetProvider.setAmountsHidden]. Call off the main thread. */
     fun setHideWidgetAmounts(hidden: Boolean) {
-        preferences.edit().putBoolean(KEY_HIDE_WIDGET_AMOUNTS, hidden).apply()
+        // Written before any widget is drawn, so a killed process cannot forget that amounts are hidden.
+        preferences.edit().putBoolean(KEY_HIDE_WIDGET_AMOUNTS, hidden).commit()
         state.update { it.copy(hideWidgetAmounts = hidden) }
     }
 
