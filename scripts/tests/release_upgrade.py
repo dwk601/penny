@@ -35,12 +35,14 @@ BUDGET_COLUMNS = [('scope', 'TEXT', 1, None, 1), ('category', 'TEXT', 1, None, 2
 RELEASE_OLD = ('1.1.8', '124', '422f2e6f5dfd270924d987e62d2586a10e901d0483e702b71c2c5090065db454')
 # Every route the rehearsal checks. The first tab is the launch and widget-body destination;
 # widget entries are view ids. 'baseline' is the 1.1.8 archive (no widget privacy control).
+# From 'release' on, the default 2x2 size has no Add button, so the placed widget is widened first.
 NAV = {
     'baseline': {'tabs': ('Overview', 'Transactions', 'Insights'), 'add_button': 'Add transaction',
-                 'widget_body': 'widget_amount', 'widget_add': 'widget_add_button', 'widget_privacy': None},
+                 'widget_body': 'widget_amount', 'widget_add': 'widget_add_button', 'widget_privacy': None,
+                 'widen_for_add': False},
     'release': {'tabs': ('Home', 'Activity', 'Budgets', 'Insights'), 'add_button': 'Add transaction',
                 'widget_body': 'widget_amount', 'widget_add': 'widget_add_button',
-                'widget_privacy': 'widget_privacy_button'},
+                'widget_privacy': 'widget_privacy_button', 'widen_for_add': True},
 }
 
 
@@ -206,6 +208,18 @@ def bind(uid):
     home()
 
 
+def widen(nav):
+    tap(nav['widget_body'], PKG, True, long_press=True)
+    left, top, right, bottom = bounds(ui(
+        lambda root: next((node for node in root.iter('node')
+                           if node.get('resource-id') == HOME + ':id/widget_resize_right_handle'), None),
+        'widget resize handle'))
+    width = int(re.findall(r'(\d+)x\d+', shell('wm size'))[-1])
+    y = (top + bottom) // 2
+    shell(f'input swipe {(left + right) // 2} {y} {width - 20} {y} 900')
+    home()
+
+
 def binding(uid, *, allow_pending=False):
     dump = shell('dumpsys appwidget')
     provider = 'provider=ProviderId{user:0, app:' + uid + ', cmp:ComponentInfo{' + PKG + '/' + PKG + '.PennyWidgetProvider}}'
@@ -220,7 +234,7 @@ def binding(uid, *, allow_pending=False):
 
 def fresh_editor(root):
     # Compose may expose a button's label on a child, or as a content description.
-    # Save can be disabled until the first digit is entered.
+    # Save can be disabled, or read 'Enter an amount', until the first digit is entered.
     digits = set()
     save = False
     for node in root.iter('node'):
@@ -229,7 +243,7 @@ def fresh_editor(root):
         labels = {node.get(key, '').strip().casefold() for key in ('text', 'content-desc')}
         if labels & {'edit transaction', 'save changes'}:
             return None
-        if labels & {'save', 'save expense', 'save transaction'}:
+        if labels & {'save', 'save expense', 'save transaction', 'enter an amount'}:
             save = True
         if node.get('clickable') == 'true' and node.get('enabled') == 'true':
             for child in node.iter('node'):
@@ -248,6 +262,8 @@ def routes(nav):
     tap(nav['widget_body'], PKG, True)
     selected(nav['tabs'][0], nav)
     home()
+    if nav['widen_for_add']:
+        widen(nav)
     tap(nav['widget_add'], PKG, True)
     ui(fresh_editor, 'fresh transaction editor with ten keypad digits and Save')
 
