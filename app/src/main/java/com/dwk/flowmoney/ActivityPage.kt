@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -85,6 +85,71 @@ internal fun transactionDayGroups(transactions: List<Transaction>): List<Transac
             )
         }
 }
+/** One item of the Activity list. */
+internal sealed interface ActivityEntry {
+    data class Day(
+        val group: TransactionDayGroup,
+    ) : ActivityEntry
+
+    data class Row(
+        val transaction: Transaction,
+        val first: Boolean,
+        val last: Boolean,
+    ) : ActivityEntry
+}
+
+internal class ActivityResults(
+    val matches: List<Transaction>,
+) {
+    val entries: List<ActivityEntry> by lazy {
+        transactionDayGroups(matches).flatMap { group ->
+            listOf(ActivityEntry.Day(group)) +
+                group.transactions.mapIndexed { index, transaction ->
+                    ActivityEntry.Row(transaction, first = index == 0, last = index == group.transactions.lastIndex)
+                }
+        }
+    }
+}
+
+/** What Activity derives from the whole history, kept while the history is the same. */
+internal class ActivityIndex(
+    private val transactions: List<Transaction>,
+) {
+    private val everything = ActivityResults(transactions)
+    private val searchTexts = TransactionSearchTexts(transactions)
+
+    /** Searched within a frame. */
+    val isSmall = transactions.size <= 2_000
+
+    fun results(filter: TransactionFilter): ActivityResults =
+        if (filter == TransactionFilter()) {
+            everything
+        } else {
+            ActivityResults(TransactionFilters.apply(transactions, filter, searchTexts = searchTexts))
+        }
+
+    /** Does the slow first-time work before a tap or a keystroke needs it. */
+    suspend fun prepare() =
+        withContext(Dispatchers.Default) {
+            everything.entries
+            if (transactions.isNotEmpty()) searchTexts[0]
+        }
+}
+
+/** A long history is searched off the main thread, showing the last results until it is done. */
+@Composable
+private fun activityResults(
+    index: ActivityIndex,
+    filter: TransactionFilter,
+): ActivityResults {
+    if (index.isSmall) return remember(index, filter) { index.results(filter) }
+    var results by remember { mutableStateOf(index.results(filter)) }
+    LaunchedEffect(index, filter) {
+        results = withContext(Dispatchers.Default) { index.results(filter).also { it.entries } }
+    }
+    return results
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ActivityScreen(
@@ -105,17 +170,11 @@ internal fun ActivityScreen(
         remember(context) {
             PlaceGeocoder(dao = FlowMoneyDatabase.get(context).placeGeocodeDao(), context = context)
         }
-    val searchTexts = remember(transactions) { TransactionSearchTexts(transactions) }
-    val filtered =
-        remember(transactions, filter) { TransactionFilters.apply(transactions, filter, searchTexts = searchTexts) }
-    val dayGroups = remember(filtered) { transactionDayGroups(filtered) }
+    val results = activityResults(state.index, filter)
+    val filtered = results.matches
     val chips = activeFilterChips(filter, state.accounts)
     val filterCount = activeFilterCount(filter)
 
-    LaunchedEffect(searchTexts) {
-        // Ready before the first keystroke.
-        if (transactions.isNotEmpty()) withContext(Dispatchers.Default) { searchTexts[0] }
-    }
     LaunchedEffect(filter, transactions, state.accounts) {
         if (!filter.hasDataOption) return@LaunchedEffect
         // Options disappear with their last transaction; a filter on one would be stuck.
@@ -205,17 +264,27 @@ internal fun ActivityScreen(
                         }
                     }
                 else ->
-                    dayGroups.forEach { group ->
-                        item(key = "transaction_day_${group.date}") { ActivityDayHeader(group) }
-                        itemsIndexed(group.transactions, key = { _, row -> row.id }) { index, transaction ->
-                            SwipeTransactionRow(
-                                transaction = transaction,
-                                onEdit = { actions.editTransaction(transaction) },
-                                onDelete = { actions.deleteTransaction(transaction) },
-                                first = index == 0,
-                                last = index == group.transactions.lastIndex,
-                                suggestion = state.suggestions[transaction.id],
-                            )
+                    items(
+                        results.entries,
+                        key = { entry ->
+                            when (entry) {
+                                is ActivityEntry.Day -> "transaction_day_${entry.group.date}"
+                                is ActivityEntry.Row -> entry.transaction.id
+                            }
+                        },
+                        contentType = { it::class },
+                    ) { entry ->
+                        when (entry) {
+                            is ActivityEntry.Day -> ActivityDayHeader(entry.group)
+                            is ActivityEntry.Row ->
+                                SwipeTransactionRow(
+                                    transaction = entry.transaction,
+                                    onEdit = { actions.editTransaction(entry.transaction) },
+                                    onDelete = { actions.deleteTransaction(entry.transaction) },
+                                    first = entry.first,
+                                    last = entry.last,
+                                    suggestion = state.suggestions[entry.transaction.id],
+                                )
                         }
                     }
             }
@@ -318,6 +387,7 @@ private val TransactionTimeFilter.chipLabel: String
             TransactionTimeFilter.Month -> "This month"
         }
 
+private const val PrimaryMonthChips = 6
 private const val PrimaryCategoryChips = 8
 
 @Composable
@@ -333,14 +403,24 @@ private fun FilterSheet(
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             TypeChoice(filter.type) { type -> change { it.copy(type = type) } }
             if (options.months.isNotEmpty()) {
+                var showAllMonths by rememberSaveable { mutableStateOf(false) }
+                val months =
+                    if (showAllMonths) {
+                        options.months
+                    } else {
+                        (options.months.take(PrimaryMonthChips) + listOfNotNull(filter.month)).distinct()
+                    }
                 FilterSection("Month", "transaction_month_filter_group") {
                     FilterChoice("Any", filter.month == null, "transaction_month_filter_all") {
                         change { it.copy(month = null) }
                     }
-                    options.months.forEach { month ->
+                    months.forEach { month ->
                         FilterChoice(monthChipLabel(month), filter.month == month, "transaction_month_filter_$month") {
                             change { it.copy(month = month, time = TransactionTimeFilter.All) }
                         }
+                    }
+                    if (options.months.size > PrimaryMonthChips) {
+                        MoreChoices(showAllMonths, "transaction_month_filter_more") { showAllMonths = !showAllMonths }
                     }
                 }
             }
@@ -426,7 +506,7 @@ private fun SheetActions(
 
     @Composable
     fun Show(modifier: Modifier) =
-        PennyButton("Show $matches", onShow, modifier, style = PennyButtonStyle.Primary, testTag = "transaction_filter_show")
+        PennyButton("Show ${"%,d".format(Locale.US, matches)}", onShow, modifier, style = PennyButtonStyle.Primary, testTag = "transaction_filter_show")
 
     val top = Modifier.fillMaxWidth().padding(top = 12.dp)
     if (pennyLargeText()) {
@@ -467,12 +547,7 @@ private fun CategorySection(
             }
         }
         if (options.categories.size > PrimaryCategoryChips) {
-            PennyChip(
-                label = if (showAll) "Fewer" else "More",
-                onClick = { showAll = !showAll },
-                icon = if (showAll) PennyIcons.Remove else PennyIcons.Add,
-                testTag = "transaction_category_filter_more",
-            )
+            MoreChoices(showAll, "transaction_category_filter_more") { showAll = !showAll }
         }
     }
 }
@@ -556,6 +631,20 @@ private fun FilterSection(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) { chips() }
+}
+
+@Composable
+private fun MoreChoices(
+    expanded: Boolean,
+    testTag: String,
+    onToggle: () -> Unit,
+) {
+    PennyChip(
+        label = if (expanded) "Fewer" else "More",
+        onClick = onToggle,
+        icon = if (expanded) PennyIcons.Remove else PennyIcons.Add,
+        testTag = testTag,
+    )
 }
 
 @Composable
@@ -667,7 +756,7 @@ internal fun flowTotals(transactions: List<Transaction>): String {
 @Composable
 private fun FoundSummary(filtered: List<Transaction>) {
     Text(
-        text = remember(filtered) { "${filtered.size} found, ${flowTotals(filtered)}" },
+        text = remember(filtered) { "${"%,d".format(Locale.US, filtered.size)} found, ${flowTotals(filtered)}" },
         modifier =
             Modifier
                 .padding(start = 4.dp, top = 12.dp)

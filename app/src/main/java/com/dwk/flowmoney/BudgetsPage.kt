@@ -77,7 +77,7 @@ internal fun BudgetsScreen(
     var choosingCategory by rememberSaveable { mutableStateOf(false) }
     Box(modifier.fillMaxSize().padding(contentPadding), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("budgets_list"),
+            modifier = Modifier.widthIn(max = 632.dp).fillMaxSize().testTag("budgets_list"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
             item {

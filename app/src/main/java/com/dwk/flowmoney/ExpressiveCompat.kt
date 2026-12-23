@@ -33,6 +33,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -158,7 +159,9 @@ internal fun PennyBottomSheet(
         dragHandle = {
             Box(
                 Modifier
-                    .padding(vertical = 14.dp)
+                    // Tapping the handle closes the sheet, so it is named and full size.
+                    .semantics { contentDescription = "Close" }
+                    .padding(vertical = 22.dp)
                     .size(width = 32.dp, height = 4.dp)
                     .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp)),
             )

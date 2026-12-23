@@ -107,7 +107,7 @@ class Phase4UiTest {
 
         val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
         val page = composeRule.onNodeWithTag("overview_list").fetchSemanticsNode().boundsInRoot
-        val maxPageWidth = 720.dp.value * forcedDensity
+        val maxPageWidth = 632.dp.value * forcedDensity
         assertTrue("page width=${page.width}, expected=$maxPageWidth", kotlin.math.abs(page.width - maxPageWidth) <= 2f)
         assertTrue("page left=${page.left}, root=$root, page=$page", kotlin.math.abs(page.left - (root.width - page.width) / 2f) <= 2f)
         composeRule.onNodeWithTag("empty_add_transaction").performScrollTo().assertIsDisplayed()
@@ -474,7 +474,7 @@ class Phase4UiTest {
     }
 
     @Test
-    fun transactionsHeadingStaysSingleLineAtTwoXFont() {
+    fun activityHeadingStaysSingleLineAtTwoXFont() {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
@@ -489,10 +489,10 @@ class Phase4UiTest {
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("Transactions").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        composeRule.onNodeWithText("Activity").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(1, layouts.single().lineCount)
         assertTrue(!layouts.single().isLineEllipsized(0))
-        composeRule.onNodeWithText("Spent \$0.00 · 0 transactions").assertIsDisplayed()
+        composeRule.onNodeWithText("No transactions").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -508,7 +508,7 @@ class Phase4UiTest {
         composeRule.setContent {
             MaterialTheme {
                 neutral = MaterialTheme.colorScheme.onSurfaceVariant
-                expenseColor = LocalFinanceColors.current.expense
+                expenseColor = MaterialTheme.colorScheme.onSurface
                 TabScreen(
                     uiState = MainUiState(isLoading = false, sortedTransactions = listOf(transfer, income, expense.copy(flowKindOverride = if (overridden) FlowKind.TRANSFER else null))),
                     selectedTab = DashboardTab.Activity,
@@ -518,22 +518,22 @@ class Phase4UiTest {
             }
         }
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_day_header_$date"))
-        composeRule.onNodeWithTag("transaction_day_spent_$date").assertTextContains("Spent \$12.50")
-        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("Received \$50.00")
+        composeRule.onNodeWithTag("transaction_day_spent_$date").assertTextContains("\$12.50 spent")
+        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("\$50.00 income")
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_transfer"))
-        composeRule.onNodeWithTag("transaction_content_transfer").assertContentDescriptionEquals("Payment, -\$20.00, Transfer, Occurred Jul 10, 2026, 12:00 AM")
+        composeRule.onNodeWithTag("transaction_content_transfer").assertContentDescriptionEquals("Payment, transfer out \$20.00, Occurred Jul 10, 2026, 12:00 AM")
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("-\$20.00", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        composeRule.onNodeWithText("\$20.00", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(neutral, layouts.single().layoutInput.style.color)
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_normal"))
         val expenseLayouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("-\$12.50", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(expenseLayouts) }
+        composeRule.onNodeWithText("\$12.50", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(expenseLayouts) }
         assertEquals(expenseColor, expenseLayouts.single().layoutInput.style.color)
         assertTrue(expenseColor != neutral)
         composeRule.runOnIdle { overridden = true }
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_day_header_$date"))
         composeRule.onNodeWithTag("transaction_day_spent_$date").assertDoesNotExist()
-        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("Received \$50.00")
+        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("\$50.00 income")
     }
 
     @Test
@@ -596,8 +596,8 @@ class Phase4UiTest {
         composeRule
             .onNodeWithTag("transactions_list")
             .performScrollToNode(hasTestTag("transaction_day_header_$date"))
-        composeRule.onNodeWithTag("transaction_day_spent_$date").assertTextContains("Spent \$12.50")
-        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("Received \$50.00")
+        composeRule.onNodeWithTag("transaction_day_spent_$date").assertTextContains("\$12.50 spent")
+        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("\$50.00 income")
         composeRule
             .onNodeWithTag("transactions_list")
             .performScrollToNode(hasTestTag("transaction_content_expense"))

@@ -928,7 +928,10 @@ internal fun FlowMoneyApp(
             back = {
                 if (dataOperation == null) goBack()
             },
-            chooseTheme = preferences::setThemeMode,
+            chooseTheme = { mode ->
+                preferences.setThemeMode(mode)
+                scope.launch { bestEffortWidgetRefresh { transactionWidgetRefresh(context) } }
+            },
             setHideWidgetAmounts = { hidden ->
                 preferences.setHideWidgetAmounts(hidden)
                 scope.launch { bestEffortWidgetRefresh { transactionWidgetRefresh(context) } }
@@ -951,6 +954,8 @@ internal fun FlowMoneyApp(
 
     val canAddWidget = remember(context) { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
     val openNewTransaction = { openQuickAdd(null) }
+    val activityIndex = remember(uiState.sortedTransactions) { ActivityIndex(uiState.sortedTransactions) }
+    LaunchedEffect(activityIndex) { activityIndex.prepare() }
     val stateHolder = rememberSaveableStateHolder()
     val liveStateKeys = navigationState.stack.map(PennyRoute::encode)
     var savedStateKeys by remember { mutableStateOf(emptyList<String>()) }
@@ -1008,7 +1013,13 @@ internal fun FlowMoneyApp(
                             )
                         DashboardTab.Activity ->
                             ActivityScreen(
-                                state = ActivityState(uiState.sortedTransactions, uiState.simpleFin.accounts, activityFilter, uiState.overview.suggestions),
+                                state = ActivityState(
+                                        uiState.sortedTransactions,
+                                        uiState.simpleFin.accounts,
+                                        activityFilter,
+                                        uiState.overview.suggestions,
+                                        activityIndex,
+                                    ),
                                 actions =
                                     ActivityActions(
                                         changeFilter = { activityFilter = it },

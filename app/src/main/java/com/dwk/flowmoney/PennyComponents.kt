@@ -502,6 +502,8 @@ internal fun PennyRow(
     last: Boolean = false,
     testTag: String? = null,
     enabled: Boolean = true,
+    /** False for a lone icon, which never crowds the text. */
+    stackTrailing: Boolean = pennyLargeText(),
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val action =
@@ -516,7 +518,7 @@ internal fun PennyRow(
         supportingColor = supportingColor,
         leading = leading,
         trailing = trailing,
-        stackTrailing = pennyLargeText(),
+        stackTrailing = stackTrailing,
         titleColor = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.outline,
         modifier =
             modifier

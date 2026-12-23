@@ -37,6 +37,8 @@ internal data class ActivityState(
     val filter: TransactionFilter,
     /** Proposed categories of unreviewed rows by transaction ID. */
     val suggestions: Map<String, String> = emptyMap(),
+    /** Pass one that outlives the screen, so that opening it does not index the history again. */
+    val index: ActivityIndex = ActivityIndex(transactions),
 )
 
 internal data class ActivityActions(

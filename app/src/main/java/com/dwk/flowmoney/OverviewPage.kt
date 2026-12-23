@@ -55,7 +55,7 @@ internal fun HomeScreen(
     val review = state.overview.review
     Box(modifier.fillMaxSize().padding(contentPadding), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("overview_list"),
+            Modifier.widthIn(max = 632.dp).fillMaxSize().testTag("overview_list"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
             item {

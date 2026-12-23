@@ -286,7 +286,7 @@ internal fun TransactionEditor(
         }
 
         Column(
-            Modifier.fillMaxSize().widthIn(max = 600.dp).align(Alignment.TopCenter).testTag("transaction_editor"),
+            Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter).testTag("transaction_editor"),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             EditorHeader(
@@ -766,6 +766,7 @@ private fun DisclosureRow(
         trailing = {
             Icon(PennyIcons.Next, contentDescription = null, Modifier.rotate(if (expanded) 90f else 0f))
         },
+        stackTrailing = false,
         first = true,
         last = true,
         testTag = testTag,

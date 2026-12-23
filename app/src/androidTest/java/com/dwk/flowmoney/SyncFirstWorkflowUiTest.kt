@@ -37,6 +37,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -125,8 +126,8 @@ class SyncFirstWorkflowUiTest {
                 .fetchSemanticsNode()
                 .boundsInRoot.top
         assertTrue("newer=$newerTop older=$olderTop", newerTop < olderTop)
-        composeRule.onNodeWithText("Friday, Jul 10").assertIsDisplayed()
-        composeRule.onNodeWithText("Thursday, Jul 9").assertIsDisplayed()
+        composeRule.onNodeWithText(dayName(LocalDate.of(2026, 7, 10))).assertIsDisplayed()
+        composeRule.onNodeWithText(dayName(LocalDate.of(2026, 7, 9))).assertIsDisplayed()
     }
 
     @Test
@@ -299,8 +300,8 @@ class SyncFirstWorkflowUiTest {
             }
         }
         composeRule.onNodeWithTag("review_select_action").performClick()
-        composeRule.onNodeWithContentDescription("Posted cafe, -\$5.00, Other, Posted Jul 10, 2026", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithContentDescription("Purchase cafe, -\$5.00, Other, Purchase Jul 10, 2026, 12:00 PM, Recurring Monthly", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithContentDescription("Posted cafe, spent \$5.00, needs review, Posted Jul 10, 2026", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithContentDescription("Purchase cafe, spent \$5.00, needs review, Purchase Jul 10, 2026, 12:00 PM, Recurring Monthly", useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -426,32 +427,19 @@ class SyncFirstWorkflowUiTest {
         }
 
         composeRule.onNodeWithTag("transaction_filter_toggle").performClick()
-        composeRule
-            .onNodeWithTag("transaction_source_filter_manual")
-            .performClick()
-            .assertIsSelected()
-        composeRule
-            .onNodeWithTag("transactions_list")
-            .performScrollToNode(hasTestTag("transaction_account_filter_action"))
-        composeRule.onNodeWithTag("transaction_account_filter_action").performClick()
-        composeRule.onNodeWithText("Checking (Bank A)").assertIsDisplayed().performClick()
-        composeRule
-            .onNodeWithTag("transaction_account_filter_action")
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Checking (Bank A)",
-                ),
-            )
-        composeRule.onNodeWithTag("transaction_unreviewed_filter").performClick().assertIsSelected()
-        composeRule.onNodeWithTag("transaction_category_filter_category15").assertExists()
+        composeRule.onNodeWithTag("transaction_source_filter_manual").performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithText("Checking (Bank B)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("transaction_account_filter_account-a").assert(hasText("Checking (Bank A)")).performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithTag("transaction_unreviewed_filter").performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithTag("transaction_category_filter_more").performScrollTo().performClick()
+        composeRule.onNodeWithTag("transaction_category_filter_category15").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun filterSummaryWrapsAndClearsCorrectlyAtOneX() = assertFilterSummary(1f)
-    @Test fun filterSummaryWrapsAndClearsCorrectlyAtTwoX() = assertFilterSummary(2f)
+    @Test fun activeFiltersAreListedWholeAndClearCorrectlyAtOneX() = assertActiveFilters(1f)
+    @Test fun activeFiltersAreListedWholeAndClearCorrectlyAtTwoX() = assertActiveFilters(2f)
 
-    private fun assertFilterSummary(fontScale: Float) {
-        val transaction = syncedTransaction("brooklyn", LocalDate.of(2026, 7, 10), "Brooklyn Cafe").copy(accountKey = "account-a", accountName = "Checking", locationCity = "Brooklyn", locationState = "NY", locationCountry = "US")
+    private fun assertActiveFilters(fontScale: Float) {
+        val transaction = syncedTransaction("brooklyn", LocalDate.now(), "Brooklyn Cafe").copy(accountKey = "account-a", accountName = "Checking", locationCity = "Brooklyn", locationState = "NY", locationCountry = "US")
         val accounts = listOf(account("account-a", "Checking", "Bank A"), account("account-b", "Checking", "Bank B"))
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
@@ -463,69 +451,41 @@ class SyncFirstWorkflowUiTest {
                 }
             }
         }
-        fun scroll(tag: String) = composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag(tag))
+        val choices = listOf("transaction_filter_week", "transaction_source_filter_synced", "transaction_account_filter_account-a", "transaction_unreviewed_filter", "transaction_category_filter_uncategorized", "transaction_city_filter_brooklyn", "transaction_country_filter_us")
+        val names = listOf("Last 7 days", "Synced", "Checking (Bank A)", "Needs review", "Uncategorized", "Brooklyn", "US")
         composeRule.onNodeWithTag("transaction_filter_toggle").performClick()
-        scroll("transaction_time_filter_group")
-        composeRule.onNodeWithText("Range").assertIsDisplayed()
-        composeRule.onNodeWithTag("transaction_filter_week").performClick()
-        scroll("transaction_source_filter_synced")
-        composeRule.onNodeWithTag("transaction_source_filter_synced").performClick()
-        scroll("transaction_account_filter_action")
-        composeRule.onNodeWithTag("transaction_account_filter_action").performClick()
-        composeRule.onNodeWithText("Checking (Bank A)").performClick()
-        scroll("transaction_unreviewed_filter")
-        composeRule.onNodeWithTag("transaction_unreviewed_filter").performClick()
-        scroll("transaction_category_filter_other")
-        composeRule.onNodeWithTag("transaction_category_filter_other").performClick()
-        scroll("transaction_city_filter_brooklyn")
-        composeRule.onNodeWithTag("transaction_city_filter_brooklyn").performClick()
-        scroll("transaction_country_filter_us")
-        composeRule.onNodeWithTag("transaction_country_filter_us").performClick()
-        scroll("transaction_where_filter")
+        choices.forEach { composeRule.onNodeWithTag(it).performScrollTo().performClick().assertIsSelected() }
+        composeRule.onNodeWithTag("transaction_filter_show").assertIsDisplayed().assert(hasText("Show 1")).performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("transaction_filter_sheet").fetchSemanticsNodes().isEmpty() }
         composeRule.onNodeWithTag("transaction_where_filter").performTextInput("Brooklyn")
-        val expected = "Last 7 days · Other · Synced · Checking (Bank A) · Needs review · Brooklyn · US · “Brooklyn”"
-        scroll("transaction_filter_toggle")
-        val searchBounds = composeRule.onNodeWithTag("transaction_where_filter").fetchSemanticsNode().boundsInRoot
-        val toggleBounds = composeRule.onNodeWithTag("transaction_filter_toggle").fetchSemanticsNode().boundsInRoot
-        val viewBounds = composeRule.onNodeWithTag("transaction_view_mode_group").fetchSemanticsNode().boundsInRoot
-        assertTrue(searchBounds.bottom <= minOf(toggleBounds.top, viewBounds.top))
-        if (viewBounds.top == toggleBounds.top) {
-            assertTrue(viewBounds.right <= toggleBounds.left)
-        } else {
-            assertTrue(viewBounds.bottom <= toggleBounds.top && viewBounds.left == toggleBounds.left)
+
+        fun assertFiltersListed() {
+            composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters, 6 active")
+            composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_active_filters"))
+            names.forEach { name ->
+                val chip = composeRule.onNodeWithContentDescription("Remove filter $name").fetchSemanticsNode()
+                assertTrue("$name target", chip.size.height / chip.layoutInfo.density.density >= 47.5f)
+                val layouts = mutableListOf<TextLayoutResult>()
+                composeRule.onNode(hasText(name) and hasAnyAncestor(hasTestTag("transaction_active_filters")), useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertFalse("$name clipped", layouts.single().didOverflowHeight)
+                repeat(layouts.single().lineCount) { assertFalse(layouts.single().isLineEllipsized(it)) }
+            }
+            composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_filter_summary"))
+            composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("1 found, \$5.00 spent")
         }
-        composeRule.onNodeWithText("Filters · 6", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters, 6 active")
-        composeRule.onAllNodesWithTag("transaction_filter_clear_compact").assertCountEquals(1)
-        val summary = composeRule.onNodeWithTag("transaction_filter_summary", useUnmergedTree = true).assertTextEquals(expected)
-        val layouts = mutableListOf<TextLayoutResult>()
-        summary.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertFalse(layouts.single().hasVisualOverflow)
-        assertTrue(layouts.single().lineCount > 1)
-        repeat(layouts.single().lineCount) { assertFalse(layouts.single().isLineEllipsized(it)) }
-        scroll("transaction_search_clear")
+        assertFiltersListed()
         composeRule.onNodeWithTag("transaction_search_clear").assertContentDescriptionEquals("Clear search").performClick()
-        scroll("transaction_filter_toggle")
-        composeRule.onNodeWithText("Filters · 6", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("transaction_filter_summary", useUnmergedTree = true).assertTextEquals(expected.substringBeforeLast(" · “Brooklyn”"))
-        scroll("transaction_where_filter")
-        composeRule.onNodeWithTag("transaction_where_filter").performTextInput("Brooklyn")
-        scroll("transaction_filter_clear_compact")
-        val summaryRow = composeRule.onNodeWithTag("transaction_filter_summary_row").fetchSemanticsNode().boundsInRoot
-        val clearBounds = composeRule.onNodeWithTag("transaction_filter_clear_compact").fetchSemanticsNode().boundsInRoot
-        val clearText = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("Clear all", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(clearText) }
-        assertEquals(1, clearText.single().lineCount)
-        assertFalse("width=${clearText.single().didOverflowWidth} height=${clearText.single().didOverflowHeight} exceeded=${clearText.single().multiParagraph.didExceedMaxLines} end=${clearText.single().getLineEnd(0)} bounds=$clearBounds row=$summaryRow", clearText.single().hasVisualOverflow)
-        assertTrue("clear=$clearBounds summary row=$summaryRow", kotlin.math.abs(clearBounds.right - summaryRow.right) <= 2f)
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").assertContentDescriptionEquals("Clear all filters").performClick()
-        scroll("transaction_filter_toggle")
-        composeRule.onNodeWithTag("transaction_filter_summary", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").assertDoesNotExist()
         assertEquals("", composeRule.onNodeWithTag("transaction_where_filter").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
-        composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
-        composeRule.onNodeWithText("Filters", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("transaction_time_filter_group").assertDoesNotExist()
+        assertFiltersListed()
+
+        composeRule.onNodeWithTag("transaction_filter_toggle").performClick()
+        composeRule.onNodeWithTag("transaction_filter_clear").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("transaction_filter_show").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("transaction_filter_sheet").fetchSemanticsNodes().isEmpty() }
+        composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters")
+        composeRule.onNodeWithTag("transaction_active_filters").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_filter_summary").assertDoesNotExist()
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_brooklyn"))
         composeRule.onNodeWithTag("transaction_content_brooklyn").assertIsDisplayed()
     }
@@ -544,40 +504,36 @@ class SyncFirstWorkflowUiTest {
                 }
             }
         }
-        fun verify(label: String, description: String) {
+        fun verify(description: String) {
             for (screenWidth in listOf(300, 360)) for (fontScale in listOf(1f, 1.5f, 2f)) {
                 composeRule.runOnIdle { width = screenWidth; scale = fontScale }
-                composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_filter_controls"))
+                composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_view_mode_group"))
                 val toggle = composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals(description).fetchSemanticsNode()
                 val bounds = toggle.boundsInRoot
                 val density = toggle.layoutInfo.density.density
-                listOf("transaction_view_list", "transaction_view_map", "transaction_filter_toggle").forEach { tag ->
+                listOf("transaction_where_filter", "transaction_view_list", "transaction_view_map", "transaction_filter_toggle").forEach { tag ->
                     val target = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
                     assertTrue("$screenWidth/$fontScale $tag $target", target.width / density >= 47.5f && target.height / density >= 47.5f)
                 }
                 val sizes = listOf("List", "Map").map { mode ->
                     val result = mutableListOf<TextLayoutResult>()
                     composeRule.onNodeWithText(mode, useUnmergedTree = true).assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(result) }
-                    assertFalse("$screenWidth/$fontScale $mode overflow", result.single().hasVisualOverflow)
+                    with(result.single()) {
+                        assertEquals("$screenWidth/$fontScale $mode wrapped", 1, lineCount)
+                        assertTrue("$screenWidth/$fontScale $mode overflow", !didOverflowHeight && getLineRight(0) - getLineLeft(0) <= size.width + 1)
+                    }
                     result.single().layoutInput.style.fontSize
                 }
                 assertEquals("List and Map share a text size", sizes[0], sizes[1])
-                val labelNode = composeRule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-                val labelBounds = labelNode.fetchSemanticsNode().boundsInRoot
-                val layouts = mutableListOf<TextLayoutResult>()
-                labelNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                assertFalse("$screenWidth/$fontScale $label", layouts.single().hasVisualOverflow)
-                assertFalse(layouts.single().isLineEllipsized(0))
-                assertTrue(layouts.single().layoutInput.style.fontSize.value >= 10f)
-                val caret = composeRule.onNodeWithTag("transaction_filter_caret", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-                assertTrue("toggle=$bounds text=$labelBounds caret=$caret", labelBounds.left >= bounds.left - 1 && labelBounds.right <= caret.left + 1 && caret.right <= bounds.right + 1 && caret.top >= bounds.top && caret.bottom <= bounds.bottom)
+                val search = composeRule.onNodeWithTag("transaction_where_filter").fetchSemanticsNode().boundsInRoot
+                assertTrue("search=$search toggle=$bounds", search.right <= bounds.left && bounds.right <= screenWidth * density + 1)
             }
         }
-        verify("Filters", "Filters")
+        verify("Filters")
         composeRule.onNodeWithTag("transaction_filter_toggle").performClick()
-        composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_category_filter_other"))
-        composeRule.onNodeWithTag("transaction_category_filter_other").performClick()
-        verify("Filters · 1", "Filters, 1 active")
+        composeRule.onNodeWithTag("transaction_category_filter_uncategorized").performScrollTo().performClick()
+        composeRule.onNodeWithTag("transaction_filter_show").performClick()
+        verify("Filters, 1 active")
     }
 
     @Test fun acceptedOtherMessageUsesSingularAndPlural() {
@@ -585,7 +541,7 @@ class SyncFirstWorkflowUiTest {
         assertEquals("Accepted 2 transactions as Other", reviewAcceptedMessage(2))
     }
 
-    @Test fun clearAllMovesIntactToNextLineAtLargeFont() {
+    @Test fun noMatchesOffersOneWholeClearActionAtLargeFont() {
         val row = syncedTransaction("amazon-wrap", LocalDate.of(2026, 7, 10), "Amazon")
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
@@ -597,20 +553,19 @@ class SyncFirstWorkflowUiTest {
                 }
             }
         }
-        composeRule.onNodeWithTag("transaction_where_filter").performTextInput("Amazon")
-        composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_filter_clear_compact"))
-        val summary = composeRule.onNodeWithTag("transaction_filter_summary").fetchSemanticsNode().boundsInRoot
-        val clear = composeRule.onNodeWithTag("transaction_filter_clear_compact").fetchSemanticsNode().boundsInRoot
-        val rowBounds = composeRule.onNodeWithTag("transaction_filter_summary_row").fetchSemanticsNode().boundsInRoot
+        composeRule.onNodeWithTag("transaction_where_filter").performTextInput("Nothing like this")
+        composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasText("No matches"))
         val text = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("Clear all", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(text) }
-        assertEquals(1, text.single().lineCount)
-        assertFalse("width=${text.single().didOverflowWidth} paragraph=${text.single().multiParagraph.width} layout=${text.single().size} right=${text.single().getLineRight(0)} height=${text.single().didOverflowHeight} exceeded=${text.single().multiParagraph.didExceedMaxLines} end=${text.single().getLineEnd(0)} bounds=$clear summary=$summary row=$rowBounds", text.single().hasVisualOverflow)
-        assertTrue("summary=$summary clear=$clear", clear.top >= summary.bottom - 1)
-        assertTrue(kotlin.math.abs(clear.right - rowBounds.right) <= 2f)
+        composeRule.onNodeWithText("Clear search and filters", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(text) }
+        assertFalse(text.single().didOverflowHeight)
+        repeat(text.single().lineCount) { assertFalse(text.single().isLineEllipsized(it)) }
+        composeRule.onNodeWithTag("transaction_filter_clear_compact").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("transaction_filter_clear_compact").assertDoesNotExist()
+        assertEquals("", composeRule.onNodeWithTag("transaction_where_filter").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_amazon-wrap"))
     }
 
-    @Test fun searchOnlySummarySharesLineAndClearAlignsAtEnd() {
+    @Test fun searchAloneSummarizesWithoutCountingAsAFilter() {
         val row = syncedTransaction("summary-alignment", LocalDate.of(2026, 7, 10), "A")
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
@@ -622,14 +577,11 @@ class SyncFirstWorkflowUiTest {
         }
         composeRule.onNodeWithTag("transaction_where_filter").performTextInput("A")
         composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters")
-        composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("All time · “A”")
-        val summary = composeRule.onNodeWithTag("transaction_filter_summary").fetchSemanticsNode().boundsInRoot
-        val rowBounds = composeRule.onNodeWithTag("transaction_filter_summary_row").fetchSemanticsNode().boundsInRoot
-        val clear = composeRule.onNodeWithTag("transaction_filter_clear_compact").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("summary=$summary clear=$clear", kotlin.math.abs(summary.center.y - clear.center.y) <= 2f)
-        assertTrue("row=$rowBounds clear=$clear", kotlin.math.abs(rowBounds.right - clear.right) <= 2f)
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").performClick()
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_filter_summary").assertIsDisplayed().assertTextEquals("1 found, \$5.00 spent")
+        composeRule.onNodeWithTag("transaction_active_filters").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_search_clear").performClick()
+        composeRule.onNodeWithTag("transaction_filter_summary").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_search_clear").assertDoesNotExist()
         assertEquals("", composeRule.onNodeWithTag("transaction_where_filter").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 

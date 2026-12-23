@@ -116,7 +116,7 @@ internal fun ReviewPage(
     }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+        Column(Modifier.widthIn(max = 632.dp).fillMaxWidth()) {
             ReviewHeader(
                 left = queue.size,
                 selecting = selecting,
@@ -143,11 +143,11 @@ internal fun ReviewPage(
                     onBulkAcceptOther(ids)
                 },
                 busy = operationBusy,
-                modifier = Modifier.weight(1f).widthIn(max = 600.dp),
+                modifier = Modifier.weight(1f).widthIn(max = 632.dp),
             )
         } else {
             LazyColumn(
-                modifier = Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth().testTag("review_list"),
+                modifier = Modifier.weight(1f).widthIn(max = 632.dp).fillMaxWidth().testTag("review_list"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             ) {
                 val current = queue.firstOrNull { it.id !in skippedIds } ?: queue.firstOrNull()

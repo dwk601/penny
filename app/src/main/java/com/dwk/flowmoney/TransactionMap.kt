@@ -234,7 +234,7 @@ fun TransactionMap(
             }
         }
         Text(
-            text = "Tap a place to see its transactions",
+            text = if (mappedPlaces.isEmpty()) "No places to show" else "Tap a place to see its transactions",
             modifier = Modifier.padding(start = 4.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -337,7 +337,7 @@ private fun configureMapChrome(mapView: MapView, map: MapLibreMap) {
     val density = mapView.resources.displayMetrics.density
     val inset = (12 * density).toInt() // clear the 28.dp rounded clip
     uiSettings.setLogoMargins(inset, inset, inset, inset)
-    uiSettings.setAttributionMargins((92 * density).toInt(), inset, inset, inset)
+    uiSettings.setAttributionMargins((108 * density).toInt(), inset, inset, inset)
 }
 
 private fun fitCameraToPlaces(

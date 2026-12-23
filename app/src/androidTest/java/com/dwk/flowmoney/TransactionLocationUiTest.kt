@@ -202,10 +202,10 @@ class TransactionLocationUiTest {
         composeRule.onNodeWithTag("transaction_content_sheet-0").assertExists()
         composeRule.onNode(hasText("Jul 8, posted Jul 10", substring = true) and hasAnyAncestor(hasTestTag("transaction_content_sheet-0")), useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("transaction_repeat_sheet-0", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("-\$123.00", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("\$123.00", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("transaction_map_rows").performScrollToNode(hasTestTag("transaction_content_sheet-11"))
         composeRule.onNode(hasText("Fri, Jul 10, Other") and hasAnyAncestor(hasTestTag("transaction_content_sheet-11")), useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("-\$123.11", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("\$123.11", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("transaction_content_sheet-11").performClick()
         composeRule.runOnIdle { org.junit.Assert.assertEquals("sheet-11", edited) }
         composeRule.onNodeWithTag("transaction_unmappable_sheet").assertDoesNotExist()

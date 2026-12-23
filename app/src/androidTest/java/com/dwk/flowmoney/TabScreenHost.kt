@@ -3,6 +3,7 @@ package com.dwk.flowmoney
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -51,7 +52,13 @@ internal fun TabScreen(
             )
         DashboardTab.Activity ->
             ActivityScreen(
-                ActivityState(uiState.sortedTransactions, uiState.simpleFin.accounts, filter, uiState.overview.suggestions),
+                ActivityState(
+                    uiState.sortedTransactions,
+                    uiState.simpleFin.accounts,
+                    filter,
+                    uiState.overview.suggestions,
+                    remember(uiState.sortedTransactions) { ActivityIndex(uiState.sortedTransactions) },
+                ),
                 ActivityActions({ filter = it }, onEdit, onDelete, onAddTransaction, onData),
                 modifier = modifier,
             )

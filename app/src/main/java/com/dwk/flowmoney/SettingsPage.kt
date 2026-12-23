@@ -79,7 +79,7 @@ internal fun SettingsScreen(
         modifier = modifier.padding(contentPadding).imePadding().testTag("settings_screen").fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+        Column(Modifier.widthIn(max = 632.dp).fillMaxWidth()) {
             PennyScreenHeader("Settings", onBack = actions.back, backEnabled = !isBusy)
             state.operation?.let {
                 Text(
@@ -105,7 +105,7 @@ internal fun SettingsScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
-                Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                Modifier.widthIn(max = 632.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             ) {
                 AppearanceSettings(state, actions)
                 PennySectionHeader("Bank sync")

@@ -22,8 +22,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,12 +47,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 private const val PrimaryCategoryCount = 8
 private val TileGap = 4.dp
-private val MinTileLabel = 11.sp
+private const val MinTileLabelScale = 0.84f
+private val TileLabelScales = listOf(1f, 0.95f, 0.9f)
 
 /**
  * The first eight of [categories] (ranked by the caller) plus More, which searches all of them.
@@ -74,7 +73,8 @@ internal fun PennyCategoryGrid(
     var showAll by rememberSaveable { mutableStateOf(false) }
     val visible = (categories.take(PrimaryCategoryCount) + listOfNotNull(suggested, selected)).distinct()
     BoxWithConstraints(modifier.pennyTag(testTag).fillMaxWidth()) {
-        val columns = tileColumns(visible, maxWidth)
+        val layout = rememberTileLayout(visible, maxWidth)
+        val columns = layout.columns
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(TileGap)) {
             val openMore = { showAll = true }
             val rows = visible.chunked(columns)
@@ -83,6 +83,7 @@ internal fun PennyCategoryGrid(
                     row.forEach { category ->
                         CategoryTile(
                             label = category,
+                            labelSize = layout.labelSizes.getValue(category),
                             icon = categoryIcon(category),
                             selected = category == selected,
                             suggested = category == suggested,
@@ -114,26 +115,47 @@ internal fun PennyCategoryGrid(
     }
 }
 
-/** The most columns, up to four, at which no label has to break inside a word at its smallest size. */
+private class TileLayout(
+    val columns: Int,
+    val labelSizes: Map<String, TextUnit>,
+)
+
+/**
+ * The most columns, up to four, at which no label has to break inside a word. A long word may
+ * shrink to [MinTileLabelScale] before the grid gives up a column.
+ */
 @Composable
-private fun tileColumns(
+private fun rememberTileLayout(
     labels: List<String>,
     width: Dp,
-): Int {
+): TileLayout {
     val measurer = rememberTextMeasurer()
-    val style = MaterialTheme.typography.labelMedium.copy(fontSize = MinTileLabel)
+    val style = MaterialTheme.typography.labelMedium
     val density = LocalDensity.current
-    val longestWord =
-        remember(labels, style, density) {
-            labels.flatMap { it.split(' ') }.maxOfOrNull { measurer.measure(it, style).size.width } ?: 0
-        }
-    val needed = with(density) { longestWord.toDp() } + 4.dp
-    return (4 downTo 2).firstOrNull { (width - TileGap * (it - 1)) / it >= needed } ?: 1
+    return remember(labels, width, style, density) {
+        fun wordWidth(
+            label: String,
+            size: TextUnit,
+        ) = with(density) { label.split(' ').maxOf { measurer.measure(it, style.copy(fontSize = size)).size.width }.toDp() }
+
+        fun room(columns: Int) = (width - TileGap * (columns - 1)) / columns - 6.dp
+        val smallest = style.fontSize * MinTileLabelScale
+        val longest = labels.maxOfOrNull { wordWidth(it, smallest) } ?: 0.dp
+        val columns = (4 downTo 2).firstOrNull { longest <= room(it) } ?: 1
+        TileLayout(
+            columns = columns,
+            labelSizes =
+                labels.associateWith { label ->
+                    TileLabelScales.map { style.fontSize * it }.firstOrNull { wordWidth(label, it) <= room(columns) } ?: smallest
+                },
+        )
+    }
 }
 
 @Composable
 private fun CategoryTile(
     label: String,
+    labelSize: TextUnit,
     icon: ImageVector,
     selected: Boolean,
     suggested: Boolean,
@@ -170,16 +192,12 @@ private fun CategoryTile(
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
         Icon(icon, contentDescription = null, Modifier.size(22.dp), tint = content)
-        // A long word shrinks a little before the grid gives up a column.
-        BasicText(
+        Text(
             label,
-            style = MaterialTheme.typography.labelMedium.copy(color = content, textAlign = TextAlign.Center),
-            autoSize =
-                TextAutoSize.StepBased(
-                    minFontSize = MinTileLabel,
-                    maxFontSize = MaterialTheme.typography.labelMedium.fontSize,
-                    stepSize = 0.5.sp,
-                ),
+            color = content,
+            fontSize = labelSize,
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
         )
     }
 }

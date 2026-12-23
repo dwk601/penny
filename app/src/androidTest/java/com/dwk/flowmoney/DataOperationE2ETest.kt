@@ -374,6 +374,8 @@ class DataOperationE2ETest {
             pickerPackage,
         )
         device.pressBack()
+        // The first Back may only hide the picker's keyboard.
+        if (!waitForForegroundPackage(device, targetContext.packageName, 2_000)) device.pressBack()
         assertDeviceState(
             waitForForegroundPackage(device, targetContext.packageName, 5_000),
             device,

@@ -99,7 +99,8 @@ class FlowMoneyE2ETest {
         composeRule.onNodeWithTag("simplefin_setup_token").assertDoesNotExist()
         composeRule.onNodeWithTag("simplefin_reconnect_message").assertDoesNotExist()
         composeRule.onNodeWithTag("tab_insights").performClick()
-        composeRule.onNodeWithText("No spending in this range").assertIsDisplayed()
+        composeRule.onNodeWithText("No data for", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_total_amount").assertDoesNotExist()
         composeRule.onNodeWithTag("spending_timeline_chart").assertDoesNotExist()
     }
 
