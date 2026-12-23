@@ -3,6 +3,7 @@ package com.dwk.flowmoney
 import androidx.compose.runtime.saveable.listSaver
 import java.text.Normalizer
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 
@@ -44,13 +45,17 @@ data class TransactionFilter(
     val state: String? = null,
     val country: String? = null,
     val type: TransactionTypeFilter = TransactionTypeFilter.All,
+    val month: YearMonth? = null,
+    /** Unreviewed synced spending, as reported; [category] never matches those rows. */
+    val uncategorized: Boolean = false,
 ) {
     internal companion object {
         val Saver =
             listSaver<TransactionFilter, String?>(
                 save = {
                     listOf(it.time.name, it.category, it.where, it.source.name, it.accountKey,
-                        it.unreviewedOnly.toString(), it.city, it.state, it.country, it.type.name)
+                        it.unreviewedOnly.toString(), it.city, it.state, it.country, it.type.name,
+                        it.month?.toString(), it.uncategorized.toString())
                 },
                 restore = {
                     TransactionFilter(
@@ -64,6 +69,8 @@ data class TransactionFilter(
                         state = it[7],
                         country = it[8],
                         type = TransactionTypeFilter.valueOf(checkNotNull(it[9])),
+                        month = it[10]?.let(YearMonth::parse),
+                        uncategorized = it[11].toBoolean(),
                     )
                 },
             )
@@ -105,9 +112,11 @@ object TransactionFilters {
         val country = filter.country?.searchKey()
         return transactions.filter { transaction ->
             transaction.matchesTime(filter.time, today, zoneId) &&
+                (filter.month == null || YearMonth.from(transaction.localDate(zoneId)) == filter.month) &&
                 transaction.matchesSource(filter.source) &&
                 transaction.matchesType(filter.type) &&
-                (category == null || transaction.storedCategoryLabel() == category) &&
+                (category == null || transaction.namedCategoryLabel() == category) &&
+                (!filter.uncategorized || transaction.reportingSpendingCategory() == CategoryKey.Uncategorized) &&
                 (filter.accountKey == null || transaction.accountKey == filter.accountKey) &&
                 (!filter.unreviewedOnly || transaction.isUnreviewed) &&
                 (city == null || transaction.locationCity.searchKey() == city) &&
@@ -118,7 +127,16 @@ object TransactionFilters {
     }
 
     fun categories(transactions: List<Transaction>): List<String> =
-        transactions.map { it.storedCategoryLabel() }.distinct()
+        transactions.mapNotNull { it.namedCategoryLabel() }.distinct()
+
+    /** [categories], most used first. */
+    fun rankedCategories(transactions: List<Transaction>): List<String> {
+        val uses = transactions.groupBy { it.namedCategoryLabel() }
+        return categories(transactions).sortedWith(
+            compareByDescending<String> { uses.getValue(it).size }
+                .thenByDescending { label -> uses.getValue(label).maxOf { it.occurredAtEpochMillis } },
+        )
+    }
 
     fun accountOptions(simpleFinAccounts: List<SimpleFinAccountEntity>): List<TransactionAccountOption> =
         accountOptionsFrom(
@@ -192,12 +210,26 @@ private fun Transaction.matchesSource(filter: TransactionSourceFilter): Boolean 
         TransactionSourceFilter.Manual -> source != SIMPLEFIN_SOURCE
     }
 
+/** Null for unreviewed spending, which reports as [CategoryKey.Uncategorized] instead. */
+private fun Transaction.namedCategoryLabel(): String? =
+    storedCategoryLabel().takeIf { reportingSpendingCategory() != CategoryKey.Uncategorized }
+
 private fun Transaction.matchesWhere(query: String): Boolean =
-    merchant.searchKey().contains(query) ||
+    matchesAmount(query) ||
+        (if (effectiveFlowKind == FlowKind.TRANSFER) "Transfer" else namedCategoryLabel() ?: CategoryKey.Uncategorized.label)
+            .searchKey().contains(query) ||
+        merchant.searchKey().contains(query) ||
         note.searchKey().contains(query) ||
         accountName.orEmpty().searchKey().contains(query) ||
         locationCity.searchKey().contains(query) ||
         locationState.searchKey().contains(query)
+
+/** Matches "$1,234.50" as displayed and "1234.50" as typed. */
+private fun Transaction.matchesAmount(query: String): Boolean {
+    val absolute = kotlin.math.abs(cents.toLong())
+    val typed = "${absolute / 100}.${(absolute % 100).toString().padStart(2, '0')}"
+    return MoneyFormatter.formatUsd(cents).lowercase(Locale.US).contains(query) || typed.contains(query)
+}
 
 private data class AccountOptionData(
     val accountKey: String,

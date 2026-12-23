@@ -1,19 +1,12 @@
 package com.dwk.flowmoney
 
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,36 +15,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,20 +42,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -96,220 +77,646 @@ internal fun transactionDayGroups(transactions: List<Transaction>): List<Transac
             )
         }
 
+/** The shape of one row in a lazy list's group; [first] and [last] mark the group's ends. */
 @Composable
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+internal fun Modifier.pennyGroupedRow(
+    first: Boolean,
+    last: Boolean,
+): Modifier =
+    padding(top = if (first) 0.dp else 3.dp)
+        .clip(pennyRowShape(remember { MutableInteractionSource() }, first, last))
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 internal fun ActivityScreen(
     state: ActivityState,
     actions: ActivityActions,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier,
 ) {
-    val sortedTransactions = state.transactions
+    val transactions = state.transactions
     val filter = state.filter
     val currentFilter by rememberUpdatedState(filter)
     fun change(update: (TransactionFilter) -> TransactionFilter) = actions.changeFilter(update(currentFilter))
-    var viewModeName by rememberSaveable { mutableStateOf(TransactionViewMode.List.name) }
-    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+    var viewMode by rememberSaveable { mutableStateOf(TransactionViewMode.List) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val viewMode = remember(viewModeName) { TransactionViewMode.valueOf(viewModeName) }
-    val categories = remember(sortedTransactions) { TransactionFilters.categories(sortedTransactions) }
-    val accountOptions = remember(state.accounts) { TransactionFilters.accountOptions(state.accounts) }
-    val cityOptions = remember(sortedTransactions) { TransactionFilters.cityOptions(sortedTransactions) }
-    val stateOptions = remember(sortedTransactions) { TransactionFilters.stateOptions(sortedTransactions) }
-    val countryOptions = remember(sortedTransactions) { TransactionFilters.countryOptions(sortedTransactions) }
+    val options = rememberFilterOptions(state)
     val geocoder =
         remember(context) {
-            PlaceGeocoder(
-                dao = FlowMoneyDatabase.get(context).placeGeocodeDao(),
-                context = context,
-            )
+            PlaceGeocoder(dao = FlowMoneyDatabase.get(context).placeGeocodeDao(), context = context)
         }
-    val filteredTransactions =
-        remember(sortedTransactions, filter) {
-            TransactionFilters.apply(sortedTransactions, filter)
-        }
+    val filtered = remember(transactions, filter) { TransactionFilters.apply(transactions, filter) }
+    val dayGroups = remember(filtered) { transactionDayGroups(filtered) }
+    val amountWidth = rememberTransactionAmountWidth(filtered)
+    val chips = activeFilterChips(filter, options)
+    val filterCount = activeFilterCount(filter)
 
-    LaunchedEffect(filter, categories, accountOptions, cityOptions, stateOptions, countryOptions) {
+    LaunchedEffect(filter, options) {
         // Options disappear with their last transaction; a filter on one would be stuck.
         val pruned =
             filter.copy(
-                category = filter.category?.takeIf { it in categories },
-                accountKey = filter.accountKey?.takeIf { key -> accountOptions.any { it.accountKey == key } },
+                category = filter.category?.takeIf { it in options.categories },
+                uncategorized = filter.uncategorized && options.hasUncategorized,
+                accountKey = filter.accountKey?.takeIf { key -> options.accounts.any { it.accountKey == key } },
                 city =
                     filter.city?.takeIf { city ->
-                        cityOptions.any { option ->
+                        options.cities.any { option ->
                             option.city == city &&
                                 (filter.state == null || option.state == filter.state) &&
                                 (filter.country == null || option.country == filter.country)
                         }
                     },
-                state = filter.state?.takeIf { it in stateOptions },
-                country = filter.country?.takeIf { it in countryOptions },
+                state = filter.state?.takeIf { it in options.states },
+                country = filter.country?.takeIf { it in options.countries },
             )
         if (pruned != filter) actions.changeFilter(pruned)
-    }
-    val dayGroups = remember(filteredTransactions) { transactionDayGroups(filteredTransactions) }
-    val amountWidth = rememberTransactionAmountWidth(filteredTransactions)
-
-    val filteredMetrics = remember(filteredTransactions) { DashboardAnalytics.metrics(filteredTransactions) }
-    val clearFilters: () -> Unit = {
-        actions.changeFilter(TransactionFilter())
-        filtersExpanded = false
-    }
-    val filterBar: @Composable () -> Unit = {
-        TransactionFilterBar(
-            timeFilter = filter.time,
-            selectedCategory = filter.category,
-            categories = categories,
-            whereFilter = filter.where,
-            sourceFilter = filter.source,
-            typeFilter = filter.type,
-            selectedAccountKey = filter.accountKey,
-            accountOptions = accountOptions,
-            unreviewedOnly = filter.unreviewedOnly,
-            selectedCity = filter.city,
-            selectedState = filter.state,
-            selectedCountry = filter.country,
-            cityOptions = cityOptions,
-            stateOptions = stateOptions,
-            countryOptions = countryOptions,
-            viewMode = viewMode,
-            isExpanded = filtersExpanded,
-            onExpandedChange = { filtersExpanded = it },
-            onTimeFilterChange = { time -> change { it.copy(time = time) } },
-            onCategoryChange = { category -> change { it.copy(category = category) } },
-            onWhereFilterChange = { where -> change { it.copy(where = where) } },
-            onSourceFilterChange = { source -> change { it.copy(source = source) } },
-            onTypeFilterChange = { type -> change { it.copy(type = type) } },
-            onAccountChange = { key -> change { it.copy(accountKey = key) } },
-            onUnreviewedOnlyChange = { only -> change { it.copy(unreviewedOnly = only) } },
-            onCityOptionChange = { option ->
-                change { current ->
-                    when {
-                        option == null -> current.copy(city = null)
-                        cityOptions.count { it.city == option.city } > 1 ->
-                            current.copy(city = option.city, state = option.state, country = option.country)
-                        else ->
-                            current.copy(
-                                city = option.city,
-                                state = current.state?.takeIf { it == option.state },
-                                country = current.country?.takeIf { it == option.country },
-                            )
-                    }
-                }
-            },
-            onStateChange = { value -> change { it.copy(state = value) } },
-            onCountryChange = { value -> change { it.copy(country = value) } },
-            onViewModeChange = { viewModeName = it.name },
-            onClear = clearFilters,
-        )
     }
 
     Box(modifier = modifier.padding(contentPadding)) {
         LazyColumn(
             modifier =
                 Modifier
-                    .widthIn(max = 720.dp)
+                    .widthIn(max = 632.dp)
                     .fillMaxSize()
                     .align(Alignment.TopCenter)
                     .testTag("transactions_list"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding =
-                PaddingValues(
-                    start = 20.dp,
-                    top = 16.dp,
-                    end = 20.dp,
-                    bottom = 16.dp,
-                ),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
-            item {
-                TransactionsHeader(
-                    metrics = filteredMetrics,
-                    hasTransfers = filteredTransactions.any { it.effectiveFlowKind == FlowKind.TRANSFER },
+            item { PennyPageTitle("Activity") }
+            stickyHeader {
+                SearchBar(
+                    query = filter.where,
+                    onQueryChange = { query -> change { it.copy(where = query) } },
+                    filterCount = filterCount,
+                    onFilters = { showFilters = true },
                 )
             }
             item {
-                filterBar()
+                PennySegmentedControl(
+                    options = TransactionViewMode.entries.map { it.label },
+                    selectedIndex = viewMode.ordinal,
+                    onSelect = { viewMode = TransactionViewMode.entries[it] },
+                    testTag = "transaction_view_mode_group",
+                    optionTags = TransactionViewMode.entries.map { "transaction_view_${it.name.lowercase(Locale.US)}" },
+                )
             }
-            if (viewMode == TransactionViewMode.Map) {
-                item {
-                    TransactionMap(
-                        transactions = filteredTransactions,
-                        geocoder = geocoder,
-                        onEdit = actions.editTransaction,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .fillParentMaxHeight(0.72f)
-                                .heightIn(min = 320.dp),
-                    )
-                }
-            } else {
-            if (sortedTransactions.isEmpty()) {
-                item {
-                    EmptyState(
-                        onAddTransaction = actions.addTransaction,
-                        onData = actions.openSettings,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 320.dp),
-                    )
-                }
+            if (chips.isNotEmpty()) {
+                item { ActiveFilterChips(chips, ::change) }
             }
-            if (sortedTransactions.isNotEmpty() && filteredTransactions.isEmpty()) {
-                item {
-                    Text(
-                        text = "No matching transactions",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 28.dp)
-                                .testTag("transactions_empty_filter"),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            } else if (sortedTransactions.isNotEmpty()) {
-                dayGroups.forEach { group ->
-                    stickyHeader(key = "transaction_day_${group.date}") {
-                        TransactionDayHeader(group)
+            if (filtered.isNotEmpty() && (filterCount > 0 || filter.where.isNotBlank())) {
+                item { FoundSummary(filtered) }
+            }
+            when {
+                viewMode == TransactionViewMode.Map ->
+                    item {
+                        TransactionMap(
+                            transactions = filtered,
+                            geocoder = geocoder,
+                            onEdit = actions.editTransaction,
+                            modifier =
+                                Modifier
+                                    .padding(top = 8.dp)
+                                    .fillMaxWidth()
+                                    .fillParentMaxHeight(0.72f)
+                                    .heightIn(min = 320.dp),
+                        )
                     }
-                    item(key = "transaction_day_rows_${group.date}") {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = MaterialTheme.shapes.large,
-                            modifier = Modifier.fillMaxWidth(),
+                transactions.isEmpty() -> item { NoTransactions(actions.addTransaction, actions.openSettings) }
+                filtered.isEmpty() ->
+                    item {
+                        PennyEmptyState(
+                            PennyIcons.Search,
+                            "No matches",
+                            "Try another merchant, or remove a filter.",
+                            testTag = "transactions_empty_filter",
                         ) {
-                            Column {
-                                group.transactions.forEachIndexed { index, transaction ->
-                                    key(transaction.id) {
-                                        SwipeTransactionRow(
-                                            transaction = transaction,
-                                            onEdit = { actions.editTransaction(transaction) },
-                                            onDelete = { actions.deleteTransaction(transaction) },
-                                            amountWidth = amountWidth,
-                                        )
-                                    }
-                                    if (index < group.transactions.lastIndex) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = 14.dp),
-                                            thickness = 1.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                        )
-                                    }
-                                }
-                            }
+                            PennyButton(
+                                "Clear search and filters",
+                                { actions.changeFilter(TransactionFilter()) },
+                                testTag = "transaction_filter_clear_compact",
+                            )
+                        }
+                    }
+                else ->
+                    dayGroups.forEach { group ->
+                        item(key = "transaction_day_${group.date}") { ActivityDayHeader(group) }
+                        itemsIndexed(group.transactions, key = { _, row -> row.id }) { index, transaction ->
+                            SwipeTransactionRow(
+                                transaction = transaction,
+                                onEdit = { actions.editTransaction(transaction) },
+                                onDelete = { actions.deleteTransaction(transaction) },
+                                amountWidth = amountWidth,
+                                modifier = Modifier.pennyGroupedRow(index == 0, index == group.transactions.lastIndex),
+                                badge = true,
+                            )
+                        }
+                    }
+            }
+        }
+    }
+
+    if (showFilters) {
+        FilterSheet(
+            filter = filter,
+            options = options,
+            matches = filtered.size,
+            change = ::change,
+            onDismiss = { showFilters = false },
+        )
+    }
+}
+
+private data class FilterOptions(
+    val months: List<YearMonth>,
+    /** Most used first. */
+    val categories: List<String>,
+    val hasUncategorized: Boolean,
+    val accounts: List<TransactionAccountOption>,
+    val cities: List<TransactionCityOption>,
+    val states: List<String>,
+    val countries: List<String>,
+)
+
+@Composable
+private fun rememberFilterOptions(state: ActivityState): FilterOptions =
+    remember(state.transactions, state.accounts) {
+        val rows = state.transactions
+        FilterOptions(
+            months = rows.map { YearMonth.from(it.localDate()) }.distinct().sortedDescending(),
+            categories = TransactionFilters.rankedCategories(rows),
+            hasUncategorized = rows.any { it.reportingSpendingCategory() == CategoryKey.Uncategorized },
+            accounts = TransactionFilters.accountOptions(state.accounts),
+            cities = TransactionFilters.cityOptions(rows),
+            states = TransactionFilters.stateOptions(rows),
+            countries = TransactionFilters.countryOptions(rows),
+        )
+    }
+
+private class ActiveFilterChip(
+    val id: String,
+    val label: String,
+    val remove: (TransactionFilter) -> TransactionFilter,
+)
+
+private fun activeFilterChips(
+    filter: TransactionFilter,
+    options: FilterOptions,
+): List<ActiveFilterChip> =
+    listOfNotNull(
+        filter.type.takeIf { it != TransactionTypeFilter.All }?.let { type ->
+            ActiveFilterChip("type", type.label) { it.copy(type = TransactionTypeFilter.All) }
+        },
+        filter.month?.let { month -> ActiveFilterChip("month", monthChipLabel(month)) { it.copy(month = null) } },
+        filter.time.takeIf { it != TransactionTimeFilter.All }?.let { time ->
+            ActiveFilterChip("period", time.chipLabel) { it.copy(time = TransactionTimeFilter.All) }
+        },
+        filter.category?.let { category -> ActiveFilterChip("category", category) { it.copy(category = null) } },
+        CategoryKey.Uncategorized.label.takeIf { filter.uncategorized }?.let { label ->
+            ActiveFilterChip("uncategorized", label) { it.copy(uncategorized = false) }
+        },
+        "Needs review".takeIf { filter.unreviewedOnly }?.let { label ->
+            ActiveFilterChip("review", label) { it.copy(unreviewedOnly = false) }
+        },
+        filter.source.takeIf { it != TransactionSourceFilter.All }?.let { source ->
+            ActiveFilterChip("source", source.label) { it.copy(source = TransactionSourceFilter.All) }
+        },
+        options.accounts.firstOrNull { it.accountKey == filter.accountKey }?.let { account ->
+            ActiveFilterChip("account", account.label) { it.copy(accountKey = null) }
+        },
+        filter.city?.let { city -> ActiveFilterChip("city", city) { it.copy(city = null) } },
+        filter.state?.let { state -> ActiveFilterChip("state", state) { it.copy(state = null) } },
+        filter.country?.let { country -> ActiveFilterChip("country", country) { it.copy(country = null) } },
+    )
+
+/** City, state and country count as one "place" filter; search text does not count. */
+private fun activeFilterCount(filter: TransactionFilter): Int =
+    listOf(
+        filter.type != TransactionTypeFilter.All,
+        filter.month != null,
+        filter.time != TransactionTimeFilter.All,
+        filter.category != null || filter.uncategorized,
+        filter.unreviewedOnly,
+        filter.source != TransactionSourceFilter.All,
+        filter.accountKey != null,
+        filter.city != null || filter.state != null || filter.country != null,
+    ).count { it }
+
+private val TransactionTimeFilter.chipLabel: String
+    get() =
+        when (this) {
+            TransactionTimeFilter.All -> "Any time"
+            TransactionTimeFilter.Week -> "Last 7 days"
+            TransactionTimeFilter.Month -> "This month"
+        }
+
+private const val PrimaryCategoryChips = 8
+
+@Composable
+private fun FilterSheet(
+    filter: TransactionFilter,
+    options: FilterOptions,
+    matches: Int,
+    change: ((TransactionFilter) -> TransactionFilter) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PennyBottomSheet(onDismiss = onDismiss, title = "Filters", scrollable = false, testTag = "transaction_filter_sheet") {
+        // The sections scroll; Clear and Show stay in reach.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            TypeChoice(filter.type) { type -> change { it.copy(type = type) } }
+            if (options.months.isNotEmpty()) {
+                FilterSection("Month", "transaction_month_filter_group") {
+                    FilterChoice("Any", filter.month == null, "transaction_month_filter_all") {
+                        change { it.copy(month = null) }
+                    }
+                    options.months.forEach { month ->
+                        FilterChoice(monthChipLabel(month), filter.month == month, "transaction_month_filter_$month") {
+                            change { it.copy(month = month, time = TransactionTimeFilter.All) }
                         }
                     }
                 }
             }
+            CategorySection(filter, options, change)
+            FilterSection("Status", "transaction_status_filter_group") {
+                FilterChoice("Needs review", filter.unreviewedOnly, "transaction_unreviewed_filter") {
+                    change { it.copy(unreviewedOnly = !it.unreviewedOnly) }
+                }
+            }
+            FilterSection("Period", "transaction_time_filter_group") {
+                TransactionTimeFilter.entries.forEach { time ->
+                    FilterChoice(time.chipLabel, filter.time == time, "transaction_filter_${time.name.lowercase(Locale.US)}") {
+                        change { it.copy(time = time, month = it.month.takeIf { time == TransactionTimeFilter.All }) }
+                    }
+                }
+            }
+            FilterSection("Source", "transaction_source_filter_group") {
+                TransactionSourceFilter.entries.forEach { source ->
+                    FilterChoice(source.label, filter.source == source, "transaction_source_filter_${source.name.lowercase(Locale.US)}") {
+                        change { it.copy(source = source) }
+                    }
+                }
+            }
+            if (options.accounts.isNotEmpty()) {
+                FilterSection("Account", "transaction_account_filter_group") {
+                    FilterChoice("All accounts", filter.accountKey == null, "transaction_account_filter_all") {
+                        change { it.copy(accountKey = null) }
+                    }
+                    options.accounts.forEach { account ->
+                        FilterChoice(account.label, filter.accountKey == account.accountKey, "transaction_account_filter_${account.accountKey}") {
+                            change { it.copy(accountKey = account.accountKey) }
+                        }
+                    }
+                }
+            }
+            PlaceSections(filter, options, change)
+        }
+        SheetActions(
+            matches = matches,
+            onClear = { change { TransactionFilter(where = it.where) } },
+            onShow = onDismiss,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TypeChoice(
+    selected: TransactionTypeFilter,
+    onSelect: (TransactionTypeFilter) -> Unit,
+) {
+    val labels = listOf("All", "Expense", "Income")
+    val tags = TransactionTypeFilter.entries.map { "transaction_type_filter_${it.name.lowercase(Locale.US)}" }
+    if (pennyLargeText()) {
+        FlowRow(
+            Modifier.selectableGroup().testTag("transaction_type_filter_group"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TransactionTypeFilter.entries.forEach { type ->
+                FilterChoice(labels[type.ordinal], type == selected, tags[type.ordinal]) { onSelect(type) }
+            }
+        }
+    } else {
+        PennySegmentedControl(
+            options = labels,
+            selectedIndex = selected.ordinal,
+            onSelect = { onSelect(TransactionTypeFilter.entries[it]) },
+            testTag = "transaction_type_filter_group",
+            optionTags = tags,
+        )
+    }
+}
+
+@Composable
+private fun SheetActions(
+    matches: Int,
+    onClear: () -> Unit,
+    onShow: () -> Unit,
+) {
+    @Composable
+    fun Clear(modifier: Modifier) = PennyButton("Clear", onClear, modifier, testTag = "transaction_filter_clear")
+
+    @Composable
+    fun Show(modifier: Modifier) =
+        PennyButton("Show $matches", onShow, modifier, style = PennyButtonStyle.Primary, testTag = "transaction_filter_show")
+
+    val top = Modifier.fillMaxWidth().padding(top = 12.dp)
+    if (pennyLargeText()) {
+        Column(top, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Show(Modifier.fillMaxWidth())
+            Clear(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Clear(Modifier.weight(1f))
+            Show(Modifier.weight(2f))
+        }
+    }
+}
+
+@Composable
+private fun CategorySection(
+    filter: TransactionFilter,
+    options: FilterOptions,
+    change: ((TransactionFilter) -> TransactionFilter) -> Unit,
+) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val primary = options.categories.take(PrimaryCategoryChips)
+    val visible =
+        if (showAll) options.categories else (primary + listOfNotNull(filter.category)).distinct()
+    FilterSection("Category", "transaction_category_filter_group") {
+        FilterChoice("Any", filter.category == null && !filter.uncategorized, "transaction_category_filter_all") {
+            change { it.copy(category = null, uncategorized = false) }
+        }
+        if (options.hasUncategorized) {
+            FilterChoice(CategoryKey.Uncategorized.label, filter.uncategorized, "transaction_category_filter_uncategorized") {
+                change { it.copy(category = null, uncategorized = true) }
+            }
+        }
+        visible.forEach { category ->
+            FilterChoice(category, filter.category == category, "transaction_category_filter_${category.toCategoryChipTagSuffix()}") {
+                change { it.copy(category = category, uncategorized = false) }
+            }
+        }
+        if (options.categories.size > PrimaryCategoryChips) {
+            PennyChip(
+                label = if (showAll) "Fewer" else "More",
+                onClick = { showAll = !showAll },
+                icon = if (showAll) PennyIcons.Remove else PennyIcons.Add,
+                testTag = "transaction_category_filter_more",
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaceSections(
+    filter: TransactionFilter,
+    options: FilterOptions,
+    change: ((TransactionFilter) -> TransactionFilter) -> Unit,
+) {
+    val cities = options.cities
+    if (cities.isNotEmpty()) {
+        FilterSection("City", "transaction_city_filter_group") {
+            FilterChoice("Any city", filter.city == null, "transaction_city_filter_all") {
+                change { it.copy(city = null) }
+            }
+            cities.forEach { option ->
+                val repeated = cities.count { it.city == option.city } > 1
+                val selected =
+                    option.city == filter.city &&
+                        (filter.state == null || option.state == filter.state) &&
+                        (filter.country == null || option.country == filter.country) &&
+                        (!repeated || (option.state == filter.state && option.country == filter.country))
+                FilterChoice(option.label, selected, "transaction_city_filter_${option.label.toCategoryChipTagSuffix()}") {
+                    change { current ->
+                        if (repeated) {
+                            current.copy(city = option.city, state = option.state, country = option.country)
+                        } else {
+                            current.copy(
+                                city = option.city,
+                                state = current.state?.takeIf { it == option.state },
+                                country = current.country?.takeIf { it == option.country },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (options.states.isNotEmpty()) {
+        FilterSection("State", "transaction_state_filter_group") {
+            FilterChoice("Any state", filter.state == null, "transaction_state_filter_all") {
+                change { it.copy(state = null) }
+            }
+            options.states.forEach { state ->
+                FilterChoice(state, filter.state == state, "transaction_state_filter_${state.toCategoryChipTagSuffix()}") {
+                    change { it.copy(state = state) }
+                }
+            }
+        }
+    }
+    if (options.countries.isNotEmpty()) {
+        FilterSection("Country", "transaction_country_filter_group") {
+            FilterChoice("Any country", filter.country == null, "transaction_country_filter_all") {
+                change { it.copy(country = null) }
+            }
+            options.countries.forEach { country ->
+                FilterChoice(country, filter.country == country, "transaction_country_filter_${country.toCategoryChipTagSuffix()}") {
+                    change { it.copy(country = country) }
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSection(
+    title: String,
+    testTag: String,
+    chips: @Composable () -> Unit,
+) {
+    Text(
+        title,
+        modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.titleSmall,
+    )
+    FlowRow(
+        modifier = Modifier.selectableGroup().testTag(testTag),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { chips() }
+}
+
+@Composable
+private fun FilterChoice(
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    PennyChip(label = label, onClick = onClick, selected = selected, testTag = testTag)
+}
+
+/** The large title of a primary destination, aligned with the content below it. */
+@Composable
+internal fun PennyPageTitle(title: String) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 64.dp), contentAlignment = Alignment.CenterStart) {
+        Text(
+            title,
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.headlineLarge,
+        )
+    }
+}
+
+@Composable
+private fun SearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    filterCount: Int,
+    onFilters: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().background(colors.background).padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("transaction_where_filter"),
+            placeholder = {
+                Text(
+                    if (pennyLargeText()) "Search" else "Merchant, note or amount",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            leadingIcon = { Icon(PennyIcons.Search, contentDescription = null) },
+            trailingIcon =
+                if (query.isEmpty()) {
+                    null
+                } else {
+                    { PennyIconButton(PennyIcons.Close, "Clear search", { onQueryChange("") }, testTag = "transaction_search_clear") }
+                },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            shape = RoundedCornerShape(28.dp),
+            colors =
+                TextFieldDefaults.colors(
+                    focusedContainerColor = colors.surfaceContainer,
+                    unfocusedContainerColor = colors.surfaceContainer,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+        )
+        PennyIconButton(
+            icon = PennyIcons.Tune,
+            contentDescription = if (filterCount > 0) "Filters, $filterCount active" else "Filters",
+            onClick = onFilters,
+            modifier = Modifier.size(56.dp),
+            tonal = true,
+            badge = filterCount,
+            testTag = "transaction_filter_toggle",
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActiveFilterChips(
+    chips: List<ActiveFilterChip>,
+    change: ((TransactionFilter) -> TransactionFilter) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("transaction_active_filters"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        chips.forEach { chip ->
+            PennyChip(
+                label = chip.label,
+                onClick = { change(chip.remove) },
+                trailingIcon = PennyIcons.Close,
+                contentDescription = "Remove filter ${chip.label}",
+                testTag = "remove_filter_${chip.id}",
+            )
+        }
+    }
+}
+
+@Composable
+private fun FoundSummary(filtered: List<Transaction>) {
+    val metrics = remember(filtered) { DashboardAnalytics.metrics(filtered) }
+    Text(
+        text =
+            "${filtered.size} found, ${MoneyFormatter.formatUsd(metrics.spentCents)} spent" +
+                if (metrics.incomeCents > 0) ", ${MoneyFormatter.formatUsd(metrics.incomeCents)} income" else "",
+        modifier =
+            Modifier
+                .padding(start = 4.dp, top = 12.dp)
+                .testTag("transaction_filter_summary")
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.titleSmall,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActivityDayHeader(group: TransactionDayGroup) {
+    val style = MaterialTheme.typography.titleSmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    FlowRow(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(top = 16.dp)
+                .heightIn(min = 48.dp)
+                .testTag("transaction_day_header_${group.date}"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.Center,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = dayName(group.date),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        if (group.spentCents != 0L || group.receivedCents != 0L) {
+            FlowRow(
+                modifier = Modifier.testTag("transaction_day_totals_${group.date}"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (group.spentCents != 0L) {
+                    Text(
+                        "${MoneyFormatter.formatUsd(group.spentCents)} spent",
+                        Modifier.testTag("transaction_day_spent_${group.date}"),
+                        color = color,
+                        style = style,
+                    )
+                }
+                if (group.receivedCents != 0L) {
+                    Text(
+                        "${MoneyFormatter.formatUsd(group.receivedCents)} income",
+                        Modifier.testTag("transaction_day_received_${group.date}"),
+                        color = color,
+                        style = style,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The review queue's day header. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun TransactionDayHeader(group: TransactionDayGroup) {
@@ -351,425 +758,54 @@ internal fun TransactionDayHeader(group: TransactionDayGroup) {
     }
 }
 
+private fun dayName(
+    date: LocalDate,
+    today: LocalDate = LocalDate.now(),
+): String =
+    when (date) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> date.format(if (date.year == today.year) DayFormatter else DayWithYearFormatter)
+    }
+
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun TransactionFilterBar(
-    timeFilter: TransactionTimeFilter,
-    selectedCategory: String?,
-    categories: List<String>,
-    whereFilter: String,
-    sourceFilter: TransactionSourceFilter,
-    typeFilter: TransactionTypeFilter,
-    selectedAccountKey: String?,
-    accountOptions: List<TransactionAccountOption>,
-    unreviewedOnly: Boolean,
-    selectedCity: String?,
-    selectedState: String?,
-    selectedCountry: String?,
-    cityOptions: List<TransactionCityOption>,
-    stateOptions: List<String>,
-    countryOptions: List<String>,
-    viewMode: TransactionViewMode,
-    isExpanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onTimeFilterChange: (TransactionTimeFilter) -> Unit,
-    onCategoryChange: (String?) -> Unit,
-    onWhereFilterChange: (String) -> Unit,
-    onSourceFilterChange: (TransactionSourceFilter) -> Unit,
-    onTypeFilterChange: (TransactionTypeFilter) -> Unit,
-    onAccountChange: (String?) -> Unit,
-    onUnreviewedOnlyChange: (Boolean) -> Unit,
-    onCityOptionChange: (TransactionCityOption?) -> Unit,
-    onStateChange: (String?) -> Unit,
-    onCountryChange: (String?) -> Unit,
-    onViewModeChange: (TransactionViewMode) -> Unit,
-    onClear: () -> Unit,
+private fun NoTransactions(
+    onAdd: (() -> Unit)?,
+    onSettings: () -> Unit,
 ) {
-    var accountMenuExpanded by rememberSaveable { mutableStateOf(false) }
-    val selectedAccountLabel = accountOptions.firstOrNull { it.accountKey == selectedAccountKey }?.label
-    val selectedCityLabel =
-        cityOptions
-            .firstOrNull { option ->
-                option.city == selectedCity &&
-                    (selectedState == null || option.state == selectedState) &&
-                    (selectedCountry == null || option.country == selectedCountry)
-            }?.label ?: selectedCity
-    val activeCount = listOf(
-        timeFilter != TransactionTimeFilter.All, selectedCategory != null,
-        sourceFilter != TransactionSourceFilter.All, selectedAccountKey != null, unreviewedOnly,
-        selectedCity != null || selectedState != null || selectedCountry != null,
-        typeFilter != TransactionTypeFilter.All,
-    ).count { it }
-    val hasActiveFilter = activeCount > 0 || whereFilter.isNotBlank()
-    val summary =
-        buildList {
-            add(when (timeFilter) {
-                TransactionTimeFilter.All -> "All time"
-                TransactionTimeFilter.Week -> "Last 7 days"
-                TransactionTimeFilter.Month -> "This month"
-            })
-            if (typeFilter != TransactionTypeFilter.All) add(typeFilter.label)
-            selectedCategory?.let { add(it) }
-            if (sourceFilter != TransactionSourceFilter.All) add(sourceFilter.label)
-            selectedAccountLabel?.let { add(it) }
-            if (unreviewedOnly) add("Needs review")
-            selectedCityLabel?.let { add(it) }
-            if (selectedState != null && selectedCityLabel?.contains(selectedState) != true) add(selectedState)
-            selectedCountry?.let { add(it) }
-            if (whereFilter.isNotBlank()) add("“${whereFilter.trim()}”")
-        }.joinToString(" · ")
-
-    Column(
-        modifier =
-            Modifier.animateContentSize(
-                animationSpec =
-                    tween(
-                        durationMillis = PennyMotion.DurationMedium,
-                        easing = PennyMotion.StandardEasing,
-                    ),
-            ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    PennyEmptyState(
+        PennyIcons.Activity,
+        "No transactions",
+        "Expenses and income you add will be grouped by day here.",
     ) {
-        OutlinedTextField(
-            value = whereFilter,
-            onValueChange = onWhereFilterChange,
-            placeholder = { Text("Merchant, place, note, or account", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingIcon = if (whereFilter.isNotEmpty()) {
-                { IconButton(onClick = { onWhereFilterChange("") }, modifier = Modifier.testTag("transaction_search_clear").semantics { contentDescription = "Clear search" }) { Text("×") } }
-            } else null,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedBorderColor = Color.Transparent,
-            ),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(19.dp),
-            modifier = Modifier.fillMaxWidth().testTag("transaction_where_filter"),
-        )
-        val filterLabel = if (activeCount > 0) "Filters · $activeCount" else "Filters"
-        val labelStyle = MaterialTheme.typography.labelLarge
-        val caretStyle = MaterialTheme.typography.bodyLarge
-        val density = LocalDensity.current
-        val measurer = rememberTextMeasurer()
-        val caret = if (isExpanded) "▴" else "▾"
-        val desiredWidth = remember(filterLabel, caret, labelStyle, caretStyle, density, measurer) {
-            with(density) {
-                (measurer.measure(filterLabel, style = labelStyle, softWrap = false).size.width +
-                    measurer.measure(caret, style = caretStyle, softWrap = false).size.width).toDp() + 20.dp
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth().testTag("transaction_filter_controls")) {
-            val stacked = maxWidth < desiredWidth + 120.dp
-            val filterWidth = if (stacked) maxWidth else desiredWidth.coerceAtLeast(48.dp)
-            val modesWidth = if (stacked) maxWidth else maxWidth - filterWidth - 8.dp
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                BoxWithConstraints(Modifier.width(modesWidth).selectableGroup().testTag("transaction_view_mode_group")) {
-                    val availableLabelPx = with(density) { (maxWidth / 2 - 10.dp).coerceAtLeast(0.dp).toPx() }
-                    val sharedSize = remember(availableLabelPx, labelStyle, density, measurer) {
-                        var size = labelStyle.fontSize.value
-                        while (size > 10f && TransactionViewMode.entries.any { mode ->
-                            measurer.measure(mode.label, style = labelStyle.copy(fontSize = size.sp), softWrap = false).size.width > availableLabelPx
-                        }) size = (size - 0.25f).coerceAtLeast(10f)
-                        size.sp
-                    }
-                    Row(Modifier.fillMaxWidth()) {
-                        TransactionViewMode.entries.forEach { mode ->
-                            val selected = viewMode == mode
-                            Box(
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
-                                    .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer)
-                                    .selectable(selected = selected, role = Role.RadioButton) { onViewModeChange(mode) }
-                                    .testTag("transaction_view_${mode.name.lowercase(Locale.US)}").padding(horizontal = 4.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                BasicText(mode.label, modifier = Modifier.fillMaxWidth(), style = labelStyle.copy(fontSize = sharedSize, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer, textAlign = TextAlign.Center), maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.width(filterWidth).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable(role = Role.Button) { onExpandedChange(!isExpanded) }
-                        .semantics {
-                            contentDescription = if (activeCount > 0) "Filters, $activeCount active" else "Filters"
-                            stateDescription = if (isExpanded) "Expanded" else "Collapsed"
-                        }
-                        .padding(horizontal = 8.dp).testTag("transaction_filter_toggle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicText(filterLabel, modifier = Modifier.weight(1f).testTag("transaction_filter_label"), style = labelStyle.copy(color = MaterialTheme.colorScheme.onSurface), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = labelStyle.fontSize))
-                    Text(caret, color = MaterialTheme.colorScheme.primary, style = caretStyle, modifier = Modifier.testTag("transaction_filter_caret").clearAndSetSemantics { })
-                }
-            }
-        }
-        if (hasActiveFilter) {
-            val clearTextWidth = remember(labelStyle, density, measurer) {
-                with(density) { measurer.measure("Clear all", style = labelStyle, softWrap = false).size.width.toDp() + 2.dp }
-            }
-            val clearWidth = (clearTextWidth + 24.dp).coerceAtLeast(80.dp)
-            val summaryStyle = MaterialTheme.typography.bodySmall
-            val summaryWidth = remember(summary, summaryStyle, density, measurer) {
-                with(density) { measurer.measure(summary, style = summaryStyle, softWrap = false).size.width.toDp() }
-            }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val sharesLine = summaryWidth + 4.dp + clearWidth <= maxWidth
-                FlowRow(modifier = Modifier.fillMaxWidth().testTag("transaction_filter_summary_row"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = summaryStyle, modifier = Modifier.testTag("transaction_filter_summary"))
-                    Box(if (sharesLine) Modifier.weight(1f) else Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        TextButton(onClick = onClear, modifier = Modifier.testTag("transaction_filter_clear_compact").semantics { contentDescription = "Clear all filters" }) { Text("Clear all", modifier = Modifier.width(clearTextWidth), maxLines = 1) }
-                    }
-                }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = isExpanded,
-            enter =
-                expandVertically(
-                    animationSpec =
-                        tween(
-                            durationMillis = PennyMotion.DurationMedium,
-                            easing = PennyMotion.StandardEasing,
-                        ),
-                ) +
-                    fadeIn(
-                        animationSpec =
-                            tween(
-                                durationMillis = PennyMotion.DurationShort,
-                                easing = PennyMotion.StandardDecelerateEasing,
-                            ),
-                    ),
-            exit =
-                shrinkVertically(
-                    animationSpec =
-                        tween(
-                            durationMillis = PennyMotion.DurationMedium,
-                            easing = PennyMotion.StandardEasing,
-                        ),
-                ) +
-                    fadeOut(
-                        animationSpec =
-                            tween(
-                                durationMillis = PennyMotion.DurationShort,
-                                easing = PennyMotion.StandardAccelerateEasing,
-                            ),
-                    ),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel("Range")
-                FlowRow(
-                    modifier =
-                        Modifier
-                            .selectableGroup()
-                            .testTag("transaction_time_filter_group"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TransactionTimeFilter.entries.forEach { filter ->
-                        SuggestionChip(
-                            label = filter.label,
-                            selected = timeFilter == filter,
-                            testTag = "transaction_filter_${filter.name.lowercase(Locale.US)}",
-                            onClick = { onTimeFilterChange(filter) },
-                        )
-                    }
-                }
-                SectionLabel("Type")
-                FlowRow(
-                    modifier = Modifier.selectableGroup().testTag("transaction_type_filter_group"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TransactionTypeFilter.entries.forEach { type ->
-                        SuggestionChip(
-                            label = type.label,
-                            selected = typeFilter == type,
-                            testTag = "transaction_type_filter_${type.name.lowercase(Locale.US)}",
-                            onClick = { onTypeFilterChange(type) },
-                        )
-                    }
-                }
-                SectionLabel("Source")
-                FlowRow(
-                    modifier =
-                        Modifier
-                            .selectableGroup()
-                            .testTag("transaction_source_filter_group"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TransactionSourceFilter.entries.forEach { source ->
-                        SuggestionChip(
-                            label = source.label,
-                            selected = sourceFilter == source,
-                            testTag = "transaction_source_filter_${source.name.lowercase(Locale.US)}",
-                            onClick = { onSourceFilterChange(source) },
-                        )
-                    }
-                }
-                if (accountOptions.isNotEmpty()) {
-                    Box {
-                        TextButton(
-                            onClick = { accountMenuExpanded = true },
-                            modifier =
-                                Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("transaction_account_filter_action")
-                                    .semantics {
-                                        contentDescription = "Filter by account"
-                                        stateDescription = selectedAccountLabel ?: "All accounts"
-                                    },
-                        ) { Text(selectedAccountLabel?.let { "Account: $it" } ?: "All accounts") }
-                        DropdownMenu(
-                            expanded = accountMenuExpanded,
-                            onDismissRequest = { accountMenuExpanded = false },
-                            modifier = Modifier.testTag("transaction_account_filter_menu"),
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("All accounts") },
-                                onClick = {
-                                    accountMenuExpanded = false
-                                    onAccountChange(null)
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("transaction_account_filter_all"),
-                            )
-                            accountOptions.forEach { account ->
-                                DropdownMenuItem(
-                                    text = { Text(account.label) },
-                                    onClick = {
-                                        accountMenuExpanded = false
-                                        onAccountChange(account.accountKey)
-                                    },
-                                    modifier =
-                                        Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("transaction_account_filter_${account.accountKey}"),
-                                )
-                            }
-                        }
-                    }
-                }
-                SuggestionChip(
-                    label = "Needs review only",
-                    selected = unreviewedOnly,
-                    testTag = "transaction_unreviewed_filter",
-                    onClick = { onUnreviewedOnlyChange(!unreviewedOnly) },
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onAdd != null) {
+                PennyButton(
+                    "Add transaction",
+                    onAdd,
+                    style = PennyButtonStyle.Primary,
+                    icon = PennyIcons.Add,
+                    testTag = "empty_add_transaction",
                 )
-                SectionLabel("Category")
-                FlowRow(
-                    modifier =
-                        Modifier
-                            .selectableGroup()
-                            .testTag("transaction_category_filter_group"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SuggestionChip(
-                        label = "Any category",
-                        selected = selectedCategory == null,
-                        testTag = "transaction_category_filter_all",
-                        onClick = { onCategoryChange(null) },
-                    )
-                    categories.forEach { category ->
-                        SuggestionChip(
-                            label = category,
-                            selected = selectedCategory == category,
-                            testTag = "transaction_category_filter_${category.toCategoryChipTagSuffix()}",
-                            onClick = { onCategoryChange(category) },
-                        )
-                    }
-                }
-                if (cityOptions.isNotEmpty()) {
-                    SectionLabel("City")
-                    FlowRow(
-                        modifier =
-                            Modifier
-                                .selectableGroup()
-                                .testTag("transaction_city_filter_group"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SuggestionChip(
-                            label = "Any city",
-                            selected = selectedCity == null,
-                            testTag = "transaction_city_filter_all",
-                            onClick = { onCityOptionChange(null) },
-                        )
-                        cityOptions.forEach { option ->
-                            val selected =
-                                option.city == selectedCity &&
-                                    (selectedState == null || option.state == selectedState) &&
-                                    (selectedCountry == null || option.country == selectedCountry) &&
-                                    (
-                                        cityOptions.count { it.city == option.city } == 1 ||
-                                            (option.state == selectedState && option.country == selectedCountry)
-                                    )
-                            SuggestionChip(
-                                label = option.label,
-                                selected = selected,
-                                testTag = "transaction_city_filter_${option.label.toCategoryChipTagSuffix()}",
-                                onClick = { onCityOptionChange(option) },
-                            )
-                        }
-                    }
-                }
-                if (stateOptions.isNotEmpty()) {
-                    SectionLabel("State")
-                    FlowRow(
-                        modifier =
-                            Modifier
-                                .selectableGroup()
-                                .testTag("transaction_state_filter_group"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SuggestionChip(
-                            label = "Any state",
-                            selected = selectedState == null,
-                            testTag = "transaction_state_filter_all",
-                            onClick = { onStateChange(null) },
-                        )
-                        stateOptions.forEach { state ->
-                            SuggestionChip(
-                                label = state,
-                                selected = selectedState == state,
-                                testTag = "transaction_state_filter_${state.toCategoryChipTagSuffix()}",
-                                onClick = { onStateChange(state) },
-                            )
-                        }
-                    }
-                }
-                if (countryOptions.isNotEmpty()) {
-                    SectionLabel("Country")
-                    FlowRow(
-                        modifier =
-                            Modifier
-                                .selectableGroup()
-                                .testTag("transaction_country_filter_group"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SuggestionChip(
-                            label = "Any country",
-                            selected = selectedCountry == null,
-                            testTag = "transaction_country_filter_all",
-                            onClick = { onCountryChange(null) },
-                        )
-                        countryOptions.forEach { country ->
-                            SuggestionChip(
-                                label = country,
-                                selected = selectedCountry == country,
-                                testTag = "transaction_country_filter_${country.toCategoryChipTagSuffix()}",
-                                onClick = { onCountryChange(country) },
-                            )
-                        }
-                    }
-                }
             }
+            PennyButton(
+                if (onAdd == null) "Open Settings" else "Import from Settings",
+                onSettings,
+                testTag = "empty_data_action",
+            )
         }
     }
 }
 
 private val DayHeaderFormatter = DateTimeFormatter.ofPattern("EEEE, MMM d")
+private val DayFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+private val DayWithYearFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
+
+/** "Dec", or "Dec 2025" for another year. */
+internal fun monthChipLabel(
+    month: YearMonth,
+    today: LocalDate = LocalDate.now(),
+): String = month.format(if (month.year == today.year) ChipMonthFormatter else ChipMonthYearFormatter)
+
+private val ChipMonthFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
+private val ChipMonthYearFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)

@@ -109,6 +109,18 @@ object DashboardAnalytics {
             }
         }
 
+    /** Names what [month] is compared with: the same elapsed days of the month before, or all of it. */
+    fun comparisonLabel(
+        month: YearMonth,
+        today: LocalDate = LocalDate.now(),
+    ): String {
+        val previous = month.minusMonths(1)
+        val year = if (previous.year == today.year) "" else " ${previous.year}"
+        if (month != YearMonth.from(today)) return previous.month.displayName() + year
+        val last = minOf(today.dayOfMonth, previous.lengthOfMonth())
+        return "${previous.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)} 1–$last$year"
+    }
+
     fun metrics(transactions: List<Transaction>): DashboardMetrics {
         var spent = 0L
         var income = 0L
