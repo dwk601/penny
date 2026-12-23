@@ -185,6 +185,14 @@ internal fun EditorDraft.prepareForEditorSave(
             },
     )
 
+/** The save of an existing row that the editor opened as [original]. */
+internal fun EditorDraft.editOf(original: EditorDraft): TransactionEdit =
+    TransactionEdit(
+        original = original.toTransaction(),
+        edited = toTransaction(),
+        categoryChosen = category != original.category || pendingCategory != original.pendingCategory,
+    )
+
 internal fun EditorDraft.toTransaction(): Transaction {
     val parsedAmount = MoneyFormatter.parseAmountToCents(amount).absoluteValue
     val savedCategory =

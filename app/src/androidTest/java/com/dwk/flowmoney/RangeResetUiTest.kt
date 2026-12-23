@@ -202,6 +202,50 @@ class RangeResetUiTest {
     }
 
     @Test
+    fun changingBudgetsNeverConsumesTheResetUndoOrItsRetry() {
+        val today = LocalDate.of(2026, 3, 15)
+        val resetRow = transaction("budget-reset-row", today, 12, -500)
+        val outside = transaction("budget-outside", today.minusDays(1), 12, -600)
+        val gateway = FakeRangeGateway(listOf(resetRow, outside), initialTombstoneCount = 1)
+        gateway.beforeRestore = {
+            gateway.beforeRestore = {}
+            error("synthetic restore failure")
+        }
+        setApp(gateway, SnackbarHostState(), AtomicInteger(), AtomicInteger())
+        openResetConfirmation(gateway, expectedAffectedCount = 2)
+        composeRule.onNodeWithTag("simplefin_reset_days_confirm_button").performClick()
+        composeRule.waitUntil(5_000) { gateway.rows.value == listOf(outside) }
+
+        composeRule.onNodeWithTag("tab_budgets").performClick()
+        listOf("1", "2").forEach(::saveOverallBudget)
+        composeRule.onNodeWithText("Reset March 15, 2026: 2 items removed").assertIsDisplayed()
+        composeRule.onNodeWithText("Undo").performClick()
+
+        composeRule.waitUntil(5_000) { gateway.restoreCalls == 1 }
+        saveOverallBudget("3")
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithText("Retry").assertIsDisplayed() }.isSuccess
+        }
+        saveOverallBudget("4")
+        composeRule.onNodeWithText("Could not restore March 15, 2026.").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry").performClick()
+
+        composeRule.waitUntil(5_000) { gateway.rows.value == listOf(resetRow, outside) }
+        assertEquals(1, gateway.tombstoneCount)
+    }
+
+    private fun saveOverallBudget(dollars: String) {
+        composeRule.onNodeWithTag("budgets_list").performScrollToNode(hasTestTag("budget_overall"))
+        composeRule.onNodeWithTag("budget_overall").performClick()
+        composeRule.onNodeWithTag("key-$dollars").performScrollTo().performClick()
+        composeRule.onNodeWithTag("limit_save").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) {
+            runBlocking { FlowMoneyDatabase.get(context).budgetDao().limits() }.singleOrNull()?.limitCents == dollars.toLong() * 100
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
     fun explicitUndoDismissalLeavesResetCommittedAndNeverSyncs() {
         val today = LocalDate.of(2026, 3, 15)
         val inRange = transaction("dismissed-undo", today, 12, -500)
@@ -344,6 +388,7 @@ class RangeResetUiTest {
                     repository = gateway,
                     simpleFinRepository = SimpleFinSyncRepository(context),
                     simpleFinAccounts = MutableStateFlow(emptyList()),
+                    budgetDao = db.budgetDao(),
                 ),
             )[MainViewModel::class.java]
         viewModel.reportInitializationComplete()
@@ -417,9 +462,11 @@ class RangeResetUiTest {
 
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int = transactions.size
 
-        override suspend fun delete(id: String) {
+        override suspend fun delete(id: String): DeletedTransaction? {
             deleteCalls += 1
+            val row = rows.value.singleOrNull { it.id == id }
             rows.value = rows.value.filterNot { it.id == id }
+            return row?.let { DeletedTransaction(it.toEntity(), tombstone = null) }
         }
 
         override suspend fun countRange(

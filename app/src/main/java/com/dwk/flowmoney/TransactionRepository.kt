@@ -21,13 +21,19 @@ interface TransactionGateway {
 
     suspend fun upsert(transaction: Transaction)
 
+    /** Merges an edit of an existing row; throws [TransactionEditRejectedException] when it no longer fits. */
+    suspend fun saveEdit(edit: TransactionEdit): Unit =
+        throw UnsupportedOperationException("Editing is not supported by this gateway")
+
     suspend fun importTransactions(transactions: List<Transaction>): Int
 
     suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int
 
-    suspend fun delete(id: String)
+    /** Returns what was deleted, or null when the row was already gone. */
+    suspend fun delete(id: String): DeletedTransaction?
 
-    suspend fun restoreDeletedTransaction(transaction: Transaction): Unit =
+    /** Throws [IllegalStateException] and changes nothing when the id exists again. */
+    suspend fun restoreDeletedTransaction(deleted: DeletedTransaction): Unit =
         throw UnsupportedOperationException("Exact delete restore is not supported by this gateway")
 
     suspend fun categorizeAndReview(
@@ -53,7 +59,7 @@ interface TransactionGateway {
         category: String,
         merchantOverride: String?,
         overwriteConflict: Boolean = false,
-        editorTransaction: Transaction? = null,
+        edit: TransactionEdit? = null,
     ): MerchantRuleSaveResult = throw UnsupportedOperationException("Merchant rules are not supported by this gateway")
 
     suspend fun undoMerchantRuleSave(token: MerchantRuleUndoToken): Unit =
@@ -118,6 +124,8 @@ class TransactionRepository(
         dao.upsertAndClearIgnored(preserved)
     }
 
+    override suspend fun saveEdit(edit: TransactionEdit) = dao.saveEdit(edit, now())
+
     override suspend fun importTransactions(transactions: List<Transaction>): Int {
         require(transactions.all { CsvCodec.isImportId(it.id) }) { "CSV import identity required" }
         return dao.importIgnoringConflicts(
@@ -139,13 +147,9 @@ class TransactionRepository(
 
     override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int = importTransactions(transactions)
 
-    override suspend fun delete(id: String) {
-        dao.deleteWithSimpleFinTombstone(id)
-    }
+    override suspend fun delete(id: String): DeletedTransaction? = dao.deleteWithSimpleFinTombstone(id)
 
-    override suspend fun restoreDeletedTransaction(transaction: Transaction) {
-        dao.restoreDeletedTransaction(transaction.toEntity())
-    }
+    override suspend fun restoreDeletedTransaction(deleted: DeletedTransaction) = dao.restoreDeletedTransaction(deleted)
 
     override suspend fun categorizeAndReview(
         ids: List<String>,
@@ -168,22 +172,16 @@ class TransactionRepository(
         category: String,
         merchantOverride: String?,
         overwriteConflict: Boolean,
-        editorTransaction: Transaction?,
-    ): MerchantRuleSaveResult {
-        val reviewedAtEpochMillis = now()
-        val editorUpdate =
-            editorTransaction?.copy(
-                reviewedAtEpochMillis = editorTransaction.reviewedAtEpochMillis ?: reviewedAtEpochMillis,
-            )
-        return dao.saveAndApplyMerchantRule(
+        edit: TransactionEdit?,
+    ): MerchantRuleSaveResult =
+        dao.saveAndApplyMerchantRule(
             originatingTransactionId = originatingTransactionId,
             category = category,
             merchantOverride = merchantOverride,
-            reviewedAtEpochMillis = reviewedAtEpochMillis,
+            reviewedAtEpochMillis = now(),
             overwriteConflict = overwriteConflict,
-            editorUpdate = editorUpdate?.toEntity(),
+            edit = edit,
         )
-    }
 
     override suspend fun undoMerchantRuleSave(token: MerchantRuleUndoToken) = dao.undoMerchantRuleSave(token)
 

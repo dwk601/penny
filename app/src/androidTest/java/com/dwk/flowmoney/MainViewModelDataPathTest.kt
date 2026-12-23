@@ -442,7 +442,7 @@ class MainViewModelDataPathTest {
 
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>) = transactions.size
 
-        override suspend fun delete(id: String) = Unit
+        override suspend fun delete(id: String): DeletedTransaction? = null
 
         override suspend fun countRange(
             range: PennyLocalDateRange,

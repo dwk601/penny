@@ -365,7 +365,7 @@ class SyncFoundationDataPathTest {
                         originatingTransactionId = origin.id,
                         category = editorUpdate.category,
                         merchantOverride = editorUpdate.merchantOverride,
-                        editorTransaction = editorUpdate,
+                        edit = TransactionEdit(origin.toTransaction(), editorUpdate),
                     ) as MerchantRuleSaveResult.Applied
 
                 assertEquals(
@@ -415,7 +415,7 @@ class SyncFoundationDataPathTest {
                         originatingTransactionId = origin.id,
                         category = editorUpdate.category,
                         merchantOverride = editorUpdate.merchantOverride,
-                        editorTransaction = editorUpdate,
+                        edit = TransactionEdit(origin.toTransaction(), editorUpdate),
                     )
 
                 assertTrue(result is MerchantRuleSaveResult.Conflict)
@@ -463,7 +463,7 @@ class SyncFoundationDataPathTest {
                         category = editorUpdate.category,
                         merchantOverride = editorUpdate.merchantOverride,
                         overwriteConflict = true,
-                        editorTransaction = editorUpdate,
+                        edit = TransactionEdit(origin.toTransaction(), editorUpdate),
                     ) as MerchantRuleSaveResult.Applied
                 repository.undoMerchantRuleSave(firstSave.undoToken)
                 assertEquals(origin, dao.getAll().single())
@@ -475,7 +475,7 @@ class SyncFoundationDataPathTest {
                         category = editorUpdate.category,
                         merchantOverride = editorUpdate.merchantOverride,
                         overwriteConflict = true,
-                        editorTransaction = editorUpdate,
+                        edit = TransactionEdit(origin.toTransaction(), editorUpdate),
                     ) as MerchantRuleSaveResult.Applied
                 val refreshed =
                     origin.copy(
@@ -584,8 +584,8 @@ class SyncFoundationDataPathTest {
                 )
 
                 // Saving the now-stale draft must not resurrect T1.
-                repository.upsert(
-                    staleDraft.copy(category = "Food", note = "Edited while syncing"),
+                repository.saveEdit(
+                    TransactionEdit(staleDraft, staleDraft.copy(category = "Food", note = "Edited while syncing")),
                 )
 
                 val row = dao.getAll().single()
@@ -625,7 +625,7 @@ class SyncFoundationDataPathTest {
                             originatingTransactionId = origin.id,
                             category = editorUpdate.category,
                             merchantOverride = editorUpdate.merchantOverride,
-                            editorTransaction = editorUpdate,
+                            edit = TransactionEdit(origin.toTransaction(), editorUpdate),
                         )
                     }.exceptionOrNull(),
                 )
@@ -649,14 +649,68 @@ class SyncFoundationDataPathTest {
                     )
                 dao.upsert(original)
 
-                repository.delete(original.id)
+                val deleted = requireNotNull(repository.delete(original.id))
                 assertTrue(dao.getAll().isEmpty())
+                assertNull(repository.delete(original.id))
                 assertEquals(listOf(original.id), dao.ignoredTransactionIds(listOf(original.id)))
 
-                repository.restoreDeletedTransaction(original.toTransaction())
+                repository.restoreDeletedTransaction(deleted)
                 assertEquals(original, dao.getAll().single())
                 assertNull(dao.getAll().single().reviewedAtEpochMillis)
                 assertTrue(dao.ignoredTransactionIds(listOf(original.id)).isEmpty())
+            }
+        }
+
+    @Test
+    fun deleteUndoRefusesWhenTheRowOrItsTombstoneChangedSince() =
+        runBlocking {
+            withDatabase { db ->
+                val dao = db.transactionDao()
+                val repository = TransactionRepository(dao)
+                val synced = syncedEntity("delete-synced", 14)
+                val local = synced.copy(id = "delete-local", source = "local", accountKey = null)
+                dao.upsertAll(listOf(synced, local))
+                val deletedSynced = requireNotNull(repository.delete(synced.id))
+                val deletedLocal = requireNotNull(repository.delete(local.id))
+
+                val imported = local.copy(note = "Imported again and edited")
+                dao.importIgnoringConflicts(listOf(imported))
+                assertNotNull(runCatching { repository.restoreDeletedTransaction(deletedLocal) }.exceptionOrNull())
+                assertEquals(listOf(imported), dao.getAll())
+
+                dao.deleteIgnoredTransaction(synced.id)
+                assertNotNull(runCatching { repository.restoreDeletedTransaction(deletedSynced) }.exceptionOrNull())
+                assertEquals(listOf(imported), dao.getAll())
+            }
+        }
+
+    @Test
+    fun staleEditorRuleSaveKeepsNewerBankDetailsAndRejectsAConflictingAmount() =
+        runBlocking {
+            withDatabase { db ->
+                val dao = db.transactionDao()
+                val repository = TransactionRepository(dao) { 7_400L }
+                val origin = syncedEntity("editor-stale-rule", 15).copy(merchant = "Invented Grocer")
+                dao.upsert(origin)
+                val opened = origin.toTransaction()
+                val refreshed = origin.copy(cents = -777, providerDescription = "RAW REFRESHED", occurredAtEpochMillis = 16)
+                dao.upsertSyncedTransactionsIgnoringTombstones(listOf(refreshed))
+
+                suspend fun save(edited: Transaction) =
+                    repository.saveAndApplyMerchantRule(
+                        originatingTransactionId = origin.id,
+                        category = edited.category,
+                        merchantOverride = edited.merchantOverride,
+                        edit = TransactionEdit(opened, edited),
+                    )
+
+                val rejected = runCatching { save(opened.copy(category = "Food", cents = -888)) }.exceptionOrNull()
+                assertTrue(rejected is TransactionEditRejectedException)
+                assertTrue(dao.getMerchantRules().isEmpty())
+                assertEquals(refreshed, dao.getAll().single())
+
+                save(opened.copy(category = "Food"))
+                assertEquals(refreshed.copy(category = "Food", reviewedAtEpochMillis = 7_400L), dao.getAll().single())
             }
         }
 

@@ -230,6 +230,124 @@ class ReviewWorkflowE2ETest {
     }
 
     @Test
+    fun savingAStaleEditorKeepsWhatSyncAndGeminiWroteMeanwhile() {
+        insertUnreviewed("stale", "Corner Shop", 1_800_000_000_000L)
+        insertUnreviewed("chosen", "Corner Stall", 1_799_999_000_000L)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("tab_activity").performClick() }.isSuccess }
+            openEditor("stale")
+            composeRule.onNodeWithTag("note_field").performTextInput("Shared lunch")
+            val refreshed = refreshFromBank("stale", cents = -725)
+            categorizeAutomatically("stale")
+            composeRule.onNodeWithTag("save_transaction_button").performClick()
+
+            composeRule.waitUntil(5_000) { row("stale").note == "Shared lunch" }
+            assertEquals(
+                refreshed.copy(note = "Shared lunch", category = "Coffee", reviewedAtEpochMillis = AUTO_REVIEWED_AT),
+                row("stale"),
+            )
+
+            openEditor("chosen")
+            composeRule.onNodeWithTag("category_chip_food").performClick()
+            categorizeAutomatically("chosen")
+            composeRule.onNodeWithTag("save_transaction_button").performClick()
+            composeRule.waitUntil(5_000) { row("chosen").category == "Food" }
+            assertEquals(AUTO_REVIEWED_AT, row("chosen").reviewedAtEpochMillis)
+        }
+    }
+
+    @Test
+    fun anAmountEditIsRejectedWhenTheBankChangedItAndTheEditorStaysOpen() {
+        insertUnreviewed("conflict", "Corner Shop", 1_800_000_000_000L)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("tab_activity").performClick() }.isSuccess }
+            openEditor("conflict")
+            scrollEditorTo("more_details_toggle").performClick()
+            scrollEditorTo("synced_advanced_toggle").performClick()
+            composeRule.onNodeWithTag("amount_key_9").performClick()
+            val refreshed = refreshFromBank("conflict", cents = -725)
+            composeRule.onNodeWithTag("save_transaction_button").performClick()
+
+            composeRule.waitUntil(5_000) {
+                runCatching {
+                    composeRule.onNodeWithTag("editor_message").assertTextContains("Your bank changed", substring = true)
+                }.isSuccess
+            }
+            composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
+            assertEquals(refreshed, row("conflict"))
+
+            runBlocking { database.transactionDao().deleteById("conflict") }
+            composeRule.onNodeWithTag("save_transaction_button").performClick()
+            composeRule.waitUntil(5_000) {
+                runCatching {
+                    composeRule.onNodeWithTag("editor_message").assertTextContains("was removed", substring = true)
+                }.isSuccess
+            }
+            assertEquals(emptyList<TransactionEntity>(), runBlocking { database.transactionDao().getAll() })
+        }
+    }
+
+    @Test
+    fun deleteUndoRestoresTheRowAsItWasDeletedAndNeverOverwritesANewerOne() {
+        insertUnreviewed("removed", "Corner Shop", 1_800_000_000_000L)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("tab_activity").performClick() }.isSuccess }
+            openEditor("removed")
+            composeRule.onNodeWithTag("delete_transaction_button").performClick()
+            val refreshed = refreshFromBank("removed", cents = -725)
+            confirmDelete()
+            composeRule.onNodeWithText("Undo").performClick()
+            composeRule.waitUntil(5_000) { rows().isNotEmpty() }
+            assertEquals(refreshed, row("removed"))
+
+            openEditor("removed")
+            composeRule.onNodeWithTag("delete_transaction_button").performClick()
+            confirmDelete()
+            val newer = refreshed.copy(source = "local", accountKey = null, note = "Imported again")
+            runBlocking { database.transactionDao().importIgnoringConflicts(listOf(newer)) }
+            composeRule.onNodeWithText("Undo").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("Could not restore", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(newer, row("removed"))
+        }
+    }
+
+    private fun openEditor(id: String) {
+        composeRule.waitUntil(5_000) {
+            runCatching {
+                composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_$id"))
+                composeRule.onNodeWithTag("transaction_content_$id").performClick()
+                composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
+            }.isSuccess
+        }
+    }
+
+    private fun confirmDelete() {
+        composeRule.onNodeWithTag("confirm_delete_transaction").performClick()
+        composeRule.waitUntil(5_000) {
+            rows().isEmpty() && composeRule.onAllNodesWithText("Undo").fetchSemanticsNodes().size == 1
+        }
+    }
+
+    private fun refreshFromBank(
+        id: String,
+        cents: Int,
+    ): TransactionEntity {
+        val refreshed = row(id).copy(cents = cents, providerDescription = "RAW REFRESHED", locationCity = "SPRINGFIELD")
+        runBlocking { database.transactionDao().upsertSyncedTransactionsIgnoringTombstones(listOf(refreshed)) }
+        return refreshed
+    }
+
+    private fun categorizeAutomatically(id: String) =
+        runBlocking { assertEquals(1, database.transactionDao().applyAutoCategories(mapOf(id to "Coffee"), AUTO_REVIEWED_AT)) }
+
+    private fun rows() = runBlocking { database.transactionDao().getAll() }
+
+    @Test
     fun skipThenAcceptAllAppliesOnlyRealSuggestionsAndTheRestFinishesTheQueue() {
         insertUnreviewed("plain", "Unknown Stall", 1_800_000_000_200L)
         insertUnreviewed("suggested", "Bakery", 1_800_000_000_100L, category = "Food")
@@ -310,4 +428,8 @@ class ReviewWorkflowE2ETest {
     private fun row(id: String): TransactionEntity = runBlocking { database.transactionDao().getAll().single { it.id == id } }
 
     private fun rule(key: String): MerchantRuleEntity? = runBlocking { database.transactionDao().merchantRuleForKey(key) }
+
+    private companion object {
+        const val AUTO_REVIEWED_AT = 1_800_000_500_000L
+    }
 }

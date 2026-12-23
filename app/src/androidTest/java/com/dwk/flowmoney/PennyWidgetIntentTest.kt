@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -33,7 +34,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
@@ -246,8 +252,11 @@ class PennyWidgetIntentTest {
             database.transactionDao().upsertAll(
                 listOf(
                     entity("pets-1", "Pets", -1_000),
-                    entity("pets-2", "Pets", -1_000),
-                    entity("coffee", "Coffee", -500),
+                    entity("pets-2", " Pets ", -1_000),
+                    entity("coffee-1", "Coffee", -250),
+                    entity("coffee-2", "Coffee\t", -250),
+                    entity("coffee-3", "\u00a0Coffee", -1),
+                    entity("coffee-4", "Coffee ", -1),
                     entity("refund", "Refund", 9_000),
                     entity("unreviewed-1", "Gas", -2_000, source = "simplefin"),
                     entity("unreviewed-2", "Gas", -2_000, source = "simplefin"),
@@ -260,20 +269,20 @@ class PennyWidgetIntentTest {
 
             val snapshot = PennyWidgetSnapshot.load(context, today, zone)
 
-            assertEquals(6_500, snapshot.budget.overall.spentCents)
+            assertEquals(6_502, snapshot.budget.overall.spentCents)
             assertEquals(3, snapshot.reviewCount)
-            assertEquals(listOf("Pets", "Coffee", "Food"), snapshot.shortcuts)
+            assertEquals("labels are grouped as the app shows them", listOf("Coffee", "Pets", "Food"), snapshot.shortcuts)
             val medium = render(snapshot)(WidgetVariant.Medium).applied(WidgetVariant.Medium)
             assertEquals(
-                listOf("Pets", "Coffee", "Food"),
+                listOf("Coffee", "Pets", "Food"),
                 visibleDescendants(medium).filter { it.id == R.id.widget_tile_label }.map { (it as TextView).text.toString() },
             )
-            assertEquals("$935.00", medium.findViewById<TextView>(R.id.widget_amount).text.toString())
+            assertEquals("$934.98", medium.findViewById<TextView>(R.id.widget_amount).text.toString())
             resetDatabase()
         }
 
     @Test
-    fun privacyButtonTogglesTheSettingWithoutTouchingData() =
+    fun privacyButtonsSetTheSettingWithoutTouchingData() =
         runBlocking {
             resetDatabase()
             val dao = FlowMoneyDatabase.get(context).transactionDao()
@@ -294,14 +303,97 @@ class PennyWidgetIntentTest {
             val preferences = PennyPreferences.get(context)
             preferences.setHideWidgetAmounts(false)
 
-            listOf(true, false).forEach { expected ->
-                PennyWidgetProvider.togglePrivacyIntent(context).send()
+            val hide = PennyWidgetProvider.privacyIntent(context, hide = true)
+            val show = PennyWidgetProvider.privacyIntent(context, hide = false)
+            assertFalse(hide == show)
+            listOf(hide to true, show to false, hide to true).forEach { (action, expected) ->
+                action.send()
                 withTimeout(10_000) { preferences.settings.first { it.hideWidgetAmounts == expected } }
             }
+            val seen = mutableListOf<Boolean>()
+            val watcher = launch(Dispatchers.Unconfined) { preferences.settings.collect { seen += it.hideWidgetAmounts } }
+            hide.send()
+            hide.send()
+            delay(1_000)
+            watcher.cancel()
+            assertEquals("a repeated Hide never shows amounts", listOf(true), seen)
 
+            preferences.setHideWidgetAmounts(false)
             assertEquals(before, dao.getAll())
             resetDatabase()
         }
+
+    @Test
+    fun hidingWinsOverADelayedRenderOnEveryPlacedWidget() =
+        runBlocking {
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(false)
+            val placed = FakePlacedWidgets(ids = intArrayOf(1, 2, 3), failing = 2)
+            try {
+                val loading = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                val visible =
+                    launch(Dispatchers.IO) {
+                        PennyWidgetProvider.refresh(context, placed) {
+                            loading.complete(Unit)
+                            release.await()
+                            snapshot()
+                        }
+                    }
+                loading.await()
+                val hiding =
+                    launch(start = CoroutineStart.UNDISPATCHED) { PennyWidgetProvider.setAmountsHidden(context, true, placed) }
+                hiding.cancel()
+                release.complete(Unit)
+                visible.join()
+                hiding.join()
+
+                assertTrue(preferences.settings.value.hideWidgetAmounts)
+                assertEquals(setOf(1, 3), placed.drawn.keys)
+                placed.drawn.values.forEach { frames ->
+                    assertEquals(listOf("$876.55", "Amount hidden"), frames.map(::spokenAmount))
+                }
+            } finally {
+                preferences.setHideWidgetAmounts(false)
+            }
+        }
+
+    @Test
+    fun hidingALiveWidgetClearsItsProgressBitmaps() {
+        val root = render(snapshot())(WidgetVariant.Large).applied(WidgetVariant.Large)
+        val wave = listOf(R.id.widget_wave_track, R.id.widget_wave_fill).map { root.findViewById<ImageView>(it) }
+        assertTrue(wave.all { it.drawable != null })
+
+        render(snapshot(), hidden = true)(WidgetVariant.Large).reapply(context, root)
+
+        assertTrue(wave.all { it.drawable == null })
+    }
+
+    private class FakePlacedWidgets(
+        private val ids: IntArray,
+        private val failing: Int,
+    ) : PlacedWidgets {
+        val drawn = sortedMapOf<Int, MutableList<RemoteViews>>()
+
+        override fun ids() = ids
+
+        override fun options(id: Int) =
+            Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 360)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 224)
+            }
+
+        override fun update(
+            id: Int,
+            views: RemoteViews,
+        ) {
+            check(id != failing) { "This widget cannot be drawn" }
+            drawn.getOrPut(id) { mutableListOf() } += views
+        }
+    }
+
+    private fun spokenAmount(views: RemoteViews): String =
+        views.apply(context, null).findViewById<View>(R.id.widget_amount).contentDescription.toString()
 
     @Test
     fun forcedThemesUseTheirOwnColoursAndSystemFollowsTheHost() {

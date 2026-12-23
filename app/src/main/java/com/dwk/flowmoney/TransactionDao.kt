@@ -53,6 +53,19 @@ class TransactionRangeResetSnapshot internal constructor(
         get() = count.affectedCount
 }
 
+/** Opaque, exact rows of one deletion; Undo needs both the row and the tombstone it left. */
+class DeletedTransaction internal constructor(
+    internal val row: TransactionEntity,
+    internal val tombstone: SimpleFinIgnoredTransactionEntity?,
+)
+
+/** How often a stored label is used, before labels are trimmed for display. */
+data class CategoryUse(
+    val category: String,
+    val uses: Int,
+    val lastUsedAtEpochMillis: Long,
+)
+
 @Dao
 interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY occurredAtEpochMillis DESC")
@@ -64,14 +77,24 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions WHERE source = 'simplefin' AND reviewedAtEpochMillis IS NULL")
     fun observeUnreviewedCount(): Flow<Int>
 
-    /** Reviewed expense categories by exact stored label, most used first. */
     @Query(
-        "SELECT CASE WHEN TRIM(category) = '' THEN 'Other' ELSE category END AS label FROM transactions " +
+        "SELECT category, COUNT(*) AS uses, MAX(occurredAtEpochMillis) AS lastUsedAtEpochMillis FROM transactions " +
             "WHERE cents < 0 AND COALESCE(flowKindOverride, flowKind) = 'NORMAL' " +
-            "AND (source != 'simplefin' OR reviewedAtEpochMillis IS NOT NULL) " +
-            "GROUP BY label ORDER BY COUNT(*) DESC, MAX(occurredAtEpochMillis) DESC, label LIMIT :limit",
+            "AND (source != 'simplefin' OR reviewedAtEpochMillis IS NOT NULL) GROUP BY category",
     )
-    suspend fun frequentExpenseCategories(limit: Int): List<String>
+    suspend fun reviewedExpenseCategoryUses(): List<CategoryUse>
+
+    /** Reviewed expense categories by the label the app shows, most used first. */
+    suspend fun frequentExpenseCategories(limit: Int): List<String> =
+        reviewedExpenseCategoryUses()
+            .groupBy { it.category.toCategoryLabel() }
+            .entries
+            .sortedWith(
+                compareByDescending<Map.Entry<String, List<CategoryUse>>> { (_, uses) -> uses.sumOf { it.uses } }
+                    .thenByDescending { (_, uses) -> uses.maxOf { it.lastUsedAtEpochMillis } }
+                    .thenBy { it.key },
+            ).take(limit)
+            .map { it.key }
 
     @Query(
         "SELECT * FROM transactions WHERE source = 'simplefin' " +
@@ -247,6 +270,18 @@ interface TransactionDao {
         if (transaction.source == "simplefin") deleteIgnoredTransaction(transaction.id)
     }
 
+    /** Merges [edit] into the current row, or throws [TransactionEditRejectedException] and changes nothing. */
+    @Transaction
+    suspend fun saveEdit(
+        edit: TransactionEdit,
+        reviewedAtEpochMillis: Long,
+    ) {
+        val current =
+            transactionsForIds(listOf(edit.original.id)).singleOrNull()
+                ?: throw TransactionEditRejectedException("This transaction was removed while you were editing.")
+        upsert(current.applying(edit, reviewedAtEpochMillis))
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(transactions: List<TransactionEntity>)
 
@@ -372,12 +407,12 @@ interface TransactionDao {
         merchantOverride: String?,
         reviewedAtEpochMillis: Long,
         overwriteConflict: Boolean,
-        editorUpdate: TransactionEntity? = null,
+        edit: TransactionEdit? = null,
     ): MerchantRuleSaveResult {
         require(category.isNotBlank()) { "Category must not be blank" }
         val origin =
             transactionsForIds(listOf(originatingTransactionId)).singleOrNull()
-                ?: error("Originating transaction does not exist")
+                ?: throw TransactionEditRejectedException("This transaction was removed while you were editing.")
         require(origin.source == "simplefin") { "Merchant rules require a SimpleFIN transaction" }
         val key = normalizedProviderMerchantKey(origin.merchant)
         require(key.isNotBlank()) { "Provider merchant must not be blank" }
@@ -387,32 +422,17 @@ interface TransactionDao {
             return MerchantRuleSaveResult.Conflict(previous, proposed)
         }
 
+        if (edit != null) {
+            require(edit.original.id == origin.id) { "Editor transaction must match the origin" }
+            require(edit.edited.category == category) { "Editor category must match the rule" }
+            require(edit.edited.merchantOverride == merchantOverride) { "Editor merchant must match the rule" }
+        }
         val updatedOrigin =
-            if (editorUpdate == null) {
-                origin.copy(
-                    category = category,
-                    reviewedAtEpochMillis = origin.reviewedAtEpochMillis ?: reviewedAtEpochMillis,
-                    merchantOverride = merchantOverride,
-                )
-            } else {
-                require(editorUpdate.id == origin.id) { "Editor transaction must match the origin" }
-                require(editorUpdate.source == "simplefin") { "Editor transaction must remain SimpleFIN-owned" }
-                require(editorUpdate.category == category) { "Editor category must match the rule" }
-                require(editorUpdate.merchantOverride == merchantOverride) { "Editor merchant must match the rule" }
-                origin.copy(
-                    occurredAtEpochMillis = editorUpdate.occurredAtEpochMillis,
-                    category = category,
-                    note = editorUpdate.note,
-                    cents = editorUpdate.cents,
-                    recurringInterval = editorUpdate.recurringInterval,
-                    reviewedAtEpochMillis =
-                        editorUpdate.reviewedAtEpochMillis
-                            ?: origin.reviewedAtEpochMillis
-                            ?: reviewedAtEpochMillis,
-                    merchantOverride = merchantOverride,
-                    flowKindOverride = editorUpdate.flowKindOverride,
-                )
-            }
+            (edit?.let { origin.applying(it, reviewedAtEpochMillis) } ?: origin).copy(
+                category = category,
+                reviewedAtEpochMillis = origin.reviewedAtEpochMillis ?: reviewedAtEpochMillis,
+                merchantOverride = merchantOverride,
+            )
 
         if (previous == null) {
             insertMerchantRule(proposed)
@@ -592,25 +612,33 @@ interface TransactionDao {
     @Query("SELECT transactionId FROM simplefin_ignored_transactions WHERE transactionId IN (:ids)")
     suspend fun ignoredTransactionIds(ids: List<String>): List<String>
 
+    @Query("SELECT * FROM simplefin_ignored_transactions WHERE transactionId = :id")
+    suspend fun ignoredTransaction(id: String): SimpleFinIgnoredTransactionEntity?
+
+    /** Deletes the current row and returns exactly what was removed, or null when it was already gone. */
     @Transaction
-    suspend fun deleteWithSimpleFinTombstone(id: String) {
-        val transaction = transactionsForIds(listOf(id)).singleOrNull()
-        if (transaction?.source == "simplefin") {
+    suspend fun deleteWithSimpleFinTombstone(id: String): DeletedTransaction? {
+        val row = transactionsForIds(listOf(id)).singleOrNull() ?: return null
+        if (row.source == "simplefin") {
             insertIgnoredTransaction(
                 SimpleFinIgnoredTransactionEntity(
                     transactionId = id,
-                    occurredAtEpochMillis = transaction.occurredAtEpochMillis,
+                    occurredAtEpochMillis = row.occurredAtEpochMillis,
                 ),
             )
         }
         deleteById(id)
+        return DeletedTransaction(row, ignoredTransaction(id))
     }
 
-    /** Restores a delete snapshot verbatim and removes only its matching SimpleFIN tombstone. */
+    /** Restores a deletion verbatim, unless the id exists again or its tombstone changed. */
     @Transaction
-    suspend fun restoreDeletedTransaction(transaction: TransactionEntity) {
-        upsert(transaction)
-        if (transaction.source == "simplefin") deleteIgnoredTransaction(transaction.id)
+    suspend fun restoreDeletedTransaction(deleted: DeletedTransaction) {
+        val id = deleted.row.id
+        check(transactionsForIds(listOf(id)).isEmpty()) { "Transaction exists again" }
+        check(ignoredTransaction(id) == deleted.tombstone) { "Deleted transaction record changed" }
+        upsert(deleted.row)
+        if (deleted.row.source == "simplefin") deleteIgnoredTransaction(id)
     }
 }
 

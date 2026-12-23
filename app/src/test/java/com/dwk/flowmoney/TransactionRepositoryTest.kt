@@ -317,13 +317,13 @@ class TransactionRepositoryTest {
             val exactSnapshot = synced.toEntity()
 
             repository.upsert(synced)
-            repository.delete(synced.id)
+            val deleted = checkNotNull(repository.delete(synced.id))
 
             assertThat(dao.ignoredIds()).containsExactly(synced.id)
             assertThat(dao.ignoredTombstone(synced.id)?.occurredAtEpochMillis).isEqualTo(synced.occurredAtEpochMillis)
             assertThat(repository.load()).isEmpty()
 
-            repository.restoreDeletedTransaction(synced)
+            repository.restoreDeletedTransaction(deleted)
 
             assertThat(dao.ignoredIds()).isEmpty()
             assertThat(dao.getAll().single()).isEqualTo(exactSnapshot)
@@ -530,7 +530,7 @@ class TransactionRepositoryTest {
 
         override fun observeUnreviewedCount(): Flow<Int> = unreviewedCount
 
-        override suspend fun frequentExpenseCategories(limit: Int): List<String> = error("Not used by the repository")
+        override suspend fun reviewedExpenseCategoryUses(): List<CategoryUse> = error("Not used by the repository")
 
         override suspend fun getUnreviewedTransactions(): List<TransactionEntity> = unreviewedRows.value
 
@@ -744,6 +744,8 @@ class TransactionRepositoryTest {
             entities.remove(id)
             publish()
         }
+
+        override suspend fun ignoredTransaction(id: String): SimpleFinIgnoredTransactionEntity? = ignored[id]
 
         override suspend fun insertIgnoredTransaction(ignored: SimpleFinIgnoredTransactionEntity) {
             this.ignored[ignored.transactionId] = ignored

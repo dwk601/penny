@@ -228,7 +228,7 @@ class MainViewModelReadinessTest {
         override suspend fun upsert(transaction: Transaction) = Unit
         override suspend fun importTransactions(transactions: List<Transaction>) = transactions.size
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>) = transactions.size
-        override suspend fun delete(id: String) = Unit
+        override suspend fun delete(id: String): DeletedTransaction? = null
     }
 
     private fun transaction(id: String) = Transaction(

@@ -1062,7 +1062,7 @@ class SyncFirstWorkflowUiTest {
 
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int = transactions.size
 
-        override suspend fun delete(id: String) = Unit
+        override suspend fun delete(id: String): DeletedTransaction? = null
     }
 
     @Test

@@ -57,7 +57,7 @@ class TransactionLocationDataPathTest {
                 assertNull(edited.locationState)
                 assertNull(edited.locationCountry)
 
-                repository.upsert(edited)
+                repository.saveEdit(TransactionEdit(draft.toTransaction(), edited))
 
                 val stored = repository.load().single()
                 assertEquals("PORTLAND", stored.locationCity)
@@ -85,7 +85,8 @@ class TransactionLocationDataPathTest {
                 assertEquals("US", imported.locationCountry)
                 assertEquals("local", imported.source)
 
-                repository.upsert(imported.toEditorDraft().copy(category = "Food").toTransaction())
+                val draft = imported.toEditorDraft()
+                repository.saveEdit(draft.copy(category = "Food").editOf(draft))
 
                 val stored = repository.load().single()
                 assertEquals("Food", stored.category)
@@ -107,12 +108,14 @@ class TransactionLocationDataPathTest {
                         locationState = "OR",
                     ),
                 )
-                val draft = repository.load().single().toEditorDraft().copy(category = "Groceries", note = "kept")
+                val opened = repository.load().single().toEditorDraft()
+                val draft = opened.copy(category = "Groceries", note = "kept")
 
                 val recreated = restoreEditorDraft(saveEditorDraft(draft))
 
                 assertEquals(draft, recreated)
-                repository.upsert(recreated.prepareForEditorSave(candidateId = recreated.id!!, nowEpochMillis = 99L).toTransaction())
+                val recreatedOriginal = restoreEditorDraft(saveEditorDraft(opened))
+                repository.saveEdit(recreated.prepareForEditorSave(candidateId = recreated.id!!, nowEpochMillis = 99L).editOf(recreatedOriginal))
 
                 val stored = repository.load().single()
                 assertEquals("PORTLAND", stored.locationCity)

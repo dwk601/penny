@@ -657,9 +657,15 @@ class Phase2AsyncEdgeTest {
 
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>) = importTransactions(transactions)
 
-        override suspend fun delete(id: String) = onDelete(id)
+        override suspend fun saveEdit(edit: TransactionEdit) = onUpsert(edit.edited)
 
-        override suspend fun restoreDeletedTransaction(transaction: Transaction) = onUpsert(transaction)
+        override suspend fun delete(id: String): DeletedTransaction? {
+            val row = rows.value.singleOrNull { it.id == id }
+            onDelete(id)
+            return row?.let { DeletedTransaction(it.toEntity(), tombstone = null) }
+        }
+
+        override suspend fun restoreDeletedTransaction(deleted: DeletedTransaction) = onUpsert(deleted.row.toTransaction())
     }
 
     private class PendingSimpleFinBackend {

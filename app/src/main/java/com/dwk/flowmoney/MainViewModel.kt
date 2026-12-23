@@ -265,12 +265,14 @@ class MainViewModel(
         mutateTransactions { repository.upsert(transaction) }
     }
 
-    suspend fun delete(id: String) {
-        mutateTransactions { repository.delete(id) }
+    suspend fun saveEdit(edit: TransactionEdit) {
+        mutateTransactions { repository.saveEdit(edit) }
     }
 
-    suspend fun restoreDeletedTransaction(transaction: Transaction) {
-        mutateTransactions { repository.restoreDeletedTransaction(transaction) }
+    suspend fun delete(id: String): DeletedTransaction? = mutateTransactions { repository.delete(id) }
+
+    suspend fun restoreDeletedTransaction(deleted: DeletedTransaction) {
+        mutateTransactions { repository.restoreDeletedTransaction(deleted) }
     }
 
     suspend fun getUnreviewedTransactions(): List<Transaction> = repository.getUnreviewedTransactions()
@@ -300,7 +302,7 @@ class MainViewModel(
         category: String,
         merchantOverride: String?,
         overwriteConflict: Boolean = false,
-        editorTransaction: Transaction? = null,
+        edit: TransactionEdit? = null,
     ): MerchantRuleSaveResult =
         mutateTransactions {
             repository.saveAndApplyMerchantRule(
@@ -308,7 +310,7 @@ class MainViewModel(
                 category = category,
                 merchantOverride = merchantOverride,
                 overwriteConflict = overwriteConflict,
-                editorTransaction = editorTransaction,
+                edit = edit,
             )
         }
 

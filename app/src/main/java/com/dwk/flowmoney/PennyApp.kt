@@ -112,8 +112,7 @@ private data class PendingMerchantRuleConflictRequest(
     val merchantOverride: String?,
     val existingRule: MerchantRuleEntity,
     val proposedRule: MerchantRuleEntity,
-    val editorTransaction: Transaction? = null,
-    val editorDraft: EditorDraft? = null,
+    val edit: TransactionEdit? = null,
 )
 
 private data class PendingDeleteRequest(
@@ -159,6 +158,7 @@ internal fun FlowMoneyApp(
     var editorId by rememberSaveable { mutableStateOf<String?>(null) }
     var editorFailure by rememberSaveable { mutableStateOf<String?>(null) }
     var reviewUndoJob by remember { mutableStateOf<Job?>(null) }
+    var limitUndoJob by remember { mutableStateOf<Job?>(null) }
     var persistenceBusy by remember { mutableStateOf(false) }
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     var pendingWidgetQuickAddAfterDiscard by rememberSaveable { mutableStateOf(false) }
@@ -327,21 +327,26 @@ internal fun FlowMoneyApp(
         val description = transaction.deleteDescription()
         scope.launch {
             try {
-                try {
-                    viewModel.delete(transaction.id)
-                } catch (failure: CancellationException) {
-                    throw failure
-                } catch (_: Throwable) {
-                    pendingDeleteRequest = null
-                    persistenceBusy = false
-                    val message = "Could not delete $description"
-                    if (request.closeEditor) editorFailure = message else snackbarHostState.showSnackbar(message)
-                    return@launch
-                }
+                val deleted =
+                    try {
+                        viewModel.delete(transaction.id)
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (_: Throwable) {
+                        pendingDeleteRequest = null
+                        persistenceBusy = false
+                        val message = "Could not delete $description"
+                        if (request.closeEditor) editorFailure = message else snackbarHostState.showSnackbar(message)
+                        return@launch
+                    }
 
                 pendingDeleteRequest = null
                 if (request.closeEditor) showSheet = false
                 persistenceBusy = false
+                if (deleted == null) {
+                    snackbarHostState.showSnackbar("Already deleted: $description")
+                    return@launch
+                }
                 bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
                 val result =
                     snackbarHostState.showSnackbar(
@@ -354,7 +359,7 @@ internal fun FlowMoneyApp(
                     val restored =
                         try {
                             persistenceBusy = true
-                            viewModel.restoreDeletedTransaction(transaction)
+                            viewModel.restoreDeletedTransaction(deleted)
                             true
                         } catch (failure: CancellationException) {
                             throw failure
@@ -437,8 +442,7 @@ internal fun FlowMoneyApp(
         request: PendingMerchantRuleConflictRequest,
         applied: MerchantRuleSaveResult.Applied,
     ) {
-        val editorTransaction = request.editorTransaction
-        if (editorTransaction == null) {
+        if (request.edit == null) {
             offerReviewUndo(
                 message = "Reviewed as ${request.category} and saved future rule",
                 undo = { viewModel.undoMerchantRuleSave(applied.undoToken) },
@@ -446,10 +450,7 @@ internal fun FlowMoneyApp(
             return
         }
 
-        val savedDraft = request.editorDraft ?: editorTransaction.toEditorDraft()
-        editorId = editorTransaction.id
-        editorDraft = savedDraft
-        originalEditorDraft = savedDraft
+        originalEditorDraft = editorDraft
         showSheet = false
         persistenceBusy = false
         offerReviewUndo(
@@ -463,25 +464,10 @@ internal fun FlowMoneyApp(
         category: String,
         merchantOverride: String?,
         overwriteConflict: Boolean = false,
-        editorTransaction: Transaction? = null,
-        candidateEditorDraft: EditorDraft? = null,
+        edit: TransactionEdit? = null,
     ) {
         if (persistenceBusy || viewModel.mutationBusy.value) return
-        val isEditorSave = editorTransaction != null
-        val reviewedEditorTransaction =
-            editorTransaction?.let { transaction ->
-                if (transaction.source == "simplefin") {
-                    transaction.copy(
-                        reviewedAtEpochMillis = transaction.reviewedAtEpochMillis ?: System.currentTimeMillis(),
-                    )
-                } else {
-                    transaction
-                }
-            }
-        val reviewedEditorDraft =
-            candidateEditorDraft?.copy(
-                reviewedAtEpochMillis = reviewedEditorTransaction?.reviewedAtEpochMillis,
-            )
+        val isEditorSave = edit != null
         if (isEditorSave) persistenceBusy = true
         scope.launch {
             try {
@@ -491,7 +477,7 @@ internal fun FlowMoneyApp(
                         category = category,
                         merchantOverride = merchantOverride,
                         overwriteConflict = overwriteConflict,
-                        editorTransaction = reviewedEditorTransaction,
+                        edit = edit,
                     )
                 when (result) {
                     is MerchantRuleSaveResult.Applied -> {
@@ -504,8 +490,7 @@ internal fun FlowMoneyApp(
                                     merchantOverride = merchantOverride,
                                     existingRule = result.rule,
                                     proposedRule = result.rule,
-                                    editorTransaction = reviewedEditorTransaction,
-                                    editorDraft = reviewedEditorDraft,
+                                    edit = edit,
                                 ),
                             applied = result,
                         )
@@ -519,16 +504,17 @@ internal fun FlowMoneyApp(
                                 merchantOverride = merchantOverride,
                                 existingRule = result.existingRule,
                                 proposedRule = result.proposedRule,
-                                editorTransaction = reviewedEditorTransaction,
-                                editorDraft = reviewedEditorDraft,
+                                edit = edit,
                             )
                     }
                 }
             } catch (failure: CancellationException) {
                 throw failure
-            } catch (_: Throwable) {
+            } catch (failure: Throwable) {
                 if (isEditorSave && showSheet) {
-                    editorFailure = "Could not save transaction and future rule."
+                    editorFailure =
+                        (failure as? TransactionEditRejectedException)?.message
+                            ?: "Could not save transaction and future rule."
                 } else {
                     snackbarHostState.showSnackbar("Could not save future rule.")
                 }
@@ -615,10 +601,12 @@ internal fun FlowMoneyApp(
                 val subject = name?.let { "$it limit" } ?: "Monthly budget"
                 val message =
                     if (limitCents == null) "$subject removed" else "$subject set to ${MoneyFormatter.formatUsd(limitCents)}"
-                // Only the latest limit change can be undone, so an older offer must not stay up.
-                snackbarHostState.currentSnackbarData?.dismiss()
+                // Only the latest limit change can be undone, so its older offer is withdrawn. Other offers stay.
+                limitUndoJob?.cancel()
+                limitUndoJob = currentCoroutineContext().job
                 val result =
                     snackbarHostState.showSnackbar(message = message, actionLabel = "Undo", duration = SnackbarDuration.Long)
+                limitUndoJob = null
                 if (result == SnackbarResult.ActionPerformed) viewModel.undoLimit(token)
             } catch (failure: CancellationException) {
                 throw failure
@@ -933,8 +921,10 @@ internal fun FlowMoneyApp(
                 scope.launch { bestEffortWidgetRefresh { transactionWidgetRefresh(context) } }
             },
             setHideWidgetAmounts = { hidden ->
-                preferences.setHideWidgetAmounts(hidden)
-                scope.launch { bestEffortWidgetRefresh { transactionWidgetRefresh(context) } }
+                scope.launch {
+                    bestEffortWidgetRefresh { PennyWidgetProvider.setAmountsHidden(context, hidden) }
+                    bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
+                }
             },
             addWidget = {
                 val provider = ComponentName(context, PennyWidgetProvider::class.java)
@@ -1178,9 +1168,15 @@ internal fun FlowMoneyApp(
                             scope.launch {
                                 try {
                                     try {
-                                        viewModel.upsert(candidateDraft.toTransaction())
+                                        if (originalEditorDraft.id == null) {
+                                            viewModel.upsert(candidateDraft.toTransaction())
+                                        } else {
+                                            viewModel.saveEdit(candidateDraft.editOf(originalEditorDraft))
+                                        }
                                     } catch (failure: CancellationException) {
                                         throw failure
+                                    } catch (rejected: TransactionEditRejectedException) {
+                                        editorFailure = rejected.message
                                     } catch (_: Throwable) {
                                         editorFailure = "Could not save transaction."
                                     }
@@ -1200,13 +1196,12 @@ internal fun FlowMoneyApp(
                     saveWithFutureRule = { transaction ->
                         val candidateId = editorDraft.id ?: transaction.id
                         val candidateDraft = editorDraft.prepareForEditorSave(candidateId)
-                        val candidateTransaction = candidateDraft.toTransaction()
+                        val edit = candidateDraft.editOf(originalEditorDraft)
                         saveMerchantRule(
                             originatingTransactionId = candidateId,
-                            category = candidateTransaction.category,
-                            merchantOverride = candidateTransaction.merchantOverride,
-                            editorTransaction = candidateTransaction,
-                            candidateEditorDraft = candidateDraft,
+                            category = edit.edited.category,
+                            merchantOverride = edit.edited.merchantOverride,
+                            edit = edit,
                         )
                     },
                     delete = edited?.let { transaction -> { requestDelete(transaction, closeEditor = true) } },
@@ -1344,8 +1339,7 @@ internal fun FlowMoneyApp(
                             category = conflict.category,
                             merchantOverride = conflict.merchantOverride,
                             overwriteConflict = true,
-                            editorTransaction = conflict.editorTransaction,
-                            candidateEditorDraft = conflict.editorDraft,
+                            edit = conflict.edit,
                         )
                     },
                     enabled = !persistenceBusy && !viewModelMutationBusy,
