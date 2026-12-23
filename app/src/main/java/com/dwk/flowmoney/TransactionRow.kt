@@ -156,6 +156,8 @@ internal fun SwipeTransactionRow(
     amountWidth: Int,
     showDate: Boolean = false,
     compact: Boolean = false,
+    modifier: Modifier = Modifier,
+    badge: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val latestOnEdit by rememberUpdatedState(onEdit)
@@ -189,11 +191,11 @@ internal fun SwipeTransactionRow(
                 SwipeActionBackground(dismissDirection = dismissState.dismissDirection)
             },
             modifier =
-                Modifier
+                modifier
                     .fillMaxWidth()
                     .testTag("transaction_row"),
         ) {
-            TransactionRow(transaction = transaction, onClick = onEdit, onDelete = onDelete, showDate = showDate, amountWidth = amountWidth, compact = compact)
+            TransactionRow(transaction = transaction, onClick = onEdit, onDelete = onDelete, showDate = showDate, amountWidth = amountWidth, compact = compact, badge = badge)
         }
     }
 }
@@ -247,6 +249,7 @@ internal fun TransactionRow(
     onDelete: (() -> Unit)? = null,
     showDate: Boolean = false,
     compact: Boolean = false,
+    badge: Boolean = false,
 ) {
     Box(
         modifier =
@@ -276,9 +279,40 @@ internal fun TransactionRow(
                         }
                 },
     ) {
-        if (compact) RecentEntry(transaction)
-        else TransactionPresentation(transaction, amountWidth = amountWidth, showDate = showDate, padded = true)
+        when {
+            compact -> RecentEntry(transaction)
+            // Large text takes the badge's room.
+            badge && !pennyLargeText() ->
+                Row(Modifier.heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TransactionBadge(transaction, Modifier.padding(start = 12.dp))
+                    TransactionPresentation(transaction, amountWidth, Modifier.weight(1f), showDate, padded = true, badged = true)
+                }
+            else -> TransactionPresentation(transaction, amountWidth = amountWidth, showDate = showDate, padded = true, badged = badge)
+        }
     }
+}
+
+@Composable
+private fun TransactionBadge(
+    transaction: Transaction,
+    modifier: Modifier = Modifier,
+) {
+    val review = transaction.reportingSpendingCategory() == CategoryKey.Uncategorized
+    PennyIconBadge(
+        icon =
+            when {
+                review -> PennyIcons.Uncategorized
+                transaction.effectiveFlowKind == FlowKind.TRANSFER -> PennyIcons.Sync
+                else -> categoryIcon(transaction.storedCategoryLabel())
+            },
+        modifier = modifier,
+        tone =
+            when {
+                review -> PennyBadgeTone.Review
+                transaction.effectiveFlowKind == FlowKind.NORMAL && transaction.cents > 0 -> PennyBadgeTone.Income
+                else -> PennyBadgeTone.Standard
+            },
+    )
 }
 
 internal fun transactionAmountCandidates(transactions: List<Transaction>): List<Int> {
@@ -309,8 +343,15 @@ internal fun rememberTransactionAmountWidth(transactions: List<Transaction>): In
 }
 
 @Composable
-private fun TransactionMetadata(transaction: Transaction, showDate: Boolean, availablePx: Float) {
-    val (category, place, temporal) = transaction.rowMetadata(showDate)
+private fun TransactionMetadata(transaction: Transaction, showDate: Boolean, availablePx: Float, badged: Boolean) {
+    val (storedCategory, place, temporal) = transaction.rowMetadata(showDate)
+    val needsReview = badged && transaction.reportingSpendingCategory() == CategoryKey.Uncategorized
+    val category =
+        if (needsReview) {
+            "Review: " + if (storedCategory == "Other") "choose category" else "$storedCategory?"
+        } else {
+            storedCategory
+        }
     val style = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -333,7 +374,7 @@ private fun TransactionMetadata(transaction: Transaction, showDate: Boolean, ava
                 Icon(painterResource(R.drawable.ic_repeat), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(repeatSize).testTag("transaction_repeat_${transaction.id}"))
                 Spacer(Modifier.width(4.dp))
             }
-            Text(flexible, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(flexible, modifier = Modifier.weight(1f), color = if (needsReview) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (together && temporal.isNotEmpty()) {
                 Spacer(Modifier.width(8.dp))
                 Text(temporal, modifier = Modifier.width(with(density) { temporalWidth.toDp() } + 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = style, softWrap = false)
@@ -351,6 +392,7 @@ internal fun TransactionPresentation(
     showDate: Boolean = false,
     padded: Boolean = false,
     decisionWidthInset: androidx.compose.ui.unit.Dp = 0.dp,
+    badged: Boolean = false,
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -368,17 +410,17 @@ internal fun TransactionPresentation(
                 Text(
                     text = transaction.merchant.ifBlank { "Untitled" },
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = if (pennyLargeText()) 3 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 if (!stack) {
                     Spacer(Modifier.width(8.dp))
-                    TransactionAmount(transaction, Modifier.width(with(density) { ownAmountWidth.toDp() }), availablePx = actualAvailable, measuredWidth = ownAmountWidth)
+                    TransactionAmount(transaction, Modifier.width(with(density) { ownAmountWidth.toDp() }), availablePx = actualAvailable, measuredWidth = ownAmountWidth, badged = badged)
                 }
             }
-            TransactionMetadata(transaction, showDate, actualAvailable)
-            if (stack) TransactionAmount(transaction, Modifier.fillMaxWidth(), availablePx = actualAvailable, measuredWidth = ownAmountWidth)
+            TransactionMetadata(transaction, showDate, actualAvailable, badged)
+            if (stack) TransactionAmount(transaction, Modifier.fillMaxWidth(), availablePx = actualAvailable, measuredWidth = ownAmountWidth, badged = badged)
         }
     }
 }
@@ -389,9 +431,11 @@ private fun TransactionAmount(
     modifier: Modifier = Modifier,
     availablePx: Float,
     measuredWidth: Int,
+    badged: Boolean,
 ) {
     val color = when {
         transaction.effectiveFlowKind == FlowKind.TRANSFER -> MaterialTheme.colorScheme.onSurfaceVariant
+        transaction.cents < 0 && badged -> MaterialTheme.colorScheme.onSurface
         transaction.cents < 0 -> LocalFinanceColors.current.expense
         else -> LocalFinanceColors.current.income
     }

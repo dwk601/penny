@@ -175,7 +175,7 @@ internal fun PennyIconButton(
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(2.dp)
+                        .padding(5.dp) // Stays inside the clipped circle.
                         .widthIn(min = 18.dp)
                         .background(colors.primary, CircleShape)
                         .padding(horizontal = 4.dp),
@@ -187,7 +187,7 @@ internal fun PennyIconButton(
     }
 }
 
-/** Options are tagged `<testTag>-<index>`. */
+/** Options are tagged `<testTag>-<index>` unless [optionTags] names them. */
 @Composable
 internal fun PennySegmentedControl(
     options: List<String>,
@@ -195,6 +195,7 @@ internal fun PennySegmentedControl(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     testTag: String = "segment",
+    optionTags: List<String>? = null,
 ) {
     Row(
         modifier = modifier.pennyTag(testTag).fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
@@ -226,7 +227,7 @@ internal fun PennySegmentedControl(
                         .weight(1f)
                         .fillMaxHeight()
                         .heightIn(min = 48.dp)
-                        .pennyTag("$testTag-$index")
+                        .pennyTag(optionTags?.get(index) ?: "$testTag-$index")
                         .clip(RoundedCornerShape(topStart = start, topEnd = end, bottomEnd = end, bottomStart = start))
                         .background(if (selected) colors.primary else colors.surfaceContainer)
                         .selectable(
