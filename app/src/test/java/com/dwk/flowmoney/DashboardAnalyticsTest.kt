@@ -62,7 +62,7 @@ class DashboardAnalyticsTest {
         assertThat(daily.first { it.date == LocalDate.of(2026, 6, 3) }.cents).isEqualTo(500L)
     }
 
-    @Test fun categoryTotalsIncludesUncategorizedAndUnreviewedNormalSpendingUnderOther() {
+    @Test fun categoryTotalsKeepsBlankUnderOtherAndUnreviewedSpendingUncategorized() {
         val date = LocalDate.of(2026, 6, 3)
         val range =
             DashboardAnalytics.rangeFor(
@@ -91,13 +91,16 @@ class DashboardAnalyticsTest {
             )
 
         assertThat(DashboardAnalytics.categoryTotals(transactions))
-            .containsExactly(CategoryTotal(category = "Other", cents = 1_700))
+            .containsExactly(
+                CategoryTotal(category = CategoryKey.Uncategorized, cents = 1_000),
+                CategoryTotal(category = CategoryKey.Named("Other"), cents = 700),
+            ).inOrder()
         assertThat(DashboardAnalytics.metrics(transactions).spentCents).isEqualTo(1_700L)
         assertThat(DashboardAnalytics.dailySpending(transactions, range, utc).single { it.date == date }.cents)
             .isEqualTo(1_700L)
     }
 
-    @Test fun categoryTotalsRanksUnreviewedSpendingUnderOtherAndIgnoresIncome() {
+    @Test fun categoryTotalsRanksUnreviewedSpendingAsUncategorizedAndIgnoresIncome() {
         val date = LocalDate.of(2026, 6, 3)
         val transactions =
             listOf(
@@ -122,10 +125,10 @@ class DashboardAnalyticsTest {
 
         assertThat(DashboardAnalytics.categoryTotals(transactions))
             .containsExactly(
-                CategoryTotal(category = "Other", cents = 3_000),
-                CategoryTotal(category = "Housing", cents = 900),
-                CategoryTotal(category = "Food", cents = 500),
-                CategoryTotal(category = "Transport", cents = 100),
+                CategoryTotal(category = CategoryKey.Uncategorized, cents = 3_000),
+                CategoryTotal(category = CategoryKey.Named("Housing"), cents = 900),
+                CategoryTotal(category = CategoryKey.Named("Food"), cents = 500),
+                CategoryTotal(category = CategoryKey.Named("Transport"), cents = 100),
             ).inOrder()
     }
 
@@ -179,7 +182,7 @@ class DashboardAnalyticsTest {
         )
     }
 
-    @Test fun categoryRankingLimitIsAppliedAfterUnreviewedSpendingIsGroupedUnderOther() {
+    @Test fun categoryRankingLimitIsAppliedAfterUnreviewedSpendingIsGrouped() {
         val date = LocalDate.of(2026, 6, 3)
         val transactions =
             listOf(
@@ -198,8 +201,8 @@ class DashboardAnalyticsTest {
 
         assertThat(DashboardAnalytics.categoryTotals(transactions, limit = 2))
             .containsExactly(
-                CategoryTotal(category = "Other", cents = 10_000),
-                CategoryTotal(category = "One", cents = 500),
+                CategoryTotal(category = CategoryKey.Uncategorized, cents = 10_000),
+                CategoryTotal(category = CategoryKey.Named("One"), cents = 500),
             ).inOrder()
         assertThat(DashboardAnalytics.categoryTotals(transactions, limit = 0)).isEmpty()
     }
@@ -270,9 +273,9 @@ class DashboardAnalyticsTest {
             .isEqualTo(1_000)
         assertThat(DashboardAnalytics.categoryTotals(transactions))
             .containsExactly(
-                CategoryTotal(category = "Food", cents = 500),
-                CategoryTotal(category = "Correction", cents = 300),
-                CategoryTotal(category = "Other", cents = 200),
+                CategoryTotal(category = CategoryKey.Named("Food"), cents = 500),
+                CategoryTotal(category = CategoryKey.Named("Correction"), cents = 300),
+                CategoryTotal(category = CategoryKey.Uncategorized, cents = 200),
             ).inOrder()
         assertThat(DashboardAnalytics.unreviewedSpendingSummary(transactions)).isEqualTo(
             UnreviewedSpendingSummary(spentCents = 200, transactionCount = 1),

@@ -53,16 +53,27 @@ data class SpendBucket(
     val cents: Long,
 )
 
+/** Reporting identity of a category; [Uncategorized] never collides with a stored label. */
+sealed interface CategoryKey {
+    val label: String
+
+    data class Named(override val label: String) : CategoryKey
+
+    data object Uncategorized : CategoryKey {
+        override val label = "Uncategorized"
+    }
+}
+
 data class CategoryTotal(
-    val category: String,
+    val category: CategoryKey,
     val cents: Long,
 )
 
 /**
  * Optional correction workload for selected-range, unreviewed normal expenses.
  *
- * These transactions are already included in dashboard spending and grouped under Other in
- * category totals; review is not required for reporting. [transactionCount] counts negative
+ * These transactions are already included in dashboard spending and grouped under
+ * [CategoryKey.Uncategorized] in category totals; review is not required for reporting. [transactionCount] counts negative
  * transactions where [Transaction.isUnreviewed] is true and [Transaction.effectiveFlowKind] is
  * [FlowKind.NORMAL]. [spentCents] is their positive spending total. Income, zero-value
  * transactions, and effective transfers do not contribute to either value.
@@ -194,7 +205,7 @@ object DashboardAnalytics {
         transactions: List<Transaction>,
         limit: Int = 4,
     ): List<CategoryTotal> {
-        val totals = mutableMapOf<String, Long>()
+        val totals = mutableMapOf<CategoryKey, Long>()
         transactions.forEach { transaction ->
             transaction.reportingSpendingCategory()?.let { category ->
                 totals[category] = (totals[category] ?: 0L) - transaction.cents.toLong()
@@ -227,10 +238,13 @@ object DashboardAnalytics {
 
 }
 
-internal fun Transaction.reportingSpendingCategory(): String? {
+internal fun Transaction.reportingSpendingCategory(): CategoryKey? {
     if (effectiveFlowKind != FlowKind.NORMAL || cents >= 0) return null
-    return if (isUnreviewed) "Other" else category.trim().ifBlank { "Other" }
+    return if (isUnreviewed) CategoryKey.Uncategorized else CategoryKey.Named(storedCategoryLabel())
 }
+
+/** The exact stored label, so that near-duplicate categories stay distinct. */
+internal fun Transaction.storedCategoryLabel(): String = category.ifBlank { "Other" }
 
 internal fun Transaction.localDate(zoneId: ZoneId = ZoneId.systemDefault()): LocalDate =
     Instant

@@ -179,7 +179,7 @@ open class PennyWidgetProvider : AppWidgetProvider() {
                 stats.categoryTotals.map {
                     context.getString(
                         R.string.widget_top_category,
-                        it.category,
+                        it.category.label,
                         MoneyFormatter.formatUsd(it.cents),
                     )
                 }

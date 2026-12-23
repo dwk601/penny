@@ -206,7 +206,13 @@ class MainActivity : ComponentActivity() {
         val viewModel =
             ViewModelProvider(
                 this,
-                MainViewModel.Factory(repository, simpleFinRepository, db.simpleFinDao().observeAccounts()),
+                MainViewModel.Factory(
+                    repository,
+                    simpleFinRepository,
+                    db.simpleFinDao().observeAccounts(),
+                    budgetDao = db.budgetDao(),
+                    refreshWidgets = { PennyWidgetProvider.refreshAll(applicationContext) },
+                ),
             ).get(MainViewModel::class.java)
         migrateLegacyPreferencesIfNeeded(viewModel)
         setContent {
@@ -654,6 +660,10 @@ fun FlowMoneyApp(
     val snackbarHostState = appSnackbarHostState ?: rememberedAppSnackbarHostState
     val dataSnackbarHostState = remember { SnackbarHostState() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshDate()
+        onPauseOrDispose {}
+    }
     var merchantRules by remember(viewModel) { mutableStateOf<List<MerchantRuleEntity>?>(null) }
     val viewModelMutationBusy by viewModel.mutationBusy.collectAsStateWithLifecycle()
     val pendingRangeReset by viewModel.pendingRangeReset.collectAsStateWithLifecycle()
@@ -3524,10 +3534,14 @@ private fun TransactionFilterBar(
 
 private const val CollapsedCategoryCount = 4
 
-internal fun collapsedInsightCategories(totals: List<CategoryTotal>, keepOther: Boolean): List<CategoryTotal> {
+internal fun collapsedInsightCategories(totals: List<CategoryTotal>, keepUncategorized: Boolean): List<CategoryTotal> {
     val first = totals.take(CollapsedCategoryCount)
-    val other = totals.firstOrNull { it.category == "Other" }
-    return if (keepOther && other != null && other !in first) first.take(CollapsedCategoryCount - 1) + other else first
+    val uncategorized = totals.firstOrNull { it.category == CategoryKey.Uncategorized }
+    return if (keepUncategorized && uncategorized != null && uncategorized !in first) {
+        first.take(CollapsedCategoryCount - 1) + uncategorized
+    } else {
+        first
+    }
 }
 
 @Composable
@@ -3549,7 +3563,7 @@ private fun InsightsPage(
     modifier: Modifier = Modifier,
 ) {
     var selectedBucketKey by remember { mutableStateOf<String?>(null) }
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var selectedCategory by remember { mutableStateOf<CategoryKey?>(null) }
     var categoriesExpanded by remember(dateRange, chartRangeMode, selectedBucketKey) { mutableStateOf(false) }
     val buckets =
         remember(dailySpending, chartRangeMode, dateRange) {
@@ -3580,10 +3594,10 @@ private fun InsightsPage(
         }
     val visibleTotalSpentCents = selectedBucket?.cents ?: totalSpentCents
 
-    val keepOther = pendingReviewSummary.transactionCount > 0
-    LaunchedEffect(buckets, visibleCategoryTotals, categoriesExpanded, keepOther) {
+    val keepUncategorized = pendingReviewSummary.transactionCount > 0
+    LaunchedEffect(buckets, visibleCategoryTotals, categoriesExpanded, keepUncategorized) {
         if (selectedBucketKey != null && buckets.none { it.key == selectedBucketKey }) selectedBucketKey = null
-        val available = if (categoriesExpanded) visibleCategoryTotals else collapsedInsightCategories(visibleCategoryTotals, keepOther)
+        val available = if (categoriesExpanded) visibleCategoryTotals else collapsedInsightCategories(visibleCategoryTotals, keepUncategorized)
         if (selectedCategory != null && available.none { it.category == selectedCategory }) {
             selectedCategory = null
         }
@@ -3618,7 +3632,7 @@ private fun InsightsPage(
     val amountWidth = rememberTransactionAmountWidth(selectedTransactions)
     val insightTitle =
         selectedCategoryTotal?.let { category ->
-            "${category.category} spending" + (selectedBucket?.let { " · ${it.label}" } ?: "")
+            "${category.category.label} spending" + (selectedBucket?.let { " · ${it.label}" } ?: "")
         } ?: selectedBucket?.label
     val insightAmount =
         selectedCategoryTotal?.let { MoneyFormatter.formatUsd(it.cents) }
@@ -3677,7 +3691,7 @@ private fun InsightsPage(
                         totalSpentCents = visibleTotalSpentCents,
                         selectedCategory = selectedCategory,
                         expanded = categoriesExpanded,
-                        keepOther = keepOther,
+                        keepUncategorized = keepUncategorized,
                         onExpandedChange = { categoriesExpanded = it },
                         onSelect = { category ->
                             selectedCategory = if (selectedCategory == category) null else category
@@ -3717,7 +3731,7 @@ private fun PendingReviewInsightsCard(
 ) {
     Column(modifier = Modifier.fillMaxWidth().testTag("insights_pending_review_card")) {
         val noun = if (summary.transactionCount == 1) "correction" else "corrections"
-        Text("${summary.transactionCount} optional $noun · ${MoneyFormatter.formatUsd(summary.spentCents)} · included under Other", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("insights_pending_review_note"))
+        Text("${summary.transactionCount} optional $noun · ${MoneyFormatter.formatUsd(summary.spentCents)} · included under Uncategorized", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("insights_pending_review_note"))
         TextButton(onClick = onReview, modifier = Modifier.heightIn(min = 50.dp).testTag("insights_pending_review_action")) { Text("Check & correct") }
     }
 }
@@ -5289,11 +5303,11 @@ private fun SpendingBucketsChart(
 private fun CategoryRankList(
     totals: List<CategoryTotal>,
     totalSpentCents: Long,
-    selectedCategory: String?,
+    selectedCategory: CategoryKey?,
     expanded: Boolean,
-    keepOther: Boolean,
+    keepUncategorized: Boolean,
     onExpandedChange: (Boolean) -> Unit,
-    onSelect: (String) -> Unit,
+    onSelect: (CategoryKey) -> Unit,
 ) {
     val amountStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
     val measurer = rememberTextMeasurer()
@@ -5305,7 +5319,7 @@ private fun CategoryRankList(
             MaterialTheme.colorScheme.secondary,
             LocalFinanceColors.current.expense,
         )
-    val collapsed = remember(totals, keepOther) { collapsedInsightCategories(totals, keepOther) }
+    val collapsed = remember(totals, keepUncategorized) { collapsedInsightCategories(totals, keepUncategorized) }
     val shown = if (expanded) totals else collapsed
     val omitted = remember(totals, collapsed) { totals.filterNot { it in collapsed } }
     val amountWidth = remember(totals, amountStyle, measurer, density) {
@@ -5315,7 +5329,7 @@ private fun CategoryRankList(
     val percentWidth = remember(percentStyle, measurer, density) {
         listOf("100%", "<1%").maxOf { measurer.measure(it, style = percentStyle, softWrap = false).size.width }
     }
-    val chartSummary = shown.joinToString(prefix = "Top categories. ", separator = ". ") { "${it.category} ${MoneyFormatter.formatUsd(it.cents)}" } +
+    val chartSummary = shown.joinToString(prefix = "Top categories. ", separator = ". ") { "${it.category.label} ${MoneyFormatter.formatUsd(it.cents)}" } +
         if (!expanded && omitted.isNotEmpty()) ". ${omitted.size} more" else ""
 
     Column(
@@ -5358,13 +5372,13 @@ private fun CategoryRankList(
                                 } else {
                                     Color.Transparent
                                 },
-                            ).testTag("insight_category_${entry.category.toCategoryChipTagSuffix()}")
+                            ).testTag("insight_category_${entry.category.label.toCategoryChipTagSuffix()}")
                             .selectable(
                                 selected = selected,
                                 role = Role.RadioButton,
                                 onClick = { onSelect(entry.category) },
                             ).semantics(mergeDescendants = true) {
-                                contentDescription = "${entry.category}, $amount"
+                                contentDescription = "${entry.category.label}, $amount"
                                 stateDescription = if (selected) "Selected" else "Not selected"
                             }.padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -5374,7 +5388,7 @@ private fun CategoryRankList(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = entry.category,
+                            text = entry.category.label,
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

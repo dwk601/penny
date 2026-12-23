@@ -10,6 +10,7 @@ data class OverviewSnapshot(
     val incomeCents: Long,
     val recent: List<Transaction>,
     val review: List<Transaction>,
+    /** Learned or provider-stored categories only; a review row without one is absent. */
     val suggestions: Map<String, String>,
     val transactionCount: Int = 0,
     val hasTransfers: Boolean = false,
@@ -35,7 +36,7 @@ internal class ReportingIndex(
     private val currentMonth = YearMonth.now(zone)
     private val choices: List<YearMonth>
     private val review = mutableListOf<Transaction>()
-    private val recent = rows.take(3)
+    private val recent = rows.take(4)
     private val suggestions: Map<String, String>
 
     private fun merchantKey(row: Transaction): Pair<Boolean, String>? {
@@ -59,16 +60,19 @@ internal class ReportingIndex(
             }
             day.count++
             if (row.reviewedAtEpochMillis != null) merchantKey(row)?.let { key ->
-                val category = row.category.trim().ifBlank { "Other" }
+                val category = row.storedCategoryLabel()
                 val existing = categories.putIfAbsent(key, category)
                 if (existing != null && existing != category) categories[key] = ""
             }
             if (row.cents < 0) day.spending -= row.cents.toLong() else day.income += row.cents
         }
         choices = (months + currentMonth).sortedDescending()
-        suggestions = review.associate { row ->
-            val learned = merchantKey(row)?.let(categories::get).orEmpty()
-            row.id to learned.ifBlank { row.category.trim().ifBlank { "Other" } }
+        suggestions = buildMap {
+            review.forEach { row ->
+                val learned = merchantKey(row)?.let(categories::get)?.ifEmpty { null }
+                val stored = row.category.takeIf { it.isNotBlank() && it != "Other" }
+                (learned ?: stored)?.let { put(row.id, it) }
+            }
         }
     }
 

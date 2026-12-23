@@ -37,6 +37,9 @@ interface TransactionGateway {
 
     suspend fun acceptAsOther(ids: List<String>): ReviewUndoToken = categorizeAndReview(ids, "Other")
 
+    suspend fun acceptSuggestions(categoriesById: Map<String, String>): ReviewUndoToken =
+        throw UnsupportedOperationException("Review is not supported by this gateway")
+
     suspend fun restoreReview(token: ReviewUndoToken): Unit =
         throw UnsupportedOperationException("Review undo is not supported by this gateway")
 
@@ -150,6 +153,9 @@ class TransactionRepository(
     ): ReviewUndoToken = dao.categorizeAndReview(ids, category, now())
 
     override suspend fun acceptAsOther(ids: List<String>): ReviewUndoToken = dao.categorizeAndReview(ids, "Other", now())
+
+    override suspend fun acceptSuggestions(categoriesById: Map<String, String>): ReviewUndoToken =
+        dao.reviewWithCategories(categoriesById, now())
 
     override suspend fun restoreReview(token: ReviewUndoToken) = dao.restoreReview(token)
 

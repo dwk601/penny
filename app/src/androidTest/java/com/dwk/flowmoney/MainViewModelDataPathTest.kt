@@ -163,13 +163,87 @@ class MainViewModelDataPathTest {
                     val state = viewModel.uiState.first { !it.isLoading }
 
                     assertEquals(listOf("newest", "middle", "oldest"), state.sortedTransactions.map { it.id })
-                    assertEquals(newestFirst.take(3), state.overview.recent)
+                    assertEquals(newestFirst.take(4), state.overview.recent)
                     assertEquals(listOf(newestFirst[0], newestFirst[2]), state.rangeTransactions.filter { it.cents < 0 && it.effectiveFlowKind == FlowKind.NORMAL })
                     assertEquals(newestFirst, state.suggestionHistory.transactions)
                     assertEquals(
                         DashboardMetrics(spentCents = 400, incomeCents = 200, transactionCount = 3),
                         state.metrics,
                     )
+                } finally {
+                    store.clear()
+                }
+            }
+        }
+
+    @Test fun budgetsAndSuggestionReviewPersistAndUndoWithoutOverwritingNewerChanges() =
+        runBlocking {
+            val database = FlowMoneyDatabase.get(context)
+            val dao = database.transactionDao()
+            val now = System.currentTimeMillis()
+            val learned =
+                transaction("learned", now - 2, -200).copy(
+                    merchant = "Invented Bistro",
+                    category = "Restaurant",
+                    source = "simplefin",
+                    reviewedAtEpochMillis = 1,
+                )
+            val suggested =
+                transaction("suggested", now - 1, -900).copy(
+                    merchant = "Invented Bistro",
+                    category = "Other",
+                    source = "simplefin",
+                )
+            val unknown = suggested.copy(id = "unknown", merchant = "Invented Kiosk", cents = -300)
+            listOf(learned, suggested, unknown).forEach { dao.upsert(it.toEntity()) }
+            val refreshes = AtomicInteger()
+
+            withContext(Dispatchers.Main) {
+                val store = ViewModelStore()
+                val viewModel =
+                    ViewModelProvider(
+                        store,
+                        MainViewModel.Factory(
+                            repository = TransactionRepository(dao),
+                            simpleFinRepository = SimpleFinSyncRepository(context),
+                            simpleFinAccounts = MutableStateFlow(emptyList()),
+                            budgetDao = database.budgetDao(),
+                            refreshWidgets = { refreshes.incrementAndGet() },
+                        ),
+                    )[MainViewModel::class.java]
+                try {
+                    viewModel.reportInitializationComplete()
+                    val restaurant = BudgetTarget.Category("Restaurant")
+                    val initial = viewModel.uiState.first { !it.isLoading }
+                    assertEquals(mapOf("suggested" to "Restaurant"), initial.overview.suggestions)
+                    assertEquals(1_200L, initial.budget.uncategorizedCents)
+                    assertEquals(null, initial.budget.overall.limitCents)
+
+                    viewModel.setLimit(BudgetTarget.Overall, 10_000)
+                    val first = viewModel.setLimit(restaurant, 1_000)
+                    viewModel.setLimit(BudgetTarget.Category("Restaurants"), 2_000)
+                    val limited = viewModel.uiState.first { it.budget.categoryLimitsSumCents == 3_000L }
+                    assertEquals(BudgetStatus.OnTrack, limited.budget.category("Restaurant").progress.status)
+                    assertEquals(0L, limited.budget.category("Restaurants").progress.spentCents)
+                    assertEquals(8_600L, limited.budget.overall.remainingCents)
+
+                    val review = viewModel.acceptSuggestions(mapOf("suggested" to "Restaurant", "unknown" to "Coffee"))
+                    val reviewed = viewModel.uiState.first { it.budget.uncategorizedCents == 0L }
+                    assertEquals(BudgetStatus.Over, reviewed.budget.category("Restaurant").progress.status)
+                    assertEquals(300L, reviewed.budget.category("Coffee").progress.spentCents)
+                    assertEquals(limited.budget.overall.spentCents, reviewed.budget.overall.spentCents)
+                    viewModel.restoreReview(review)
+                    viewModel.uiState.first { it.budget.uncategorizedCents == 1_200L }
+
+                    val removal = viewModel.removeLimit(restaurant)
+                    viewModel.uiState.first { it.budget.categoryLimitsSumCents == 2_000L }
+                    viewModel.undoLimit(removal)
+                    viewModel.uiState.first { it.budget.category("Restaurant").progress.limitCents == 1_000L }
+                    assertTrue(runCatching { viewModel.undoLimit(removal) }.exceptionOrNull() is IllegalStateException)
+                    viewModel.setLimit(restaurant, 4_000)
+                    assertTrue(runCatching { viewModel.undoLimit(first) }.exceptionOrNull() is IllegalStateException)
+                    assertEquals(4_000L, database.budgetDao().limitCents(BudgetScope.CATEGORY, "Restaurant"))
+                    assertEquals(6, refreshes.get())
                 } finally {
                     store.clear()
                 }

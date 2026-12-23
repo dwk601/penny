@@ -292,19 +292,29 @@ interface TransactionDao {
         reviewedAtEpochMillis: Long,
     ): ReviewUndoToken {
         require(category.isNotBlank()) { "Category must not be blank" }
-        val uniqueIds = ids.distinct()
+        return reviewWithCategories(ids.associateWith { category }, reviewedAtEpochMillis)
+    }
+
+    /** Reviews each still-unreviewed row with its own category, all or nothing. */
+    @Transaction
+    suspend fun reviewWithCategories(
+        categoriesById: Map<String, String>,
+        reviewedAtEpochMillis: Long,
+    ): ReviewUndoToken {
+        require(categoriesById.values.all { it.isNotBlank() }) { "Category must not be blank" }
         val rows =
-            uniqueIds
+            categoriesById.keys
                 .chunked(REVIEW_TRANSACTION_BATCH_SIZE)
                 .flatMap { transactionsForIds(it) }
                 .filter { it.isUnreviewed }
-        val rowIds = rows.map { it.id }
-        val changed =
-            rowIds
-                .chunked(REVIEW_TRANSACTION_BATCH_SIZE)
-                .sumOf { categorizeAndReviewBatch(it, category, reviewedAtEpochMillis) }
-        check(changed == rows.size) { "Review queue changed during update" }
-        return ReviewUndoToken(rows.map { it.reviewState() }, category, reviewedAtEpochMillis)
+        val applied = rows.associate { it.id to categoriesById.getValue(it.id) }
+        applied.entries.groupBy({ it.value }, { it.key }).forEach { (category, ids) ->
+            val changed =
+                ids.chunked(REVIEW_TRANSACTION_BATCH_SIZE)
+                    .sumOf { categorizeAndReviewBatch(it, category, reviewedAtEpochMillis) }
+            check(changed == ids.size) { "Review queue changed during update" }
+        }
+        return ReviewUndoToken(rows.map { it.reviewState() }, applied, reviewedAtEpochMillis)
     }
 
     @Transaction
@@ -313,7 +323,7 @@ interface TransactionDao {
             .flatMap { transactionsForIds(it) }.associateBy { it.id }
         token.transactionStates.forEach { state ->
             val row = current[state.id]
-            check(row != null && row.source == "simplefin" && row.category == token.appliedCategory &&
+            check(row != null && row.source == "simplefin" && row.category == token.appliedCategories[state.id] &&
                 row.reviewedAtEpochMillis == token.appliedAt && row.merchantOverride == state.merchantOverride
             ) { "Reviewed transaction changed since review" }
             check(

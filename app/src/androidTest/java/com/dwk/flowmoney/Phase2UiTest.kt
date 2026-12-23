@@ -113,7 +113,7 @@ class Phase2UiTest {
             selectedMonth = YearMonth.of(2026, 7),
             availableMonths = listOf(YearMonth.of(2026, 7), YearMonth.of(2025, 7)),
             dailySpending = listOf(DailySpend(LocalDate.of(2026, 7, 10), 500)),
-            categoryTotals = listOf(CategoryTotal("Food", 500)),
+            categoryTotals = listOf(CategoryTotal(CategoryKey.Named("Food"), 500)),
         )
         composeRule.setContent {
             MaterialTheme {

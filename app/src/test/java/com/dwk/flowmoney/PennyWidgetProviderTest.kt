@@ -29,7 +29,7 @@ class PennyWidgetProviderTest {
     }
 
     @Test
-    fun widgetStatsIncludeUnreviewedNormalSpendingUnderOther() {
+    fun widgetStatsIncludeUnreviewedNormalSpendingAsUncategorized() {
         val stats =
             calculateWidgetTransactionStats(
                 listOf(
@@ -61,9 +61,9 @@ class PennyWidgetProviderTest {
         assertThat(stats.metrics.transactionCount).isEqualTo(4)
         assertThat(stats.categoryTotals)
             .containsExactly(
-                CategoryTotal(category = "Other", cents = 12_000),
-                CategoryTotal(category = "Food", cents = 6_000),
-                CategoryTotal(category = "Travel", cents = 1_000),
+                CategoryTotal(category = CategoryKey.Uncategorized, cents = 12_000),
+                CategoryTotal(category = CategoryKey.Named("Food"), cents = 6_000),
+                CategoryTotal(category = CategoryKey.Named("Travel"), cents = 1_000),
             ).inOrder()
         assertThat(stats.pendingReviewCount).isEqualTo(1)
     }
@@ -85,11 +85,11 @@ class PennyWidgetProviderTest {
             )
 
         assertThat(stats.pendingReviewCount).isEqualTo(0)
-        assertThat(stats.categoryTotals.map { it.category }).containsExactly("Travel", "Food").inOrder()
+        assertThat(stats.categoryTotals.map { it.category }).containsExactly(CategoryKey.Named("Travel"), CategoryKey.Named("Food")).inOrder()
     }
 
     @Test
-    fun widgetStatsGroupEveryUnreviewedNormalExpenseUnderOther() {
+    fun widgetStatsGroupEveryUnreviewedNormalExpenseAsUncategorized() {
         val stats =
             calculateWidgetTransactionStats(
                 listOf(
@@ -110,7 +110,7 @@ class PennyWidgetProviderTest {
 
         assertThat(stats.metrics.spentCents).isEqualTo(9_000)
         assertThat(stats.categoryTotals)
-            .containsExactly(CategoryTotal(category = "Other", cents = 9_000))
+            .containsExactly(CategoryTotal(category = CategoryKey.Uncategorized, cents = 9_000))
         assertThat(stats.pendingReviewCount).isEqualTo(2)
     }
 
@@ -164,7 +164,7 @@ class PennyWidgetProviderTest {
             ),
         )
         assertThat(stats.categoryTotals)
-            .containsExactly(CategoryTotal(category = "Other", cents = 500))
+            .containsExactly(CategoryTotal(category = CategoryKey.Uncategorized, cents = 500))
         assertThat(stats.pendingReviewCount).isEqualTo(1)
     }
 

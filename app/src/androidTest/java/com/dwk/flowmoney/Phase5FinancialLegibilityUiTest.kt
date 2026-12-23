@@ -70,10 +70,10 @@ class Phase5FinancialLegibilityUiTest {
     @Test
     fun compactLargeTextKeepsFourInsightLegendAmountsExactAndContained() {
         val totals = listOf(
-            CategoryTotal("Automotive Maintenance and Emergency Repairs", 1_234_567_890),
-            CategoryTotal("Housing", 987_654_321),
-            CategoryTotal("Travel", 765_432_109),
-            CategoryTotal("Food", 543_210_987),
+            CategoryTotal(CategoryKey.Named("Automotive Maintenance and Emergency Repairs"), 1_234_567_890),
+            CategoryTotal(CategoryKey.Named("Housing"), 987_654_321),
+            CategoryTotal(CategoryKey.Named("Travel"), 765_432_109),
+            CategoryTotal(CategoryKey.Named("Food"), 543_210_987),
         )
         setScreen(
             tab = DashboardTab.Insights,
@@ -95,14 +95,14 @@ class Phase5FinancialLegibilityUiTest {
 
     @Test fun expandedInsightLegendAmountsHaveNoTextOverflow() {
         val totals = listOf(
-            CategoryTotal("Food", 123_456_789), CategoryTotal("Housing", 98_765_432),
-            CategoryTotal("Travel", 76_543_210), CategoryTotal("Bills", 54_321_098),
-            CategoryTotal("Other", 12_345_678), CategoryTotal("Coffee", 1_234_567),
+            CategoryTotal(CategoryKey.Named("Food"), 123_456_789), CategoryTotal(CategoryKey.Named("Housing"), 98_765_432),
+            CategoryTotal(CategoryKey.Named("Travel"), 76_543_210), CategoryTotal(CategoryKey.Named("Bills"), 54_321_098),
+            CategoryTotal(CategoryKey.Named("Other"), 12_345_678), CategoryTotal(CategoryKey.Named("Coffee"), 1_234_567),
         )
         setScreen(DashboardTab.Insights, MainUiState(isLoading = false, metrics = DashboardMetrics(totals.sumOf { it.cents }, 0, totals.size), dailySpending = listOf(DailySpend(LocalDate.of(2026, 7, 10), totals.sumOf { it.cents })), categoryTotals = totals))
         composeRule.onNodeWithTag("insight_categories_expand").performScrollTo().performClick()
         totals.forEach { total ->
-            val tag = "insight_category_${total.category.lowercase()}"
+            val tag = "insight_category_${total.category.label.lowercase()}"
             val amount = MoneyFormatter.formatUsd(total.cents)
             assertTextContained(amount, tag)
             val layouts = mutableListOf<TextLayoutResult>()

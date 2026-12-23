@@ -58,6 +58,7 @@ class SimpleFinIdentityDataPathTest {
                         FlowMoneyDatabase.MIGRATION_9_10,
                         FlowMoneyDatabase.MIGRATION_10_11,
                         FlowMoneyDatabase.MIGRATION_11_12,
+                        FlowMoneyDatabase.MIGRATION_12_13,
                     ).build()
             try {
                 assertEquals(
@@ -117,6 +118,7 @@ class SimpleFinIdentityDataPathTest {
                         FlowMoneyDatabase.MIGRATION_9_10,
                         FlowMoneyDatabase.MIGRATION_10_11,
                         FlowMoneyDatabase.MIGRATION_11_12,
+                        FlowMoneyDatabase.MIGRATION_12_13,
                     ).build()
             val fake = FakeFunctions()
             fake.credential = CONNECTION_ONE to FIRST_ACCESS_URL

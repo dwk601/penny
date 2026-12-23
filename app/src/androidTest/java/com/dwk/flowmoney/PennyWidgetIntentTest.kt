@@ -542,7 +542,7 @@ class PennyWidgetIntentTest {
     }
 
     @Test
-    fun transactionSummaryExcludesTransfersAndIncludesUnreviewedNormalUnderOther() {
+    fun transactionSummaryExcludesTransfersAndIncludesUnreviewedNormalAsUncategorized() {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
         fun transaction(
@@ -599,9 +599,9 @@ class PennyWidgetIntentTest {
 
         assertEquals("\$190.00", summary.amount)
         assertEquals("4 txns", summary.count)
-        assertEquals("Other \$120.00", summary.topCategory)
+        assertEquals("Uncategorized \$120.00", summary.topCategory)
         assertEquals(
-            listOf("Other \$120.00", "Food \$60.00", "Travel \$10.00"),
+            listOf("Uncategorized \$120.00", "Food \$60.00", "Travel \$10.00"),
             summary.topCategories,
         )
         assertEquals(1, summary.pendingReviewCount)
@@ -613,8 +613,8 @@ class PennyWidgetIntentTest {
             )
         assertEquals("\$120.00", onlyUnreviewed.amount)
         assertEquals("1 txn", onlyUnreviewed.count)
-        assertEquals("Other \$120.00", onlyUnreviewed.topCategory)
-        assertEquals(listOf("Other \$120.00"), onlyUnreviewed.topCategories)
+        assertEquals("Uncategorized \$120.00", onlyUnreviewed.topCategory)
+        assertEquals(listOf("Uncategorized \$120.00"), onlyUnreviewed.topCategories)
         assertEquals(1, onlyUnreviewed.pendingReviewCount)
     }
 

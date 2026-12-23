@@ -100,7 +100,7 @@ class InsightsUiTest {
             onReview = { reviewClicks++ },
         )
 
-        composeRule.onAllNodesWithText("2 optional corrections · \$12.50 · included under Other").assertCountEquals(1)
+        composeRule.onAllNodesWithText("2 optional corrections · \$12.50 · included under Uncategorized").assertCountEquals(1)
         composeRule.onNodeWithTag("insights_pending_review_note").assertIsDisplayed()
         composeRule.onNodeWithTag("insights_pending_review_action").performClick()
         composeRule.runOnIdle { assertEquals(1, reviewClicks) }
@@ -128,7 +128,7 @@ class InsightsUiTest {
 
     @Test fun singularOptionalCorrectionIsOneCompleteNote() {
         setScreen(uiState = MainUiState(isLoading = false, pendingReviewSummary = UnreviewedSpendingSummary(1_250, 1), dateRange = RANGE))
-        composeRule.onAllNodesWithText("1 optional correction · \$12.50 · included under Other").assertCountEquals(1)
+        composeRule.onAllNodesWithText("1 optional correction · \$12.50 · included under Uncategorized").assertCountEquals(1)
     }
 
     @Test fun categoryAndBucketOnlyHeadingsAreExact() {
@@ -222,18 +222,18 @@ class InsightsUiTest {
         composeRule.onNodeWithText("Food spending · Jul 8–14").assertIsDisplayed()
     }
 
-    @Test fun collapsedCategoriesKeepOtherAndAlignAmountsWithSubOnePercent() {
-        val totals = listOf(CategoryTotal("Food", 50000), CategoryTotal("Housing", 30000), CategoryTotal("Travel", 15000), CategoryTotal("Bills", 4000), CategoryTotal("Other", 600), CategoryTotal("Coffee", 500))
+    @Test fun collapsedCategoriesKeepUncategorizedAndAlignAmountsWithSubOnePercent() {
+        val totals = listOf(CategoryTotal(CategoryKey.Named("Food"), 50000), CategoryTotal(CategoryKey.Named("Housing"), 30000), CategoryTotal(CategoryKey.Named("Travel"), 15000), CategoryTotal(CategoryKey.Named("Bills"), 4000), CategoryTotal(CategoryKey.Uncategorized, 600), CategoryTotal(CategoryKey.Named("Coffee"), 500))
         setScreen(populatedState().copy(categoryTotals = totals, metrics = DashboardMetrics(100100, 0, totals.size), dailySpending = monthDailySpending(DAY to 100100L), pendingReviewSummary = UnreviewedSpendingSummary(600, 1)))
-        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_category_other"))
-        composeRule.onNodeWithTag("insight_category_other").assertExists()
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_category_uncategorized"))
+        composeRule.onNodeWithTag("insight_category_uncategorized").assertExists()
         composeRule.onNodeWithTag("insight_category_bills").assertDoesNotExist()
         composeRule.onNodeWithText("<1%", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("2 more categories · \$45.00").assertExists()
         val summary = composeRule.onNodeWithTag("category_breakdown_chart").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
-        assertTrue(summary.contains("Other \$6.00") && summary.contains("2 more") && !summary.contains("Bills"))
+        assertTrue(summary.contains("Uncategorized \$6.00") && summary.contains("2 more") && !summary.contains("Bills"))
         val food = composeRule.onNode(hasText("\$500.00") and hasAnyAncestor(hasTestTag("insight_category_food")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val other = composeRule.onNode(hasText("\$6.00") and hasAnyAncestor(hasTestTag("insight_category_other")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val other = composeRule.onNode(hasText("\$6.00") and hasAnyAncestor(hasTestTag("insight_category_uncategorized")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("amount columns must align", kotlin.math.abs(food.right - other.right) <= 1f)
     }
 
@@ -331,7 +331,7 @@ class InsightsUiTest {
     }
 
     @Test
-    fun drillDownExcludesSameDayTransfersAndGroupsUnreviewedNormalSpendingUnderOther() {
+    fun drillDownExcludesSameDayTransfersAndGroupsUnreviewedNormalSpendingAsUncategorized() {
         setScreen(uiState = reportingState())
 
         composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
@@ -347,9 +347,9 @@ class InsightsUiTest {
 
         composeRule
             .onNodeWithTag("insights_list")
-            .performScrollToNode(hasTestTag("insight_category_other"))
-        composeRule.onNodeWithTag("insight_category_other").performClick()
-        composeRule.onNodeWithText("Other spending · Jul 8–14").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("insight_category_uncategorized"))
+        composeRule.onNodeWithTag("insight_category_uncategorized").performClick()
+        composeRule.onNodeWithText("Uncategorized spending · Jul 8–14").assertIsDisplayed()
         composeRule
             .onNodeWithTag("insights_list")
             .performScrollToNode(hasTestTag("insight_transaction_tx-unreviewed"))
@@ -436,7 +436,7 @@ class InsightsUiTest {
             selectedMonth = YearMonth.of(2026, 7),
             availableMonths = listOf(YearMonth.of(2026, 7)),
             dailySpending = monthDailySpending(DAY to 1_250L),
-            categoryTotals = listOf(CategoryTotal("Food", 1_250)),
+            categoryTotals = listOf(CategoryTotal(CategoryKey.Named("Food"), 1_250)),
         )
     }
 
@@ -511,7 +511,7 @@ class InsightsUiTest {
             selectedMonth = YearMonth.of(2026, 7),
             availableMonths = listOf(YearMonth.of(2026, 7)),
             dailySpending = monthDailySpending(DAY to 3_000L),
-            categoryTotals = listOf(CategoryTotal("Food", 3_000)),
+            categoryTotals = listOf(CategoryTotal(CategoryKey.Named("Food"), 3_000)),
         )
     }
 

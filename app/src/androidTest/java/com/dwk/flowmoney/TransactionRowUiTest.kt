@@ -132,14 +132,17 @@ class TransactionRowUiTest {
             transaction("missing", -300).copy(merchant = "Missing", source = "simplefin", occurredAtEpochMillis = posted),
             transaction("local", -400).copy(merchant = "Local", occurredAtEpochMillis = posted, transactedAtEpochMillis = purchase),
         )
+        // Home shows three rows at a time.
+        var recent by mutableStateOf(rows.take(3))
         composeRule.setContent {
             FlowMoneyTheme {
                 val state = MainUiState(isLoading = false, sortedTransactions = rows)
-                FlowMoneyScreen(uiState = state.copy(overview = state.overview.copy(recent = rows)), selectedTab = DashboardTab.Overview,
+                FlowMoneyScreen(uiState = state.copy(overview = state.overview.copy(recent = recent)), selectedTab = DashboardTab.Overview,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
             }
         }
         rows.forEach { row ->
+            if (row !in recent) composeRule.runOnIdle { recent = rows.takeLast(3) }
             composeRule.onNodeWithTag("overview_list").performScrollToNode(hasTestTag("transaction_content_${row.id}"))
             val date = if (row.id == "different") "Jul 8 · posted Jul 10" else "Jul 10"
             val node = composeRule.onNode(hasText(date) and hasAnyAncestor(hasTestTag("transaction_content_${row.id}")), useUnmergedTree = true).assertIsDisplayed()
@@ -147,11 +150,15 @@ class TransactionRowUiTest {
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertFalse(layouts.single().hasVisualOverflow)
             repeat(layouts.single().lineCount) { assertFalse(layouts.single().isLineEllipsized(it)) }
+            when (row.id) {
+                "different" -> {
+                    composeRule.onNodeWithTag("transaction_content_different").assertContentDescriptionEquals("Different, -\$1.00, Other, Purchase Jul 8, 2026, 8:00 AM, Posted Jul 10, 2026, Recurring Monthly")
+                    composeRule.onNodeWithTag("transaction_repeat_different", useUnmergedTree = true).assertExists()
+                }
+                "same" -> composeRule.onNodeWithTag("transaction_repeat_same", useUnmergedTree = true).assertDoesNotExist()
+                "local" -> composeRule.onNodeWithTag("transaction_content_local").assertContentDescriptionEquals("Local, -\$4.00, Other, Purchase Jul 8, 2026, 8:00 AM, Posted Jul 10, 2026")
+            }
         }
-        composeRule.onNodeWithTag("transaction_content_different").assertContentDescriptionEquals("Different, -\$1.00, Other, Purchase Jul 8, 2026, 8:00 AM, Posted Jul 10, 2026, Recurring Monthly")
-        composeRule.onNodeWithTag("transaction_content_local").assertContentDescriptionEquals("Local, -\$4.00, Other, Purchase Jul 8, 2026, 8:00 AM, Posted Jul 10, 2026")
-        composeRule.onNodeWithTag("transaction_repeat_different", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("transaction_repeat_same", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun recurringMetadataKeepsCompleteDatesAtCompactTwoX() {

@@ -46,6 +46,7 @@ class SyncFoundationDataPathTest {
                         FlowMoneyDatabase.MIGRATION_9_10,
                         FlowMoneyDatabase.MIGRATION_10_11,
                         FlowMoneyDatabase.MIGRATION_11_12,
+                        FlowMoneyDatabase.MIGRATION_12_13,
                     ).build()
             try {
                 val rows = migrated.transactionDao().getAll().associateBy { it.id }
@@ -107,6 +108,7 @@ class SyncFoundationDataPathTest {
                         FlowMoneyDatabase.MIGRATION_9_10,
                         FlowMoneyDatabase.MIGRATION_10_11,
                         FlowMoneyDatabase.MIGRATION_11_12,
+                        FlowMoneyDatabase.MIGRATION_12_13,
                     )
                     .build()
             try {
@@ -185,6 +187,7 @@ class SyncFoundationDataPathTest {
                         FlowMoneyDatabase.MIGRATION_9_10,
                         FlowMoneyDatabase.MIGRATION_10_11,
                         FlowMoneyDatabase.MIGRATION_11_12,
+                        FlowMoneyDatabase.MIGRATION_12_13,
                     )
                     .build()
             try {

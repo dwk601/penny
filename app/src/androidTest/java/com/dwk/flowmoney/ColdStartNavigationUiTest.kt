@@ -173,8 +173,8 @@ class ColdStartNavigationUiTest {
         composeRule.onNodeWithTag("range_week").performClick().assertIsSelected()
         val bucketTag = "insight_bucket_${java.time.LocalDate.now()}"
         composeRule.onNodeWithTag(bucketTag).performClick().assertIsSelected()
-        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_category_other"))
-        composeRule.onNodeWithTag("insight_category_other").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_category_uncategorized"))
+        composeRule.onNodeWithTag("insight_category_uncategorized").performClick().assertIsSelected()
         composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_categories_expand"))
         composeRule.onNodeWithTag("insight_categories_expand").performClick()
         composeRule.onNodeWithText("Show less").assertExists()
@@ -189,7 +189,7 @@ class ColdStartNavigationUiTest {
         composeRule.onNodeWithTag("tab_insights").assertIsSelected()
         composeRule.onNodeWithTag("range_week").assertIsSelected()
         composeRule.onNodeWithTag(bucketTag).assertIsNotSelected()
-        composeRule.onNodeWithTag("insight_category_other").assertIsNotSelected()
+        composeRule.onNodeWithTag("insight_category_uncategorized").assertIsNotSelected()
         composeRule.onNodeWithText("Show less").assertDoesNotExist()
     }
 

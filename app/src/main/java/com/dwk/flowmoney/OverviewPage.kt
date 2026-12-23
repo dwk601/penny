@@ -77,7 +77,7 @@ internal fun OverviewPage(
                     Surface(shape = cardShape, shadowElevation = 1.dp) {
                         CompositionLocalProvider(LocalRecentHeight provides rowHeight) {
                             Column {
-                                data.recent.forEachIndexed { i, row ->
+                                data.recent.take(3).forEachIndexed { i, row ->
                                     if (i > 0) HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp))
                                     key(row.id) { entry(row) }
                                 }
@@ -243,7 +243,7 @@ private fun InlineReview(data: OverviewSnapshot, review: () -> Unit, busy: Boole
     val queue = data.review
     val index = remember(queue, selected) { queue.indexOfFirst { it.id == selected }.coerceAtLeast(0) }
     val row = queue[index]
-    val category = data.suggestions.getValue(row.id)
+    val category = data.suggestions[row.id]
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     val indigo = if (dark) Color(0xFFC5CAFF) else Color(0xFF424993)
     val colors = if (dark) listOf(Color(0xFF272F50), Color(0xFF202640)) else listOf(Color(0xFFE9EBFF), Color(0xFFE4E9FC))
@@ -268,7 +268,7 @@ private fun InlineReview(data: OverviewSnapshot, review: () -> Unit, busy: Boole
                         Text(row.merchant.ifBlank { "Untitled" }, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Text(" · ${MoneyFormatter.formatUsd(row.cents)}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     }
-                    Text("$category ⌄", color = indigo, fontSize = 13.sp)
+                    Text("${category ?: "Choose category"} ⌄", color = indigo, fontSize = 13.sp)
                 }
                 DropdownMenu(menu, { menu = false }) {
                     CategoryCatalog.categoriesFor(row.cents < 0).forEach { option ->
@@ -276,7 +276,7 @@ private fun InlineReview(data: OverviewSnapshot, review: () -> Unit, busy: Boole
                     }
                 }
             }
-            Button({ accept(row, category) }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5056B0), contentColor = Color.White), contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("review_accept")) { Text("✓ Accept") }
+            Button({ category?.let { accept(row, it) } }, enabled = !busy && category != null, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5056B0), contentColor = Color.White), contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("review_accept")) { Text("✓ Accept") }
         }
     }
 }
