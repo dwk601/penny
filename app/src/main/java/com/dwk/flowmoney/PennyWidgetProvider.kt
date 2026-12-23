@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
@@ -13,12 +14,9 @@ import android.widget.RemoteViews
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.math.BigDecimal
-import java.math.RoundingMode
-import java.time.LocalDate
-import java.time.YearMonth
-import java.time.ZoneId
 import kotlin.coroutines.EmptyCoroutineContext
 
 open class PennyWidgetProvider : AppWidgetProvider() {
@@ -26,7 +24,11 @@ open class PennyWidgetProvider : AppWidgetProvider() {
         context: Context,
         intent: Intent,
     ) {
-        if (isRefreshBroadcast(intent.action)) {
+        if (intent.action == ACTION_TOGGLE_PRIVACY) {
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(!preferences.settings.value.hideWidgetAmounts)
+            launchBroadcastUpdate { refreshAll(context.applicationContext) }
+        } else if (isRefreshBroadcast(intent.action)) {
             launchBroadcastUpdate { refreshAll(context.applicationContext) }
         } else {
             // APPWIDGET_UPDATE and APPWIDGET_OPTIONS_CHANGED are dispatched exactly once by the base provider.
@@ -50,10 +52,9 @@ open class PennyWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        if (shouldUpdateForOptionsChange(Build.VERSION.SDK_INT)) {
-            launchBroadcastUpdate {
-                updateWidget(context.applicationContext, appWidgetManager, appWidgetId, newOptions)
-            }
+        // Padding and the wave are drawn for the current size, so a resize redraws on every version.
+        launchBroadcastUpdate {
+            updateWidgets(context.applicationContext, appWidgetManager, intArrayOf(appWidgetId))
         }
     }
 
@@ -70,14 +71,19 @@ open class PennyWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val EXTRA_OPEN_ADD_TRANSACTION = "com.dwk.flowmoney.OPEN_ADD_TRANSACTION"
+
+        /** "activity", "budgets", "review" or "category". */
+        internal const val EXTRA_DESTINATION = "com.dwk.flowmoney.DESTINATION"
+
+        /** Exact label of the "category" destination, or the category the Add editor starts with. */
+        internal const val EXTRA_CATEGORY = "com.dwk.flowmoney.CATEGORY"
+
         internal const val OVERVIEW_REQUEST_CODE = 1
         internal const val ADD_REQUEST_CODE = 2
+        internal const val ACTION_TOGGLE_PRIVACY = "com.dwk.flowmoney.TOGGLE_WIDGET_PRIVACY"
 
-        private const val COMPACT_WIDTH_DP = 110
-        private const val COMPACT_HEIGHT_DP = 48
-        private const val STANDARD_HEIGHT_DP = 110
-        private const val WIDE_WIDTH_DP = 220
-        private const val COMPACT_HEIGHT_THRESHOLD_DP = 90
+        private const val DEFAULT_WIDTH_DP = 110
+        private const val DEFAULT_HEIGHT_DP = 110
 
         private val refreshBroadcasts =
             setOf(
@@ -87,9 +93,10 @@ open class PennyWidgetProvider : AppWidgetProvider() {
                 Intent.ACTION_LOCALE_CHANGED,
             )
 
-        internal fun isRefreshBroadcast(action: String?): Boolean = action in refreshBroadcasts
+        // Loading and publishing happen under one lock, so an older visible render cannot replace a hidden one.
+        private val renderLock = Mutex()
 
-        internal fun shouldUpdateForOptionsChange(sdkInt: Int): Boolean = sdkInt < Build.VERSION_CODES.S
+        internal fun isRefreshBroadcast(action: String?): Boolean = action in refreshBroadcasts
 
         suspend fun refreshAll(context: Context) =
             withContext(Dispatchers.IO) {
@@ -103,264 +110,163 @@ open class PennyWidgetProvider : AppWidgetProvider() {
             context: Context,
             manager: AppWidgetManager,
             ids: IntArray,
-        ) {
-            val summary = summaryOrFallback(context)
+        ) = renderLock.withLock {
+            val snapshot = snapshotOrNull(context)
+            val settings = PennyPreferences.get(context).settings.value
             ids.forEach { id ->
-                updateWidget(context, manager, id, manager.getAppWidgetOptions(id), summary)
+                manager.updateAppWidget(id, viewsFor(context, snapshot, settings, manager.getAppWidgetOptions(id)))
             }
         }
 
-        private suspend fun updateWidget(
+        /** Null when the data cannot be read. */
+        internal suspend fun snapshotOrNull(
             context: Context,
-            manager: AppWidgetManager,
-            id: Int,
-            options: Bundle,
-            loadedSummary: WidgetSummary? = null,
-        ) {
-            val summary = loadedSummary ?: summaryOrFallback(context)
-            manager.updateAppWidget(id, viewsFor(context, summary, options))
-        }
-
-        internal suspend fun summaryOrFallback(
-            context: Context,
-            summaryLoader: suspend (Context) -> WidgetSummary = { loadSummary(it) },
-        ): WidgetSummary =
+            loader: suspend (Context) -> PennyWidgetSnapshot = { PennyWidgetSnapshot.load(it) },
+        ): PennyWidgetSnapshot? =
             try {
-                summaryLoader(context)
+                loader(context)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                val unavailable = context.getString(R.string.widget_unavailable)
-                WidgetSummary(
-                    label = context.getString(R.string.widget_spent_this_month),
-                    amount = unavailable,
-                    count = context.getString(R.string.widget_open_app),
-                    topCategory = unavailable,
-                    compactAmount = context.getString(R.string.widget_unavailable_compact),
-                )
+                null
             }
-
-        internal suspend fun loadSummary(
-            context: Context,
-            today: LocalDate = LocalDate.now(),
-            zoneId: ZoneId = ZoneId.systemDefault(),
-        ): WidgetSummary {
-            val range =
-                DashboardAnalytics.rangeFor(
-                    mode = ChartRangeMode.Month,
-                    selectedMonth = YearMonth.from(today),
-                    today = today,
-                )
-            val startInclusiveEpochMillis =
-                range.startInclusive
-                    .atStartOfDay(zoneId)
-                    .toInstant()
-                    .toEpochMilli()
-            val endExclusiveEpochMillis =
-                range.endExclusive
-                    .atStartOfDay(zoneId)
-                    .toInstant()
-                    .toEpochMilli()
-            val transactions =
-                FlowMoneyDatabase
-                    .get(context)
-                    .transactionDao()
-                    .getInRange(startInclusiveEpochMillis, endExclusiveEpochMillis)
-                    .map { it.toTransaction() }
-            return summaryForTransactions(context, transactions)
-        }
-
-        internal fun summaryForTransactions(
-            context: Context,
-            transactions: List<Transaction>,
-        ): WidgetSummary {
-            val stats = calculateWidgetTransactionStats(transactions)
-            val categoryRows =
-                stats.categoryTotals.map {
-                    context.getString(
-                        R.string.widget_top_category,
-                        it.category.label,
-                        MoneyFormatter.formatUsd(it.cents),
-                    )
-                }
-            val categoryFallback = context.getString(R.string.widget_no_spend)
-            return WidgetSummary(
-                label = context.getString(R.string.widget_spent_this_month),
-                amount = MoneyFormatter.formatUsd(stats.metrics.spentCents),
-                count =
-                    context.resources.getQuantityString(
-                        R.plurals.widget_transaction_count,
-                        stats.metrics.transactionCount,
-                        stats.metrics.transactionCount,
-                    ),
-                topCategory = categoryRows.firstOrNull() ?: categoryFallback,
-                topCategories = categoryRows.ifEmpty { listOf(categoryFallback) },
-                compactAmount = formatCompactWidgetUsd(stats.metrics.spentCents),
-                pendingReviewCount = stats.pendingReviewCount,
-            )
-        }
 
         private fun viewsFor(
             context: Context,
-            summary: WidgetSummary,
+            snapshot: PennyWidgetSnapshot?,
+            settings: PennySettings,
             options: Bundle,
-        ): RemoteViews =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        ): RemoteViews {
+            val views =
+                PennyWidgetViews(
+                    context,
+                    snapshot,
+                    settings,
+                    widthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
+                    heightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
+                )
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 RemoteViews(
-                    mapOf(
-                        SizeF(COMPACT_WIDTH_DP.toFloat(), COMPACT_HEIGHT_DP.toFloat()) to
-                            viewsForLayout(context, summary, R.layout.widget_penny_compact),
-                        SizeF(COMPACT_WIDTH_DP.toFloat(), STANDARD_HEIGHT_DP.toFloat()) to
-                            viewsForLayout(context, summary, R.layout.widget_penny_summary),
-                        SizeF(WIDE_WIDTH_DP.toFloat(), STANDARD_HEIGHT_DP.toFloat()) to
-                            viewsForLayout(context, summary, R.layout.widget_penny_wide),
-                    ),
+                    WidgetVariant.entries.associate {
+                        SizeF(it.minWidthDp.toFloat(), it.minHeightDp.toFloat()) to views.render(it)
+                    },
                 )
             } else {
-                orientationViewsFor(context, summary, options)
+                RemoteViews(
+                    views.render(landscapeVariantForOptions(options)),
+                    views.render(portraitVariantForOptions(options)),
+                )
             }
+        }
 
-        internal fun orientationViewsFor(
-            context: Context,
-            summary: WidgetSummary,
-            options: Bundle,
-        ): RemoteViews =
-            RemoteViews(
-                viewsForLayout(context, summary, landscapeLayoutForOptions(options)),
-                viewsForLayout(context, summary, portraitLayoutForOptions(options)),
-            )
-
-        internal fun landscapeLayoutForOptions(options: Bundle): Int =
-            layoutForOptionBounds(
+        internal fun landscapeVariantForOptions(options: Bundle): WidgetVariant =
+            variantForOptionBounds(
                 options,
                 AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,
                 AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,
             )
 
-        internal fun portraitLayoutForOptions(options: Bundle): Int =
-            layoutForOptionBounds(
+        internal fun portraitVariantForOptions(options: Bundle): WidgetVariant =
+            variantForOptionBounds(
                 options,
                 AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,
                 AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,
             )
 
-        private fun layoutForOptionBounds(
+        private fun variantForOptionBounds(
             options: Bundle,
             widthKey: String,
             heightKey: String,
-        ): Int {
-            val width = options.getInt(widthKey).takeIf { it > 0 } ?: COMPACT_WIDTH_DP
-            val height = options.getInt(heightKey).takeIf { it > 0 } ?: STANDARD_HEIGHT_DP
-            return layoutForSize(width, height)
-        }
-
-        internal fun layoutForSize(
-            widthDp: Int,
-            heightDp: Int,
-        ): Int =
-            when {
-                heightDp < COMPACT_HEIGHT_THRESHOLD_DP -> R.layout.widget_penny_compact
-                widthDp >= WIDE_WIDTH_DP -> R.layout.widget_penny_wide
-                else -> R.layout.widget_penny_summary
-            }
-
-        internal fun viewsForLayout(
-            context: Context,
-            summary: WidgetSummary,
-            layoutId: Int,
-        ): RemoteViews {
-            require(
-                layoutId == R.layout.widget_penny_compact ||
-                    layoutId == R.layout.widget_penny_summary ||
-                    layoutId == R.layout.widget_penny_wide,
-            ) { "Unknown Penny widget layout" }
-
-            val reviewText =
-                summary.pendingReviewCount.takeIf { it > 0 }?.let { count ->
-                    context.resources.getQuantityString(
-                        R.plurals.widget_pending_review_count,
-                        count,
-                        count,
-                    )
-                }
-            val labelText =
-                if (layoutId == R.layout.widget_penny_compact && reviewText != null) {
-                    reviewText
-                } else {
-                    summary.label
-                }
-            val countText =
-                if (reviewText != null) {
-                    context.getString(R.string.widget_supporting_metrics, reviewText, summary.count)
-                } else {
-                    summary.count
-                }
-
-            val views = RemoteViews(context.packageName, layoutId)
-            views.setTextViewText(R.id.widget_spent_label, labelText)
-            if (layoutId == R.layout.widget_penny_compact && reviewText != null) {
-                views.setContentDescription(
-                    R.id.widget_spent_label,
-                    context.getString(R.string.widget_supporting_metrics, summary.label, reviewText),
-                )
-            }
-            views.setTextViewText(
-                R.id.widget_amount,
-                if (layoutId == R.layout.widget_penny_compact) summary.compactAmount else summary.amount,
+        ): WidgetVariant =
+            WidgetVariant.of(
+                options.getInt(widthKey).takeIf { it > 0 } ?: DEFAULT_WIDTH_DP,
+                options.getInt(heightKey).takeIf { it > 0 } ?: DEFAULT_HEIGHT_DP,
             )
-            views.setContentDescription(R.id.widget_amount, summary.amount)
-            views.setTextViewText(R.id.widget_add_button, context.getString(R.string.widget_quick_add))
-            views.setContentDescription(R.id.widget_add_button, context.getString(R.string.widget_quick_add_description))
-            when (layoutId) {
-                R.layout.widget_penny_summary -> {
-                    val supportingText =
-                        context.getString(R.string.widget_supporting_metrics, countText, summary.topCategory)
-                    views.setTextViewText(R.id.widget_count, supportingText)
-                    views.setContentDescription(R.id.widget_count, supportingText)
-                }
 
-                R.layout.widget_penny_wide -> {
-                    views.setTextViewText(R.id.widget_count, countText)
-                    views.setContentDescription(R.id.widget_count, countText)
-                    views.setTextViewText(R.id.widget_categories, summary.topCategories.joinToString("\n"))
+        /** The only way the widget opens the app. */
+        internal fun pendingIntent(
+            context: Context,
+            destination: WidgetDestination,
+        ): PendingIntent =
+            PendingIntent.getActivity(
+                context,
+                if (destination is WidgetDestination.Add) ADD_REQUEST_CODE else OVERVIEW_REQUEST_CODE,
+                destinationIntent(context, destination),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+        internal fun overviewIntent(context: Context): Intent = destinationIntent(context, WidgetDestination.Home)
+
+        internal fun addTransactionIntent(context: Context): Intent = destinationIntent(context, WidgetDestination.Add())
+
+        internal fun destinationIntent(
+            context: Context,
+            destination: WidgetDestination,
+        ): Intent {
+            val intent =
+                Intent(context, MainActivity::class.java)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                    )
+            // Extras do not distinguish PendingIntents; the data URI does.
+            val uri = Uri.Builder().scheme("penny").authority("widget")
+            when (destination) {
+                WidgetDestination.Home -> {
+                    uri.appendPath("home")
+                    intent.putExtra(EXTRA_OPEN_OVERVIEW, true)
+                }
+                is WidgetDestination.Add -> {
+                    uri.appendPath("add")
+                    intent.putExtra(EXTRA_OPEN_ADD_TRANSACTION, true)
+                    destination.category?.let {
+                        uri.appendPath(it)
+                        intent.putExtra(EXTRA_CATEGORY, it)
+                    }
+                }
+                WidgetDestination.Activity -> {
+                    uri.appendPath("activity")
+                    intent.putExtra(EXTRA_DESTINATION, "activity")
+                }
+                WidgetDestination.Budgets -> {
+                    uri.appendPath("budgets")
+                    intent.putExtra(EXTRA_DESTINATION, "budgets")
+                }
+                WidgetDestination.Review -> {
+                    uri.appendPath("review")
+                    intent.putExtra(EXTRA_DESTINATION, "review")
+                }
+                is WidgetDestination.Category -> {
+                    uri.appendPath("category").appendPath(destination.name)
+                    intent.putExtra(EXTRA_DESTINATION, "category").putExtra(EXTRA_CATEGORY, destination.name)
                 }
             }
-
-            val overview =
-                PendingIntent.getActivity(
-                    context,
-                    OVERVIEW_REQUEST_CODE,
-                    overviewIntent(context),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-            val quickAdd =
-                PendingIntent.getActivity(
-                    context,
-                    ADD_REQUEST_CODE,
-                    addTransactionIntent(context),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-            views.setOnClickPendingIntent(R.id.widget_root, overview)
-            views.setOnClickPendingIntent(R.id.widget_add_button, quickAdd)
-            return views
+            return intent.setData(uri.build())
         }
 
-        internal fun overviewIntent(context: Context): Intent =
-            activityIntent(context)
-                .putExtra(EXTRA_OPEN_OVERVIEW, true)
-
-        internal fun addTransactionIntent(context: Context): Intent =
-            activityIntent(context)
-                .putExtra(EXTRA_OPEN_ADD_TRANSACTION, true)
-
-        private fun activityIntent(context: Context) =
-            Intent(context, MainActivity::class.java)
-                .addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                )
+        internal fun togglePrivacyIntent(context: Context): PendingIntent =
+            PendingIntent.getBroadcast(
+                context,
+                0,
+                Intent(context, PennyWidgetProvider::class.java).setAction(ACTION_TOGGLE_PRIVACY),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
     }
+}
+
+internal sealed interface WidgetDestination {
+    data object Home : WidgetDestination
+
+    data class Add(val category: String? = null) : WidgetDestination
+
+    data object Activity : WidgetDestination
+
+    data object Budgets : WidgetDestination
+
+    data object Review : WidgetDestination
+
+    data class Category(val name: String) : WidgetDestination
 }
 
 internal fun runWidgetBroadcastUpdateAtRunnableBoundary(
@@ -389,67 +295,3 @@ internal fun runWidgetBroadcastUpdate(
         finish()
     }
 }
-
-private data class CompactUsdMagnitude(
-    val dollars: BigDecimal,
-    val suffix: String,
-)
-
-private val compactUsdMagnitudes =
-    listOf(
-        CompactUsdMagnitude(BigDecimal("1000"), "K"),
-        CompactUsdMagnitude(BigDecimal("1000000"), "M"),
-        CompactUsdMagnitude(BigDecimal("1000000000"), "B"),
-        CompactUsdMagnitude(BigDecimal("1000000000000"), "T"),
-        CompactUsdMagnitude(BigDecimal("1000000000000000"), "Q"),
-    )
-
-/**
- * Abbreviates only the amount shown by the narrow compact widget. Values below $1,000 remain
- * exact; larger values use about two significant digits and locale-independent half-up rounding.
- * Standard and wide widgets deliberately continue to bind [WidgetSummary.amount].
- */
-internal fun formatCompactWidgetUsd(cents: Long): String {
-    val absoluteDollars = BigDecimal.valueOf(cents).movePointLeft(2).abs()
-    var magnitudeIndex = compactUsdMagnitudes.indexOfLast { absoluteDollars >= it.dollars }
-    if (magnitudeIndex < 0) return MoneyFormatter.formatUsd(cents)
-
-    while (true) {
-        val magnitude = compactUsdMagnitudes[magnitudeIndex]
-        val scaled = absoluteDollars.divide(magnitude.dollars)
-        val decimalPlaces = if (scaled < BigDecimal.TEN) 1 else 0
-        val rounded = scaled.setScale(decimalPlaces, RoundingMode.HALF_UP).stripTrailingZeros()
-        if (rounded >= BigDecimal("1000") && magnitudeIndex < compactUsdMagnitudes.lastIndex) {
-            magnitudeIndex++
-            continue
-        }
-        val sign = if (cents < 0) "-" else ""
-        return "$sign\$${rounded.toPlainString()}${magnitude.suffix}"
-    }
-}
-
-internal data class WidgetTransactionStats(
-    val metrics: DashboardMetrics,
-    val categoryTotals: List<CategoryTotal>,
-    val pendingReviewCount: Int,
-)
-
-internal fun calculateWidgetTransactionStats(transactions: List<Transaction>): WidgetTransactionStats =
-    WidgetTransactionStats(
-        metrics = DashboardAnalytics.metrics(transactions),
-        categoryTotals = DashboardAnalytics.categoryTotals(transactions, limit = 3),
-        pendingReviewCount =
-            transactions.count {
-                it.effectiveFlowKind == FlowKind.NORMAL && it.isUnreviewed
-            },
-    )
-
-internal data class WidgetSummary(
-    val label: String,
-    val amount: String,
-    val count: String,
-    val topCategory: String,
-    val topCategories: List<String> = listOf(topCategory),
-    val compactAmount: String,
-    val pendingReviewCount: Int = 0,
-)

@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
@@ -24,12 +25,7 @@ class PennyWidgetResourceTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val previewLayout = widgetInfoLayout(context, "previewLayout")
         val initialLayout = widgetInfoLayout(context, "initialLayout")
-        val runtimeLayouts =
-            setOf(
-                R.layout.widget_penny_compact,
-                R.layout.widget_penny_summary,
-                R.layout.widget_penny_wide,
-            )
+        val runtimeLayouts = WidgetVariant.entries.map { it.layout }.toSet()
 
         assertEquals(R.layout.widget_penny_preview, previewLayout)
         assertEquals(R.layout.widget_penny_initial, initialLayout)
@@ -39,23 +35,12 @@ class PennyWidgetResourceTest {
     }
 
     @Test
-    fun initialFrameUsesCompactRuntimeBackground() {
+    fun initialFrameUsesTheRuntimeCardColour() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val compactRoot = layoutRootResource(context, R.layout.widget_penny_compact)
         val initialRoot = layoutRootResource(context, R.layout.widget_penny_initial)
 
-        assertEquals("runtime compact root", R.id.widget_root, compactRoot.id)
         assertEquals("initial frame root", R.id.widget_initial_root, initialRoot.id)
-        assertEquals(
-            "runtime compact background",
-            R.drawable.widget_penny_compact_background,
-            compactRoot.background,
-        )
-        assertEquals(
-            "initial frame background",
-            R.drawable.widget_penny_compact_background,
-            initialRoot.background,
-        )
+        assertEquals("initial frame background", R.drawable.widget_penny_initial_background, initialRoot.background)
     }
 
     @Test
@@ -70,24 +55,18 @@ class PennyWidgetResourceTest {
                     heightDp = 110,
                     expectedText =
                         mapOf(
-                            R.id.widget_preview_label to R.string.widget_preview_label,
-                            R.id.widget_preview_add_button to R.string.widget_quick_add,
+                            R.id.widget_preview_label to R.string.widget_left_to_spend,
                             R.id.widget_preview_amount to R.string.widget_preview_amount,
                             R.id.widget_preview_detail to R.string.widget_preview_detail,
                         ),
                     expectedTextColors =
                         mapOf(
-                            R.id.widget_preview_label to R.color.widget_on_surface_inverse_muted,
-                            R.id.widget_preview_add_button to R.color.widget_on_quick_add,
-                            R.id.widget_preview_amount to R.color.widget_on_surface_inverse,
-                            R.id.widget_preview_detail to R.color.widget_on_surface_inverse_muted,
+                            R.id.widget_preview_label to R.color.widget_on_primary_c,
+                            R.id.widget_preview_amount to R.color.widget_on_primary_c,
+                            R.id.widget_preview_detail to R.color.widget_on_primary_c,
                         ),
                     expectedContentDescriptions =
-                        mapOf(
-                            R.id.widget_preview_add_button to R.string.widget_quick_add_description,
-                            R.id.widget_preview_amount to R.string.widget_preview_amount_description,
-                        ),
-                    addButtonId = R.id.widget_preview_add_button,
+                        mapOf(R.id.widget_preview_amount to R.string.widget_preview_amount_description),
                 ),
                 StaticWidgetLayoutCase(
                     name = "initial frame compact 110x48",
@@ -101,8 +80,8 @@ class PennyWidgetResourceTest {
                         ),
                     expectedTextColors =
                         mapOf(
-                            R.id.widget_initial_label to R.color.widget_on_surface_inverse_muted,
-                            R.id.widget_initial_guidance to R.color.widget_on_surface_inverse,
+                            R.id.widget_initial_label to R.color.widget_on_var,
+                            R.id.widget_initial_guidance to R.color.widget_on,
                         ),
                 ),
                 StaticWidgetLayoutCase(
@@ -117,14 +96,14 @@ class PennyWidgetResourceTest {
                         ),
                     expectedTextColors =
                         mapOf(
-                            R.id.widget_initial_label to R.color.widget_on_surface_inverse_muted,
-                            R.id.widget_initial_guidance to R.color.widget_on_surface_inverse,
+                            R.id.widget_initial_label to R.color.widget_on_var,
+                            R.id.widget_initial_guidance to R.color.widget_on,
                         ),
                 ),
             )
 
         listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES).forEach { nightMode ->
-            listOf(1f, 1.5f, 2f).forEach { fontScale ->
+            listOf(1f, 1.3f, 1.5f, 2f).forEach { fontScale ->
                 val configuration =
                     Configuration(context.resources.configuration).apply {
                         this.fontScale = fontScale
@@ -158,7 +137,8 @@ class PennyWidgetResourceTest {
 
         assertEquals("$description width", width, root.width)
         assertEquals("$description height", height, root.height)
-        assertNotNull("$description background", root.background)
+        val surface = root.background ?: (root.getChildAt(0) as ImageView).drawable
+        assertNotNull("$description background", surface)
 
         val visibleViews = visibleDescendants(root)
         visibleViews.forEach { view ->
@@ -198,15 +178,6 @@ class PennyWidgetResourceTest {
                         ?.let { textView.id to it }
                 }.toMap()
         assertEquals("$description content descriptions", expectedContentDescriptions, actualContentDescriptions)
-
-        case.addButtonId?.let { addButtonId ->
-            val addButton = root.findViewById<TextView>(addButtonId)
-            val addBounds = descendantBounds(root, addButton)
-            val addSize = (48 * density + 0.5f).toInt()
-            assertEquals("$description add width", addSize, addBounds.width())
-            assertEquals("$description add height", addSize, addBounds.height())
-            assertTextFits("$description add", addButton)
-        }
 
         val representedContent =
             buildList {
@@ -358,8 +329,9 @@ class PennyWidgetResourceTest {
             root.paddingBottom in minimumPadding..maximumPadding,
         )
 
-        val radius = compactCornerRadiusPx(root.context)
-        assertTrue("$description compact corner radius must be positive: ${radius}px", radius > 0)
+        // The drawable clamps its radius to half of the shorter side.
+        val radius = minOf(cardCornerRadiusPx(root.context), root.width / 2, root.height / 2)
+        assertTrue("$description card corner radius must be positive: ${radius}px", radius > 0)
         textViews.forEach { textView ->
             val bounds = descendantBounds(root, textView)
             listOf(
@@ -384,8 +356,8 @@ class PennyWidgetResourceTest {
         assertEquals("$description guidance max lines", 2, guidance.maxLines)
     }
 
-    private fun compactCornerRadiusPx(context: Context): Int {
-        val parser = context.resources.getXml(R.drawable.widget_penny_compact_background)
+    private fun cardCornerRadiusPx(context: Context): Int {
+        val parser = context.resources.getXml(R.drawable.widget_penny_initial_background)
         try {
             while (parser.eventType != XmlPullParser.END_DOCUMENT) {
                 if (parser.eventType == XmlPullParser.START_TAG && parser.name == "corners") {
@@ -393,7 +365,7 @@ class PennyWidgetResourceTest {
                         context.resources.obtainAttributes(parser, intArrayOf(android.R.attr.radius))
                     try {
                         if (!attributes.hasValue(0)) {
-                            throw AssertionError("compact widget background corners have no radius")
+                            throw AssertionError("widget card background corners have no radius")
                         }
                         return attributes.getDimensionPixelSize(0, -1)
                     } finally {
@@ -405,7 +377,7 @@ class PennyWidgetResourceTest {
         } finally {
             parser.close()
         }
-        throw AssertionError("compact widget background has no corners element")
+        throw AssertionError("widget card background has no corners element")
     }
 
     private fun dpToPx(
@@ -444,7 +416,6 @@ class PennyWidgetResourceTest {
         val expectedText: Map<Int, Int>,
         val expectedTextColors: Map<Int, Int>,
         val expectedContentDescriptions: Map<Int, Int> = emptyMap(),
-        val addButtonId: Int? = null,
     )
 
     companion object {
