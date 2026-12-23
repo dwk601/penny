@@ -2,9 +2,15 @@ package com.dwk.flowmoney
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class FlowMoneyApplication : Application() {
@@ -15,7 +21,21 @@ class FlowMoneyApplication : Application() {
         // ponytail: block startup once so a migrated credential cannot outlive its deleted profile.
         runBlocking { SimpleFinMigrationCleanup.run(this@FlowMoneyApplication) }
         TransactionLocationBackfill.start(this)
+        PennyPreferences
+            .get(this)
+            .settings
+            .drop(1)
+            .onEach { refreshWidgets() }
+            .launchIn(applicationScope)
     }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Before Android 12 widget colours are resolved at render time, not by the launcher.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) applicationScope.launch { refreshWidgets() }
+    }
+
+    private suspend fun refreshWidgets() = bestEffortWidgetRefresh { PennyWidgetProvider.refreshAll(this) }
 }
 
 internal object SimpleFinMigrationCleanup {

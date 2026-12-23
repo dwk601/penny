@@ -530,6 +530,8 @@ class TransactionRepositoryTest {
 
         override fun observeUnreviewedCount(): Flow<Int> = unreviewedCount
 
+        override suspend fun frequentExpenseCategories(limit: Int): List<String> = error("Not used by the repository")
+
         override suspend fun getUnreviewedTransactions(): List<TransactionEntity> = unreviewedRows.value
 
         override suspend fun uncategorizedSyncedTransactions(limit: Int): List<TransactionEntity> =

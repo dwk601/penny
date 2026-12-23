@@ -1,43 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_initial_root"
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_penny_compact_background"
     android:orientation="vertical"
-    android:paddingLeft="8dp"
-    android:paddingTop="2dp"
-    android:paddingRight="8dp"
-    android:paddingBottom="2dp">
-
+    android:id="@+id/widget_initial_root"
+    android:background="@drawable/widget_penny_initial_background"
+    android:paddingLeft="14dp"
+    android:paddingTop="4dp"
+    android:paddingRight="14dp"
+    android:paddingBottom="4dp">
     <TextView
         android:id="@+id/widget_initial_label"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:autoSizeMaxTextSize="12sp"
-        android:autoSizeMinTextSize="6sp"
-        android:autoSizeStepGranularity="1sp"
+        android:autoSizeMinTextSize="6dp"
         android:autoSizeTextType="uniform"
-        android:gravity="center_vertical"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif"
+        android:textFontWeight="600"
+        android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="1"
+        android:gravity="center_vertical"
         android:text="@string/widget_initial_label"
-        android:textColor="@color/widget_on_surface_inverse_muted" />
-
+        android:textColor="@color/widget_on_var" />
     <TextView
         android:id="@+id/widget_initial_guidance"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="2"
         android:autoSizeMaxTextSize="14sp"
-        android:autoSizeMinTextSize="6sp"
-        android:autoSizeStepGranularity="1sp"
+        android:autoSizeMinTextSize="6dp"
         android:autoSizeTextType="uniform"
-        android:fontFamily="@font/inter_semibold"
-        android:gravity="center_vertical"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif"
+        android:textFontWeight="700"
+        android:textStyle="bold"
+        android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="2"
+        android:gravity="center_vertical"
         android:text="@string/widget_initial_guidance"
-        android:textColor="@color/widget_on_surface_inverse" />
+        android:textColor="@color/widget_on" />
 </LinearLayout>
