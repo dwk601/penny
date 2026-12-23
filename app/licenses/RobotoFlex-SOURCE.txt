@@ -1,0 +1,10 @@
+app/src/main/res/font/roboto_flex.ttf is a modified version of Roboto Flex
+(Copyright 2017 The Roboto Flex Project Authors), licensed under RobotoFlex-OFL.txt.
+
+Source: https://github.com/google/fonts at ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9
+  ofl/robotoflex/RobotoFlex[GRAD,opsz,slnt,wdth,wght].ttf
+  sha256 9b523f7d82593df0107173849ebb8c817471a1df4b4fb2c3cbf40cfd810c8281
+Bundled file sha256 78274df6d9338a63523b85d3c3d43d3db5bd0772303ce90ca74a21a4b727169b
+
+Changes: Latin subset (fontTools pyftsubset); weight limited to 400-800 and width to
+75-151, all other axes pinned at their defaults (fontTools varLib.instancer).
