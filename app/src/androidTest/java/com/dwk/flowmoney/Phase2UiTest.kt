@@ -8,6 +8,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -26,6 +28,7 @@ class Phase2UiTest {
     @Test
     fun rangeExposesSelectedSemanticsWith48dpTarget() {
         setScreen(DashboardTab.Insights)
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("range_week"))
         val range = composeRule.onNodeWithTag("range_week").fetchSemanticsNode()
         assertTrue(range.boundsInRoot.height / composeRule.density.density >= 48f)
         composeRule.onNodeWithTag("range_week").assert(
@@ -39,20 +42,13 @@ class Phase2UiTest {
     }
 
     @Test
-    fun filtersExposeExpandedSemantics() {
+    fun filterSheetGroupsItsChoices() {
         setScreen(DashboardTab.Activity)
         composeRule.onNodeWithTag("transaction_where_filter").assertIsDisplayed()
-        composeRule.onNodeWithTag("transaction_filter_toggle").performClick().assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"),
-        )
-        assertTrue(
-            composeRule.onNodeWithTag("transaction_time_filter_group")
-                .fetchSemanticsNode().config.contains(SemanticsProperties.SelectableGroup),
-        )
-        assertTrue(
-            composeRule.onNodeWithTag("transaction_category_filter_group")
-                .fetchSemanticsNode().config.contains(SemanticsProperties.SelectableGroup),
-        )
+        composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters").performClick()
+        listOf("transaction_time_filter_group", "transaction_category_filter_group").forEach { tag ->
+            assertTrue(composeRule.onNodeWithTag(tag).fetchSemanticsNode().config.contains(SemanticsProperties.SelectableGroup))
+        }
     }
 
     @Test
@@ -69,29 +65,29 @@ class Phase2UiTest {
     }
 
     @Test
-    fun yearControlExposes48dpLabelledTarget() {
+    fun monthControlsExpose48dpLabelledTargets() {
         setScreen(DashboardTab.Insights, ChartRangeMode.Month)
-        composeRule.onNodeWithTag("range_month").performClick()
-        composeRule.onNodeWithTag("insights_list")
-            .performScrollToNode(hasTestTag("month_year_previous"))
-        val year = composeRule.onNodeWithTag("month_year_previous")
-            .assertContentDescriptionEquals("Previous year")
+        val choose = composeRule.onNodeWithTag("insights_choose_month")
+            .assertContentDescriptionEquals("Choose month")
             .fetchSemanticsNode()
-        assertTrue(year.boundsInRoot.height / composeRule.density.density >= 48f)
+        assertTrue(choose.boundsInRoot.height / composeRule.density.density >= 48f)
+        val chip = composeRule.onNodeWithTag("month_chip_2026_07").assertIsSelected().fetchSemanticsNode()
+        assertTrue(chip.boundsInRoot.height / composeRule.density.density >= 48f)
     }
 
     @Test
-    fun insightSelectorsExpose48dpSelectableTargets() {
+    fun insightSelectorsExpose48dpTargets() {
         setScreen(DashboardTab.Insights)
         // Week mode buckets one day per cell, so the bucket key is the day itself.
-        listOf("insight_bucket_2026-07-10", "insight_category_food").forEach { tag ->
+        listOf("insight_category_food", "insight_bucket_2026-07-10").forEach { tag ->
             composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag(tag))
-            val selector = composeRule.onNodeWithTag(tag).assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.Selected, false),
-            ).fetchSemanticsNode()
+            val selector = composeRule.onNodeWithTag(tag).assertHasClickAction().fetchSemanticsNode()
             assertTrue(selector.boundsInRoot.height / composeRule.density.density >= 48f)
             assertTrue(selector.boundsInRoot.width / composeRule.density.density >= 48f)
         }
+        composeRule.onNodeWithTag("insight_bucket_2026-07-10").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.Selected, false),
+        )
     }
 
     private fun setScreen(tab: DashboardTab, mode: ChartRangeMode = ChartRangeMode.Week) {

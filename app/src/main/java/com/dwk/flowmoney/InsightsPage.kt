@@ -1,51 +1,39 @@
 package com.dwk.flowmoney
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,7 +41,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -65,23 +63,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.flow.first
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private const val CollapsedCategoryCount = 4
-
-internal fun collapsedInsightCategories(totals: List<CategoryTotal>, keepUncategorized: Boolean): List<CategoryTotal> {
-    val first = totals.take(CollapsedCategoryCount)
-    val uncategorized = totals.firstOrNull { it.category == CategoryKey.Uncategorized }
-    return if (keepUncategorized && uncategorized != null && uncategorized !in first) {
-        first.take(CollapsedCategoryCount - 1) + uncategorized
-    } else {
-        first
-    }
-}
+private const val RecentMonthCount = 5
 
 @Composable
 internal fun InsightsScreen(
@@ -90,323 +79,150 @@ internal fun InsightsScreen(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier,
 ) {
-    InsightsPage(
-        metrics = state.metrics,
-        dailySpending = state.dailySpending,
-        categoryTotals = state.categoryTotals,
-        rangeTransactions = state.rangeTransactions,
-        dateRange = state.dateRange,
-        chartRangeMode = state.chartRangeMode,
-        selectedMonth = state.selectedMonth,
-        availableMonths = state.availableMonths,
-        onChartRangeModeSelected = actions.selectRange,
-        onSelectedMonthChange = actions.selectMonth,
-        onEdit = actions.editTransaction,
-        onAddTransaction = actions.addTransaction,
-        pendingReviewSummary = state.pendingReviewSummary,
-        onReview = actions.openReview,
-        modifier = modifier.padding(contentPadding),
-    )
-}
-
-@Composable
-internal fun InsightsPage(
-    metrics: DashboardMetrics,
-    dailySpending: List<DailySpend>,
-    categoryTotals: List<CategoryTotal>,
-    rangeTransactions: List<Transaction>,
-    dateRange: DashboardDateRange,
-    chartRangeMode: ChartRangeMode,
-    selectedMonth: YearMonth,
-    availableMonths: List<YearMonth>,
-    onChartRangeModeSelected: (ChartRangeMode) -> Unit,
-    onSelectedMonthChange: (YearMonth) -> Unit,
-    onEdit: (Transaction) -> Unit,
-    onAddTransaction: (() -> Unit)?,
-    pendingReviewSummary: UnreviewedSpendingSummary,
-    onReview: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var selectedBucketKey by remember { mutableStateOf<String?>(null) }
-    var selectedCategory by remember { mutableStateOf<CategoryKey?>(null) }
-    var categoriesExpanded by remember(dateRange, chartRangeMode, selectedBucketKey) { mutableStateOf(false) }
+    val month = state.selectedMonth
+    val today = LocalDate.now()
+    val categoryTotals =
+        remember(state.transactions, month, today) {
+            DashboardAnalytics.categoryTotals(
+                state.transactions.filter { it.localDate().let { date -> YearMonth.from(date) == month && date <= today } },
+                limit = Int.MAX_VALUE,
+            )
+        }
+    var bucketKey by remember(state.dateRange, state.chartRangeMode) { mutableStateOf<String?>(null) }
+    var bucketCategory by remember(bucketKey) { mutableStateOf<CategoryKey?>(null) }
     val buckets =
-        remember(dailySpending, chartRangeMode, dateRange) {
-            DashboardAnalytics.spendBuckets(dailySpending, chartRangeMode, dateRange)
+        remember(state.dailySpending, state.chartRangeMode, state.dateRange) {
+            DashboardAnalytics.spendBuckets(state.dailySpending, state.chartRangeMode, state.dateRange)
         }
-    val totalSpentCents = metrics.spentCents
-
-    val selectedBucket =
-        remember(buckets, selectedBucketKey) {
-            selectedBucketKey?.let { key -> buckets.firstOrNull { it.key == key } }
-        }
-    val bucketTransactions =
-        remember(rangeTransactions, selectedBucket) {
-            val bucket = selectedBucket ?: return@remember emptyList()
-            rangeTransactions.filter {
-                it.reportingSpendingCategory() != null &&
-                    !it.localDate().isBefore(bucket.startInclusive) &&
-                    it.localDate().isBefore(bucket.endExclusive)
-            }
-        }
-    val visibleCategoryTotals =
-        remember(selectedBucket, bucketTransactions, categoryTotals) {
-            if (selectedBucket == null) {
-                categoryTotals
+    val bucket = buckets.firstOrNull { it.key == bucketKey }
+    val bucketRows =
+        remember(state.rangeTransactions, bucket) {
+            if (bucket == null) {
+                emptyList()
             } else {
-                DashboardAnalytics.categoryTotals(bucketTransactions, limit = Int.MAX_VALUE)
-            }
-        }
-    val visibleTotalSpentCents = selectedBucket?.cents ?: totalSpentCents
-
-    val keepUncategorized = pendingReviewSummary.transactionCount > 0
-    LaunchedEffect(buckets, visibleCategoryTotals, categoriesExpanded, keepUncategorized) {
-        if (selectedBucketKey != null && buckets.none { it.key == selectedBucketKey }) selectedBucketKey = null
-        val available = if (categoriesExpanded) visibleCategoryTotals else collapsedInsightCategories(visibleCategoryTotals, keepUncategorized)
-        if (selectedCategory != null && available.none { it.category == selectedCategory }) {
-            selectedCategory = null
-        }
-    }
-
-    val selectedCategoryTotal =
-        remember(visibleCategoryTotals, selectedCategory) {
-            selectedCategory?.let { category -> visibleCategoryTotals.firstOrNull { it.category == category } }
-        }
-    val selectedTransactions =
-        remember(rangeTransactions, selectedBucket, selectedCategoryTotal, bucketTransactions) {
-            when {
-                selectedBucket != null && selectedCategoryTotal != null -> {
-                    bucketTransactions.filter {
-                        it.reportingSpendingCategory() == selectedCategoryTotal.category
-                    }
-                }
-
-                selectedBucket != null -> bucketTransactions
-
-                selectedCategoryTotal != null -> {
-                    rangeTransactions.filter {
-                        it.reportingSpendingCategory() == selectedCategoryTotal.category
-                    }
-                }
-
-                else -> {
-                    emptyList()
+                state.rangeTransactions.filter {
+                    it.reportingSpendingCategory() != null &&
+                        it.localDate() >= bucket.startInclusive &&
+                        it.localDate() < bucket.endExclusive
                 }
             }
         }
-    val amountWidth = rememberTransactionAmountWidth(selectedTransactions)
-    val insightTitle =
-        selectedCategoryTotal?.let { category ->
-            "${category.category.label} spending" + (selectedBucket?.let { " · ${it.label}" } ?: "")
-        } ?: selectedBucket?.label
-    val insightAmount =
-        selectedCategoryTotal?.let { MoneyFormatter.formatUsd(it.cents) }
-            ?: selectedBucket?.let { MoneyFormatter.formatUsd(it.cents) }
+    val shownRows = bucketRows.filter { bucketCategory == null || it.reportingSpendingCategory() == bucketCategory }
+    val amountWidth = rememberTransactionAmountWidth(shownRows)
 
-    BoxWithConstraints(modifier = modifier) {
-        val margin = (maxWidth * .0445f).coerceIn(14.dp, 21.dp)
+    Box(modifier = modifier.padding(contentPadding)) {
         LazyColumn(
             modifier =
                 Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth()
+                    .widthIn(max = 632.dp)
+                    .fillMaxSize()
                     .align(Alignment.TopCenter)
                     .testTag("insights_list"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
-            item {
-                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), shadowElevation = 1.dp) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        InsightsHeroSummary(totalCents = totalSpentCents, range = dateRange, dayCount = dailySpending.size, hasTransfers = metrics.transferCents > 0)
-                        FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Income ${MoneyFormatter.formatUsd(metrics.incomeCents)}", style = MaterialTheme.typography.labelLarge)
-                            Text("Net ${formatNet(metrics.netCents)}", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
+            item { PennyPageTitle("Insights") }
+            item { MonthSelector(month, state.availableMonths, actions.selectMonth) }
+            monthReport(state, actions, categoryTotals, today)
+            if (state.transactions.isNotEmpty()) {
+                if (state.overview.spentCents > 0 || state.overview.previous.isNotEmpty()) {
+                    item { PennySectionHeader("Day by day") }
+                    item { ComparisonChart(state.overview, month) }
                 }
-            }
-            item {
-                DateRangeControls(
-                    mode = chartRangeMode,
-                    selectedMonth = selectedMonth,
-                    dateRange = dateRange,
-                    availableMonths = availableMonths,
-                    onModeSelected = onChartRangeModeSelected,
-                    onSelectedMonthChange = onSelectedMonthChange,
-                    showRangeLabel = false,
-                )
-            }
-            if (categoryTotals.isEmpty()) {
-                item { InsightsEmptyState(onAddTransaction = onAddTransaction) }
-            } else {
-                item {
-                    SpendingBucketsChart(
-                        buckets = buckets,
-                        selectedKey = selectedBucketKey,
-                        onSelect = { bucket ->
-                            selectedBucketKey = if (selectedBucketKey == bucket.key) null else bucket.key
-                        },
-                        range = dateRange,
-                    )
-                }
-                item {
-                    CategoryRankList(
-                        totals = visibleCategoryTotals,
-                        totalSpentCents = visibleTotalSpentCents,
-                        selectedCategory = selectedCategory,
-                        expanded = categoriesExpanded,
-                        keepUncategorized = keepUncategorized,
-                        onExpandedChange = { categoriesExpanded = it },
-                        onSelect = { category ->
-                            selectedCategory = if (selectedCategory == category) null else category
-                        },
-                    )
-                }
-                if (insightTitle != null && insightAmount != null) {
+                item { PennySectionHeader("Over time") }
+                item { RangeSummary(state, actions.selectRange) }
+                if (buckets.isNotEmpty()) {
                     item {
-                        InsightsSelectionHeader(
-                            title = insightTitle,
-                            amount = insightAmount,
-                            isEmpty = selectedTransactions.isEmpty(),
+                        SpendingBucketsChart(
+                            buckets = buckets,
+                            selectedKey = bucketKey,
+                            onSelect = { bucketKey = if (bucketKey == it.key) null else it.key },
+                            range = state.dateRange,
                         )
                     }
-                    items(selectedTransactions, key = { "insight_${it.id}" }) { transaction ->
+                }
+                if (bucket != null) {
+                    item { BucketSelection(bucket, bucketRows, bucketCategory) { bucketCategory = it } }
+                    itemsIndexed(shownRows, key = { _, row -> "insight_${row.id}" }) { index, transaction ->
                         TransactionRow(
                             transaction = transaction,
-                            onClick = { onEdit(transaction) },
-                            modifier = Modifier.testTag("insight_transaction_${transaction.id}"),
-                            showDate = true,
                             amountWidth = amountWidth,
+                            onClick = { actions.editTransaction(transaction) },
+                            modifier =
+                                Modifier
+                                    .pennyGroupedRow(index == 0, index == shownRows.lastIndex)
+                                    .testTag("insight_transaction_${transaction.id}"),
+                            showDate = true,
+                            badge = true,
                         )
                     }
                 }
-            }
-            if (pendingReviewSummary.transactionCount > 0) {
-                item { PendingReviewInsightsCard(summary = pendingReviewSummary, onReview = onReview) }
+                val pending = state.pendingReviewSummary
+                if (pending.transactionCount > 0) {
+                    item {
+                        PennyStrip(
+                            title = "${MoneyFormatter.formatUsd(pending.spentCents)} has no category",
+                            supporting = "${pending.transactionCount} in this range, counted as Uncategorized.",
+                            onClick = actions.openReview,
+                            modifier = Modifier.padding(top = 16.dp),
+                            testTag = "insights_pending_review_action",
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-@Composable
-private fun PendingReviewInsightsCard(
-    summary: UnreviewedSpendingSummary,
-    onReview: () -> Unit,
+private fun LazyListScope.monthReport(
+    state: InsightsState,
+    actions: InsightsActions,
+    categoryTotals: List<CategoryTotal>,
+    today: LocalDate,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().testTag("insights_pending_review_card")) {
-        val noun = if (summary.transactionCount == 1) "correction" else "corrections"
-        Text("${summary.transactionCount} optional $noun · ${MoneyFormatter.formatUsd(summary.spentCents)} · included under Uncategorized", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("insights_pending_review_note"))
-        TextButton(onClick = onReview, modifier = Modifier.heightIn(min = 50.dp).testTag("insights_pending_review_action")) { Text("Check & correct") }
+    val month = state.selectedMonth
+    val overview = state.overview
+    val name = month.format(if (month.year == today.year) MonthNameFormatter else MonthYearFormatter)
+    if (overview.spentCents == 0L && overview.incomeCents == 0L) {
+        item {
+            PennyEmptyState(
+                PennyIcons.Insights,
+                "No data for $name",
+                "Add a transaction, or pick another month.",
+            ) {
+                actions.addTransaction?.let { add ->
+                    PennyButton(
+                        "Add transaction",
+                        add,
+                        style = PennyButtonStyle.Primary,
+                        icon = PennyIcons.Add,
+                        testTag = "insights_empty_add",
+                    )
+                }
+            }
+        }
+        return
     }
-}
-
-@Composable
-private fun InsightsEmptyState(onAddTransaction: (() -> Unit)?) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = MaterialTheme.shapes.medium,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("No spending in this range", fontWeight = FontWeight.SemiBold)
+    item { MonthSpending(overview, month, name, today) }
+    item { IncomeNetPair(overview.incomeCents, overview.netCents) }
+    if (overview.hasTransfers) {
+        item {
             Text(
-                "Add an expense to see your timeline and categories.",
+                "Transfers are not counted as spending or income.",
+                Modifier.padding(start = 4.dp, top = 8.dp).testTag("insights_transfer_note"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            if (onAddTransaction != null) Button(
-                onClick = onAddTransaction,
-                colors = ButtonDefaults.buttonColors(),
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.testTag("insights_empty_add"),
-            ) { Text("Add transaction") }
         }
     }
-}
-
-@Composable
-private fun DateRangeControls(
-    mode: ChartRangeMode,
-    selectedMonth: YearMonth,
-    dateRange: DashboardDateRange,
-    availableMonths: List<YearMonth>,
-    onModeSelected: (ChartRangeMode) -> Unit,
-    onSelectedMonthChange: (YearMonth) -> Unit,
-    showRangeLabel: Boolean = true,
-) {
-    var monthPickerExpanded by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(mode) {
-        if (mode == ChartRangeMode.Week) {
-            monthPickerExpanded = false
-        }
-    }
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .testTag("date_range_controls"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (showRangeLabel) {
-                Text(dateRange.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            }
-            FlowRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.extraLarge).padding(3.dp).selectableGroup().testTag("range_mode_group"), maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.2f) 2 else 4) {
-                ChartRangeMode.entries.forEach { option ->
-                    val selected = option == mode
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
-                        .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
-                        .selectable(selected, role = Role.RadioButton) {
-                            monthPickerExpanded = option != ChartRangeMode.Week && (option != mode || !monthPickerExpanded)
-                            onModeSelected(option)
-                        }.testTag("range_${option.name.lowercase(Locale.US)}"), contentAlignment = Alignment.Center) {
-                        Text(option.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-        AnimatedVisibility(
-            visible = mode != ChartRangeMode.Week && monthPickerExpanded,
-            enter =
-                fadeIn(
-                    tween(
-                        durationMillis = PennyMotion.DurationShort,
-                        easing = PennyMotion.StandardDecelerateEasing,
-                    ),
-                ) +
-                    expandVertically(
-                        tween(
-                            durationMillis = PennyMotion.DurationMedium,
-                            easing = PennyMotion.StandardEasing,
-                        ),
-                    ),
-            exit =
-                fadeOut(
-                    tween(
-                        durationMillis = PennyMotion.DurationShort,
-                        easing = PennyMotion.StandardAccelerateEasing,
-                    ),
-                ) +
-                    shrinkVertically(
-                        tween(
-                            durationMillis = PennyMotion.DurationMedium,
-                            easing = PennyMotion.StandardEasing,
-                        ),
-                    ),
-        ) {
-            MonthYearPicker(
-                selectedMonth = selectedMonth,
-                availableMonths = availableMonths,
-                onSelectedMonthChange = { month ->
-                    onSelectedMonthChange(month)
-                    monthPickerExpanded = false
-                },
+    if (categoryTotals.isNotEmpty()) {
+        item { PennySectionHeader("By category") }
+        itemsIndexed(categoryTotals, key = { _, total -> "category_${total.category}" }) { index, total ->
+            CategoryShareRow(
+                total = total,
+                spentCents = overview.spentCents,
+                first = index == 0,
+                last = index == categoryTotals.lastIndex,
+                onClick = { actions.openCategory(total.category, month) },
             )
         }
     }
@@ -414,172 +230,466 @@ private fun DateRangeControls(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MonthYearPicker(
-    selectedMonth: YearMonth,
+private fun MonthSelector(
+    selected: YearMonth,
     availableMonths: List<YearMonth>,
-    onSelectedMonthChange: (YearMonth) -> Unit,
+    onSelect: (YearMonth) -> Unit,
 ) {
-    val pickerMonths = remember(availableMonths) { availableMonths.toSet() }
-    val availableYears =
-        remember(availableMonths) {
-            availableMonths.map { it.year }.distinct().sortedDescending()
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val months =
+        remember(availableMonths, selected) {
+            val recent = availableMonths.sortedDescending().take(RecentMonthCount)
+            (if (selected in recent) recent else recent.take(RecentMonthCount - 1) + selected).sorted()
         }
-    var visibleYear by rememberSaveable { mutableStateOf(selectedMonth.year) }
-    LaunchedEffect(selectedMonth, availableYears) {
-        visibleYear =
-            when {
-                selectedMonth.year in availableYears -> selectedMonth.year
-                visibleYear in availableYears -> visibleYear
-                else -> availableYears.first()
+    val thisYear = LocalDate.now().year
+    val labels =
+        months.map { month ->
+            month.format(ShortMonthFormatter) + if (month.year == thisYear) "" else "\n${month.year}"
+        }
+    val tags = months.map { it.chipTag() }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (pennyLargeText()) {
+            FlowRow(
+                Modifier.weight(1f).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                months.forEachIndexed { index, month ->
+                    PennyChip(labels[index], { onSelect(month) }, selected = month == selected, testTag = tags[index])
+                }
             }
+        } else {
+            PennySegmentedControl(
+                options = labels,
+                selectedIndex = months.indexOf(selected),
+                onSelect = { onSelect(months[it]) },
+                modifier = Modifier.weight(1f),
+                testTag = "insights_months",
+                optionTags = tags,
+            )
+        }
+        PennyIconButton(
+            PennyIcons.Calendar,
+            "Choose month",
+            { choosing = true },
+            tonal = true,
+            testTag = "insights_choose_month",
+        )
     }
-    val olderYear =
-        remember(visibleYear, availableYears) {
-            availableYears.filter { it < visibleYear }.maxOrNull()
-        }
-    val newerYear =
-        remember(visibleYear, availableYears) {
-            availableYears.filter { it > visibleYear }.minOrNull()
-        }
-    val visibleMonths =
-        remember(visibleYear, pickerMonths) {
-            pickerMonths.filter { it.year == visibleYear }.sortedBy { it.monthValue }
-        }
+    if (choosing) {
+        MonthSheet(
+            selected = selected,
+            availableMonths = availableMonths,
+            onSelect = {
+                choosing = false
+                onSelect(it)
+            },
+            onDismiss = { choosing = false },
+        )
+    }
+}
 
-    Column(
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonthSheet(
+    selected: YearMonth,
+    availableMonths: List<YearMonth>,
+    onSelect: (YearMonth) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PennyBottomSheet(onDismiss = onDismiss, title = "Choose month", testTag = "month_year_picker") {
+        availableMonths.sortedDescending().groupBy { it.year }.forEach { (year, months) ->
+            Text(
+                year.toString(),
+                Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            FlowRow(
+                Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                months.sorted().forEach { month ->
+                    PennyChip(
+                        month.format(ShortMonthFormatter),
+                        { onSelect(month) },
+                        selected = month == selected,
+                        testTag = "sheet_${month.chipTag()}",
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun YearMonth.chipTag(): String = "month_chip_${year}_${monthValue.toString().padStart(2, '0')}"
+
+@Composable
+private fun MonthSpending(
+    overview: OverviewSnapshot,
+    month: YearMonth,
+    name: String,
+    today: LocalDate,
+) {
+    val spent = overview.spentCents
+    val previous = overview.previous.lastOrNull()
+    val previousLabel = DashboardAnalytics.comparisonLabel(month, today)
+    val currentLabel =
+        if (month == YearMonth.from(today)) "${month.format(ShortMonthFormatter)} 1–${today.dayOfMonth}" else name
+    Column(Modifier.padding(top = 24.dp).testTag("insights_spending")) {
+        Text("Spent in $name", style = MaterialTheme.typography.titleMedium, fontSize = 18.sp)
+        PennyBigAmount(spent, Modifier.fillMaxWidth().padding(top = 4.dp), maxSize = 80.dp, testTag = "insights_total_amount")
+        Text(
+            text =
+                when {
+                    previous == null -> "No earlier month to compare"
+                    spent == previous -> "Same as $previousLabel"
+                    else ->
+                        "${MoneyFormatter.formatUsd(abs(spent - previous))} " +
+                            "${if (spent < previous) "less" else "more"} than $previousLabel"
+                },
+            modifier = Modifier.padding(top = 10.dp).testTag("insights_comparison"),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (previous != null) {
+            val max = maxOf(spent, previous, 1L).toFloat()
+            Column(
+                Modifier.padding(top = 16.dp).testTag("insights_comparison_bars"),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                ComparisonBar(currentLabel, spent, spent / max, MaterialTheme.colorScheme.primaryContainer)
+                ComparisonBar(previousLabel, previous, previous / max, MaterialTheme.colorScheme.surfaceContainerHigh)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ComparisonBar(
+    label: String,
+    cents: Long,
+    fraction: Float,
+    fill: Color,
+) {
+    FlowRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .testTag("month_year_picker"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .drawBehind {
+                    drawRoundRect(fill, size = Size(size.width * fraction, size.height), cornerRadius = CornerRadius(14.dp.toPx()))
+                }.padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.Center,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        Text(MoneyFormatter.formatUsd(cents), style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+private fun IncomeNetPair(
+    incomeCents: Long,
+    netCents: Long,
+) {
+    val net = (if (netCents > 0) "+" else "") + MoneyFormatter.formatUsd(netCents)
+    val outer = 24.dp
+    val inner = 6.dp
+
+    @Composable
+    fun Metric(
+        label: String,
+        amount: String,
+        shape: RoundedCornerShape,
+        tag: String,
+        modifier: Modifier,
+    ) {
+        Column(
+            modifier
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .testTag(tag)
+                .semantics(mergeDescendants = true) {},
         ) {
-            PickerNavButton(
-                text = "<",
-                contentDescription = "Previous year",
-                enabled = olderYear != null,
-                onClick = { olderYear?.let { visibleYear = it } },
-                modifier = Modifier.testTag("month_year_previous"),
-            )
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Text(amount, style = if (amount.length > 11) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+        }
+    }
+
+    val top = Modifier.padding(top = 20.dp)
+    if (pennyLargeText()) {
+        Column(top, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Metric("Income", MoneyFormatter.formatUsd(incomeCents), RoundedCornerShape(outer, outer, inner, inner), "insights_income", Modifier.fillMaxWidth())
+            Metric("Net", net, RoundedCornerShape(inner, inner, outer, outer), "insights_net", Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(top.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            val half = Modifier.weight(1f).fillMaxHeight()
+            Metric("Income", MoneyFormatter.formatUsd(incomeCents), RoundedCornerShape(outer, inner, inner, outer), "insights_income", half)
+            Metric("Net", net, RoundedCornerShape(inner, outer, outer, inner), "insights_net", half)
+        }
+    }
+}
+
+@Composable
+private fun CategoryShareRow(
+    total: CategoryTotal,
+    spentCents: Long,
+    first: Boolean,
+    last: Boolean,
+    onClick: () -> Unit,
+) {
+    val uncategorized = total.category == CategoryKey.Uncategorized
+    val fraction = if (spentCents <= 0L) 0f else (total.cents.toDouble() / spentCents).toFloat()
+    val percent = if (total.cents > 0 && fraction < 0.01f) "<1%" else "${(fraction * 100).roundToInt()}%"
+    val amount = MoneyFormatter.formatUsd(total.cents)
+    val large = pennyLargeText()
+    val interactionSource = remember { MutableInteractionSource() }
+
+    @Composable
+    fun Figures(alignment: Alignment.Horizontal) {
+        Column(horizontalAlignment = alignment) {
+            Text(amount, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight(650))
+            Text(percent, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    Row(
+        modifier =
+            Modifier
+                .padding(top = if (first) 0.dp else 3.dp)
+                .fillMaxWidth()
+                .testTag("insight_category_${total.category.label.toCategoryChipTagSuffix()}")
+                .clip(pennyRowShape(interactionSource, first, last))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .clickable(interactionSource, ripple(), role = Role.Button, onClick = onClick)
+                .heightIn(min = 68.dp)
+                .padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PennyIconBadge(
+            icon = if (uncategorized) PennyIcons.Uncategorized else categoryIcon(total.category.label),
+            tone = if (uncategorized) PennyBadgeTone.Review else PennyBadgeTone.Standard,
+        )
+        Column(Modifier.weight(1f)) {
             Text(
-                text = visibleYear.toString(),
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center,
-                fontWeight = FontWeight.SemiBold,
+                total.category.label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight(620),
+                maxLines = if (large) 3 else 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            PickerNavButton(
-                text = ">",
-                contentDescription = "Next year",
-                enabled = newerYear != null,
-                onClick = { newerYear?.let { visibleYear = it } },
-                modifier = Modifier.testTag("month_year_next"),
+            PennyShareBar(fraction, Modifier.padding(top = 8.dp))
+            if (large) Figures(Alignment.Start)
+        }
+        if (!large) Figures(Alignment.End)
+    }
+}
+
+/** Cumulative spending in [month] against the month before it. */
+@Composable
+private fun ComparisonChart(
+    data: OverviewSnapshot,
+    month: YearMonth,
+) {
+    val current = data.spending
+    val previous = data.previous
+    if (current.isEmpty()) return
+    val last = current.size
+    val previousName = month.minusMonths(1).format(ShortMonthFormatter)
+    val summary =
+        "Cumulative spending through ${month.format(ShortMonthFormatter)} $last: ${MoneyFormatter.formatUsd(current.last())}. " +
+            (previous.lastOrNull()?.let { "Dashed line: $previousName ${previous.size}, ${MoneyFormatter.formatUsd(it)}." }
+                ?: "No comparison history.")
+    val line = MaterialTheme.colorScheme.primary
+    val dashed = MaterialTheme.colorScheme.outline
+    val drawing =
+        Modifier.drawWithCache {
+            val min = minOf(current.first(), previous.firstOrNull() ?: current.first())
+            val span = (maxOf(current.last(), previous.lastOrNull() ?: 0L) - min).coerceAtLeast(1L)
+            val inset = 6.dp.toPx()
+            fun y(value: Long) = size.height - inset - (size.height - 2 * inset) * ((value - min).toFloat() / span)
+            fun curve(series: List<Long>) =
+                Path().apply {
+                    moveTo(inset, y(series.first()))
+                    if (series.size == 1) lineTo(size.width - inset, y(series.first()))
+                    val dx = (size.width - 2 * inset) / series.lastIndex.coerceAtLeast(1)
+                    for (i in 1..series.lastIndex) {
+                        val mid = inset + dx * (i - .5f)
+                        cubicTo(mid, y(series[i - 1]), mid, y(series[i]), inset + dx * i, y(series[i]))
+                    }
+                }
+            val solid = curve(current)
+            val prior = previous.takeIf { it.isNotEmpty() }?.let(::curve)
+            val area =
+                Path().apply {
+                    addPath(solid)
+                    lineTo(size.width - inset, size.height)
+                    lineTo(inset, size.height)
+                    close()
+                }
+            val fade = Brush.verticalGradient(listOf(line.copy(alpha = .23f), Color.Transparent))
+            val dots = Stroke(1.6.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
+            val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+            val end = Offset(size.width - inset, y(current.last()))
+            onDrawBehind {
+                drawPath(area, fade)
+                prior?.let { drawPath(it, dashed, style = dots) }
+                drawPath(solid, line, style = stroke)
+                drawCircle(line, 4.dp.toPx(), end)
+            }
+        }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (previous.isNotEmpty()) {
+            Text(
+                "Solid: ${month.format(ShortMonthFormatter)}. Dashed: $previousName.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
-        FlowRow(
-            modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            visibleMonths.forEach { option ->
-                MonthChip(
-                    month = option,
-                    selected = selectedMonth == option,
-                    onClick = { onSelectedMonthChange(option) },
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .then(drawing)
+                .semantics { contentDescription = summary }
+                .testTag("spending_comparison"),
+        )
+        val labels = minOf(if (pennyLargeText()) 3 else 5, last)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            repeat(labels) { i ->
+                val day = 1 + (i.toFloat() * (last - 1) / maxOf(1, labels - 1)).roundToInt()
+                Text(
+                    text =
+                        when {
+                            day == last && month == YearMonth.now() -> "Today"
+                            day == 1 -> "${month.format(ShortMonthFormatter)} 1"
+                            else -> "$day"
+                        },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MonthChip(
-    month: YearMonth,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun RangeSummary(
+    state: InsightsState,
+    onSelectRange: (ChartRangeMode) -> Unit,
 ) {
-    Box(
-        modifier =
-            Modifier
-                .heightIn(min = 48.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer)
-                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-                .testTag("month_chip_${month.year}_${month.monthValue.toString().padStart(2, '0')}")
-                .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    val modes = ChartRangeMode.entries
+    val labels = modes.map { it.rangeLabel }
+    val tags = modes.map { "range_${it.name.lowercase(Locale.US)}" }
+    val metrics = state.metrics
+    val days = state.dailySpending.size
+    val average = if (days == 0) 0L else metrics.spentCents / days
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (pennyLargeText()) {
+            FlowRow(
+                Modifier.selectableGroup().testTag("range_mode_group"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                modes.forEachIndexed { index, mode ->
+                    PennyChip(labels[index], { onSelectRange(mode) }, selected = mode == state.chartRangeMode, testTag = tags[index])
+                }
+            }
+        } else {
+            PennySegmentedControl(
+                options = labels,
+                selectedIndex = modes.indexOf(state.chartRangeMode),
+                onSelect = { onSelectRange(modes[it]) },
+                testTag = "range_mode_group",
+                optionTags = tags,
+            )
+        }
         Text(
-            text = month.format(MonthLabelFormatter),
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-            style = MaterialTheme.typography.labelLarge,
+            "${state.dateRange.label}: ${MoneyFormatter.formatUsd(metrics.spentCents)} spent, ${MoneyFormatter.formatUsd(average)} a day" +
+                if (metrics.transferCents > 0) ". Transfers excluded" else "",
+            Modifier.padding(start = 4.dp, top = 8.dp).testTag("insights_total_caption"),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            "Income ${MoneyFormatter.formatUsd(metrics.incomeCents)}, net " +
+                (if (metrics.netCents > 0) "+" else "") + MoneyFormatter.formatUsd(metrics.netCents),
+            Modifier.padding(start = 4.dp).testTag("insights_range_net"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
         )
     }
 }
 
-@Composable
-private fun PickerNavButton(
-    text: String,
-    contentDescription: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier =
-            modifier
-                .heightIn(min = 48.dp)
-                .widthIn(min = 48.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(if (enabled) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .semantics { this.contentDescription = contentDescription },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color =
-                if (enabled) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(
-                        alpha = 0.35f,
-                    )
-                },
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-}
+private val ChartRangeMode.rangeLabel: String
+    get() =
+        when (this) {
+            ChartRangeMode.Week -> "7 days"
+            ChartRangeMode.Month -> "1 month"
+            ChartRangeMode.Quarter -> "3 months"
+            ChartRangeMode.HalfYear -> "6 months"
+        }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InsightsHeroSummary(
-    totalCents: Long,
-    range: DashboardDateRange,
-    dayCount: Int,
-    hasTransfers: Boolean,
+private fun BucketSelection(
+    bucket: SpendBucket,
+    rows: List<Transaction>,
+    selected: CategoryKey?,
+    onSelect: (CategoryKey?) -> Unit,
 ) {
-    val averageCents = if (dayCount <= 0) 0L else totalCents / dayCount
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(text = "Spent", style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = MoneyFormatter.formatUsd(totalCents),
-            style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
-            modifier = Modifier.testTag("insights_total_amount"),
+    val totals = remember(rows) { DashboardAnalytics.categoryTotals(rows, limit = Int.MAX_VALUE) }
+    val shownCents = totals.firstOrNull { it.category == selected }?.cents ?: bucket.cents
+    LaunchedEffect(totals, selected) {
+        if (selected != null && totals.none { it.category == selected }) onSelect(null)
+    }
+    Column(Modifier.testTag("insights_bucket_selection")) {
+        PennySectionHeader(
+            title = bucket.label + (selected?.let { ", ${it.label}" } ?: ""),
+            trailing = MoneyFormatter.formatUsd(shownCents),
         )
-        Text(
-            text = "${range.label} · avg ${MoneyFormatter.formatUsd(averageCents)}/day" +
-                if (hasTransfers) " · Transfers excluded" else "",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("insights_total_caption"),
-        )
+        if (totals.isEmpty()) {
+            Text(
+                "No spending in this period.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        } else {
+            FlowRow(
+                Modifier.padding(bottom = 8.dp).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                totals.forEach { total ->
+                    PennyChip(
+                        "${total.category.label} ${MoneyFormatter.formatUsd(total.cents)}",
+                        { onSelect(total.category.takeIf { it != selected }) },
+                        selected = total.category == selected,
+                        testTag = "insight_bucket_category_${total.category.label.toCategoryChipTagSuffix()}",
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -591,104 +701,77 @@ private fun SpendingBucketsChart(
     onSelect: (SpendBucket) -> Unit,
     range: DashboardDateRange,
 ) {
-    val total = remember(buckets) { buckets.sumOf { it.cents } }
     val peak = remember(buckets) { buckets.maxOfOrNull { it.cents } ?: 0L }
-    val selectionColor = LocalFinanceColors.current.expense
+    val selectedColor = MaterialTheme.colorScheme.primary
     val unselectedColor = MaterialTheme.colorScheme.outline
-    val chartSummary =
-        buildString {
-            append("Spending timeline for ${range.label}. Total ${MoneyFormatter.formatUsd(total)}. ")
-            append("Peak ${MoneyFormatter.formatUsd(peak)}.")
-        }
-    val firstIndex = 0
-    val lastIndex = buckets.lastIndex
-    val middleIndex = if (buckets.isEmpty()) 0 else buckets.size / 2
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("When you spent", fontWeight = FontWeight.SemiBold)
+    val summary =
+        "Spending timeline for ${range.label}. Total ${MoneyFormatter.formatUsd(buckets.sumOf { it.cents })}. " +
+            "Peak ${MoneyFormatter.formatUsd(peak)}."
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BoxWithConstraints(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(86.dp)
-                    .semantics { contentDescription = chartSummary }
-                    .testTag("spending_timeline_chart"),
+            Modifier
+                .fillMaxWidth()
+                .height(104.dp)
+                .semantics { contentDescription = summary }
+                .testTag("spending_timeline_chart"),
         ) {
             val chartWidth = maxOf(maxWidth, (buckets.size * 48).dp)
             Row(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .horizontalScroll(rememberScrollState(), reverseScrolling = true)
-                        .width(chartWidth)
-                        .selectableGroup(),
+                Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(rememberScrollState(), reverseScrolling = true)
+                    .width(chartWidth)
+                    .selectableGroup(),
             ) {
                 buckets.forEach { bucket ->
                     val selected = selectedKey == bucket.key
                     val amount = MoneyFormatter.formatUsd(bucket.cents)
-                    val fraction =
-                        when {
-                            bucket.cents <= 0L || peak <= 0L -> 0f
-                            else -> (bucket.cents.toFloat() / peak.toFloat()).coerceIn(0f, 1f)
-                        }
                     Box(
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .testTag("insight_bucket_${bucket.key}")
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = { onSelect(bucket) },
-                                ).semantics(mergeDescendants = true) {
-                                    contentDescription = "${bucket.label}, $amount"
-                                    stateDescription = if (selected) "Selected" else "Not selected"
-                                },
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .testTag("insight_bucket_${bucket.key}")
+                            .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(bucket) })
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "${bucket.label}, $amount"
+                                stateDescription = if (selected) "Selected" else "Not selected"
+                            },
                     ) {
                         Box(
-                            modifier =
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(horizontal = 2.dp)
-                                    .fillMaxWidth()
-                                    .then(
-                                        if (bucket.cents <= 0L) {
-                                            Modifier.height(2.dp)
-                                        } else {
-                                            Modifier.fillMaxHeight(fraction)
-                                        },
-                                    ).clip(MaterialTheme.shapes.extraSmall)
-                                    .background(if (selected) selectionColor else unselectedColor),
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 2.dp)
+                                .fillMaxWidth()
+                                .then(
+                                    if (bucket.cents <= 0L || peak <= 0L) {
+                                        Modifier.height(2.dp)
+                                    } else {
+                                        Modifier.fillMaxHeight((bucket.cents.toFloat() / peak).coerceIn(0f, 1f))
+                                    },
+                                ).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                                .background(if (selected) selectedColor else unselectedColor),
                         )
                     }
                 }
             }
         }
-        if (buckets.isNotEmpty() && LocalDensity.current.fontScale >= 1.3f) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(buckets.first().startInclusive.format(ShortDateFormatter), style = MaterialTheme.typography.labelSmall)
-                Text(buckets.last().endExclusive.minusDays(1).format(ShortDateFormatter), style = MaterialTheme.typography.labelSmall)
+        val labelStyle = MaterialTheme.typography.labelSmall
+        val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+        if (LocalDensity.current.fontScale >= 1.3f) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(buckets.first().startInclusive.format(ShortDateFormatter), color = labelColor, style = labelStyle)
+                Text(buckets.last().endExclusive.minusDays(1).format(ShortDateFormatter), color = labelColor, style = labelStyle)
             }
-        } else if (buckets.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                val labelled = setOf(0, buckets.size / 2, buckets.lastIndex)
                 buckets.forEachIndexed { index, bucket ->
-                    val showLabel =
-                        index == firstIndex ||
-                            index == lastIndex ||
-                            (index == middleIndex && middleIndex != firstIndex && middleIndex != lastIndex)
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                        if (showLabel) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                        if (index in labelled) {
                             Text(
-                                text = bucket.label,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelSmall,
+                                bucket.label,
+                                color = labelColor,
+                                style = labelStyle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
@@ -701,186 +784,6 @@ private fun SpendingBucketsChart(
     }
 }
 
-@Composable
-private fun CategoryRankList(
-    totals: List<CategoryTotal>,
-    totalSpentCents: Long,
-    selectedCategory: CategoryKey?,
-    expanded: Boolean,
-    keepUncategorized: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onSelect: (CategoryKey) -> Unit,
-) {
-    val amountStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val chartColors =
-        listOf(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.tertiary,
-            MaterialTheme.colorScheme.secondary,
-            LocalFinanceColors.current.expense,
-        )
-    val collapsed = remember(totals, keepUncategorized) { collapsedInsightCategories(totals, keepUncategorized) }
-    val shown = if (expanded) totals else collapsed
-    val omitted = remember(totals, collapsed) { totals.filterNot { it in collapsed } }
-    val amountWidth = remember(totals, amountStyle, measurer, density) {
-        totals.maxOfOrNull { measurer.measure(MoneyFormatter.formatUsd(it.cents), style = amountStyle, softWrap = false).size.width } ?: 0
-    }
-    val percentStyle = MaterialTheme.typography.labelSmall
-    val percentWidth = remember(percentStyle, measurer, density) {
-        listOf("100%", "<1%").maxOf { measurer.measure(it, style = percentStyle, softWrap = false).size.width }
-    }
-    val chartSummary = shown.joinToString(prefix = "Top categories. ", separator = ". ") { "${it.category.label} ${MoneyFormatter.formatUsd(it.cents)}" } +
-        if (!expanded && omitted.isNotEmpty()) ". ${omitted.size} more" else ""
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = chartSummary }
-                .testTag("category_breakdown_chart"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("Top categories", fontWeight = FontWeight.SemiBold)
-        Column(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            shown.forEachIndexed { index, entry ->
-                val selected = selectedCategory == entry.category
-                val amount = MoneyFormatter.formatUsd(entry.cents)
-                val fraction =
-                    if (totalSpentCents <= 0L) {
-                        0f
-                    } else {
-                        (entry.cents.toFloat() / totalSpentCents.toFloat()).coerceIn(0f, 1f)
-                    }
-                val sharePercent =
-                    if (totalSpentCents <= 0L) {
-                        0
-                    } else {
-                        ((entry.cents * 100.0) / totalSpentCents).roundToInt()
-                    }
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .background(
-                                if (selected) {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                } else {
-                                    Color.Transparent
-                                },
-                            ).testTag("insight_category_${entry.category.label.toCategoryChipTagSuffix()}")
-                            .selectable(
-                                selected = selected,
-                                role = Role.RadioButton,
-                                onClick = { onSelect(entry.category) },
-                            ).semantics(mergeDescendants = true) {
-                                contentDescription = "${entry.category.label}, $amount"
-                                stateDescription = if (selected) "Selected" else "Not selected"
-                            }.padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = entry.category.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = amount,
-                            style = amountStyle,
-                            modifier = Modifier.width(with(density) { amountWidth.toDp() } + 2.dp),
-                            textAlign = TextAlign.End,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (entry.cents > 0 && totalSpentCents > 0 && entry.cents.toDouble() * 100 < totalSpentCents) "<1%" else "$sharePercent%",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = percentStyle,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.width(with(density) { percentWidth.toDp() } + 2.dp),
-                        )
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().height(4.dp)) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth(fraction)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(chartColors[index % chartColors.size]),
-                        )
-                    }
-                }
-            }
-        }
-        if (omitted.isNotEmpty()) {
-            val label = if (expanded) "Show less" else {
-                val noun = if (omitted.size == 1) "category" else "categories"
-                "${omitted.size} more $noun · ${MoneyFormatter.formatUsd(omitted.sumOf { it.cents })}"
-            }
-            TextButton(onClick = { onExpandedChange(!expanded) }, modifier = Modifier.testTag("insight_categories_expand").semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }) { Text(label) }
-        }
-    }
-}
-
-@Composable
-private fun InsightsSelectionHeader(
-    title: String,
-    amount: String,
-    isEmpty: Boolean,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text(
-                amount,
-                color = LocalFinanceColors.current.expense,
-                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-            )
-        }
-        if (isEmpty) {
-            Text(
-                "No matching expense transactions.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun TransactionsHeader(
-    metrics: DashboardMetrics,
-    hasTransfers: Boolean,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "Transactions",
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            "Spent ${MoneyFormatter.formatUsd(metrics.spentCents)} · ${metrics.transactionCount} ${if (metrics.transactionCount == 1) "transaction" else "transactions"}" +
-                if (hasTransfers) " · Transfers excluded" else "",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-private val MonthLabelFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
+private val ShortMonthFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
+private val MonthNameFormatter = DateTimeFormatter.ofPattern("MMMM", Locale.US)
+private val MonthYearFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)

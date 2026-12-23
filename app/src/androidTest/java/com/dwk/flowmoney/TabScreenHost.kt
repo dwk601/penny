@@ -22,6 +22,7 @@ internal fun TabScreen(
     onData: () -> Unit = {},
     modifier: Modifier = Modifier,
     onReview: () -> Unit = {},
+    onOpenCategory: (CategoryKey, YearMonth) -> Unit = { _, _ -> },
 ) {
     var filter by rememberSaveable(stateSaver = TransactionFilter.Saver) { mutableStateOf(TransactionFilter()) }
     if (uiState.isLoading) {
@@ -80,6 +81,7 @@ internal fun TabScreen(
                     editTransaction = onEdit,
                     addTransaction = onAddTransaction,
                     openReview = onReview,
+                    openCategory = onOpenCategory,
                 ),
                 modifier = modifier,
             )
