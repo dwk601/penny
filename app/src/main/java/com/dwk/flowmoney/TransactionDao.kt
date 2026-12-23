@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.sign
 
 private const val SYNCED_TRANSACTION_QUERY_BATCH_SIZE = 900
 private const val IMPORT_TRANSACTION_BATCH_SIZE = 500
@@ -315,6 +316,23 @@ interface TransactionDao {
             check(changed == ids.size) { "Review queue changed during update" }
         }
         return ReviewUndoToken(rows.map { it.reviewState() }, applied, reviewedAtEpochMillis)
+    }
+
+    /** Reviews every row with its suggestion, or throws [SuggestionsChangedException] and changes nothing. */
+    @Transaction
+    suspend fun acceptSuggestions(
+        suggestionsById: Map<String, SeenSuggestion>,
+        reviewedAtEpochMillis: Long,
+    ): ReviewUndoToken {
+        val rows =
+            suggestionsById.keys
+                .chunked(REVIEW_TRANSACTION_BATCH_SIZE)
+                .flatMap { transactionsForIds(it) }
+        val unchanged =
+            rows.size == suggestionsById.size &&
+                rows.all { it.isUnreviewed && it.cents.sign == suggestionsById.getValue(it.id).cents.sign }
+        if (!unchanged) throw SuggestionsChangedException()
+        return reviewWithCategories(suggestionsById.mapValues { it.value.category }, reviewedAtEpochMillis)
     }
 
     @Transaction

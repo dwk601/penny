@@ -86,7 +86,11 @@ object CategoryCatalog {
             .forEach { transaction ->
                 val label = transaction.storedCategoryLabel()
                 labels.add(label)
-                if (transaction.effectiveFlowKind == FlowKind.NORMAL && !transaction.isUnreviewed) {
+                if (
+                    transaction.category.isNotBlank() &&
+                    transaction.effectiveFlowKind == FlowKind.NORMAL &&
+                    !transaction.isUnreviewed
+                ) {
                     usageByLabel.getOrPut(label) { CategoryUsage() }.record(transaction.occurredAtEpochMillis)
                 }
             }
@@ -133,7 +137,7 @@ object CategoryCatalog {
         }
 
         val visible = ranked.take(collapsedLimit).toMutableList()
-        val selected = ranked.firstOrNull { it.label == selectedCategory }
+        val selected = ranked.firstOrNull { it.label == selectedCategory.trim() }
         if (selected != null && selected !in visible) {
             visible[visible.lastIndex] = selected
         }

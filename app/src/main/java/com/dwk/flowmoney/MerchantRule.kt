@@ -25,6 +25,15 @@ internal data class TransactionReviewState(
     val merchantOverride: String?,
 )
 
+/** A category suggestion with the signed amount it was shown against. */
+data class SeenSuggestion(
+    val category: String,
+    val cents: Int,
+)
+
+/** A row was removed, reviewed, or changed sign after its suggestion was shown; nothing was applied. */
+class SuggestionsChangedException : IllegalStateException("Suggestions changed since they were shown")
+
 /** Opaque state needed to undo a bulk review without replacing provider-owned columns. */
 class ReviewUndoToken internal constructor(
     internal val transactionStates: List<TransactionReviewState>,

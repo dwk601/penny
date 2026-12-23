@@ -65,14 +65,14 @@ object TransactionFilters {
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): List<Transaction> {
         val query = filter.where.searchKey()
-        val category = filter.category?.searchKey()
+        val category = filter.category?.toCategoryLabel()
         val city = filter.city?.searchKey()
         val state = filter.state?.searchKey()
         val country = filter.country?.searchKey()
         return transactions.filter { transaction ->
             transaction.matchesTime(filter.time, today, zoneId) &&
                 transaction.matchesSource(filter.source) &&
-                (category == null || transaction.category.searchKey() == category) &&
+                (category == null || transaction.storedCategoryLabel() == category) &&
                 (filter.accountKey == null || transaction.accountKey == filter.accountKey) &&
                 (!filter.unreviewedOnly || transaction.isUnreviewed) &&
                 (city == null || transaction.locationCity.searchKey() == city) &&
@@ -83,9 +83,7 @@ object TransactionFilters {
     }
 
     fun categories(transactions: List<Transaction>): List<String> =
-        transactions
-            .map { it.category.trim().ifBlank { "Other" } }
-            .distinctBy { it.searchKey() }
+        transactions.map { it.storedCategoryLabel() }.distinct()
 
     fun accountOptions(simpleFinAccounts: List<SimpleFinAccountEntity>): List<TransactionAccountOption> =
         accountOptionsFrom(
