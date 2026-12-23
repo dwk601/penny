@@ -753,7 +753,7 @@ private fun detailsSummary(
         draft.accountName ?: "Bank details"
     } else {
         val repeat = draft.recurringIntervalName.toRecurrenceIntervalOrNull()?.label ?: "Does not repeat"
-        "${dateTime.toLocalTime().format(TimeFormatter)} · $repeat"
+        "${dateTime.toLocalTime().format(TimeFormatter)}, $repeat"
     }
 
 @Composable
@@ -897,15 +897,11 @@ private fun SyncedProviderSummary(
         }
         BankDetail(
             "Amount",
-            MoneyFormatter.formatUsd(
-                TransactionSuggestions.signedCents(
-                    MoneyFormatter.parseAmountToCents(draft.amount).absoluteValue,
-                    draft.isExpense,
-                ),
-            ),
+            (if (draft.isExpense) "" else "+") +
+                MoneyFormatter.formatUsd(MoneyFormatter.parseAmountToCents(draft.amount).absoluteValue),
         )
         Text(
-            "Raw provider description",
+            "Bank description",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelLarge,
         )
@@ -1076,8 +1072,6 @@ private fun Address.bestDisplayName(): String? {
     return feature ?: street ?: localityLabel ?: getAddressLine(0)?.trim()?.takeIf { it.isNotBlank() }
 }
 
-internal fun localDateAtUtcStartOfDay(date: LocalDate): Long = date.atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli()
-
 internal val TimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 internal val ListDateFormatter = DateTimeFormatter.ofPattern("MMM d, h:mm a")
@@ -1089,5 +1083,3 @@ internal val RowTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 internal val AccessibilityDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
 internal val AccessibilityDateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a")
-
-internal val PagePadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)

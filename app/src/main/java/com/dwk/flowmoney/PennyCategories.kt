@@ -3,6 +3,7 @@ package com.dwk.flowmoney
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,9 +50,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private const val PrimaryCategoryCount = 8
 private val TileGap = 4.dp
+private val MinTileLabel = 11.sp
 
 /**
  * The first eight of [categories] (ranked by the caller) plus More, which searches all of them.
@@ -71,31 +76,28 @@ internal fun PennyCategoryGrid(
     BoxWithConstraints(modifier.pennyTag(testTag).fillMaxWidth()) {
         val columns = tileColumns(visible, maxWidth)
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(TileGap)) {
-            (visible + null).chunked(columns).forEach { row ->
+            val openMore = { showAll = true }
+            val rows = visible.chunked(columns)
+            rows.forEachIndexed { index, row ->
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
                     row.forEach { category ->
-                        if (category == null) {
-                            CategoryTile(
-                                label = "More",
-                                icon = PennyIcons.Add,
-                                selected = null,
-                                suggested = false,
-                                onClick = { showAll = true },
-                                modifier = Modifier.weight((columns - row.size + 1).toFloat()).pennyTag("$testTag-more"),
-                            )
-                        } else {
-                            CategoryTile(
-                                label = category,
-                                icon = categoryIcon(category),
-                                selected = category == selected,
-                                suggested = category == suggested,
-                                onClick = { onSelect(category) },
-                                modifier = Modifier.weight(1f).pennyTag(tileTag(category)),
-                            )
-                        }
+                        CategoryTile(
+                            label = category,
+                            icon = categoryIcon(category),
+                            selected = category == selected,
+                            suggested = category == suggested,
+                            onClick = { onSelect(category) },
+                            modifier = Modifier.weight(1f).pennyTag(tileTag(category)),
+                        )
+                    }
+                    if (index == rows.lastIndex && row.size < columns) {
+                        val free = (columns - row.size).toFloat()
+                        MoreTile(openMore, Modifier.weight(free).fillMaxHeight().pennyTag("$testTag-more"))
                     }
                 }
             }
+            // A full last row leaves More a slim row of its own.
+            if (visible.size % columns == 0) MoreTile(openMore, Modifier.fillMaxWidth().pennyTag("$testTag-more"))
         }
     }
     if (showAll) {
@@ -112,14 +114,14 @@ internal fun PennyCategoryGrid(
     }
 }
 
-/** The most columns, up to four, at which no label has to break inside a word. */
+/** The most columns, up to four, at which no label has to break inside a word at its smallest size. */
 @Composable
 private fun tileColumns(
     labels: List<String>,
     width: Dp,
 ): Int {
     val measurer = rememberTextMeasurer()
-    val style = MaterialTheme.typography.labelMedium
+    val style = MaterialTheme.typography.labelMedium.copy(fontSize = MinTileLabel)
     val density = LocalDensity.current
     val longestWord =
         remember(labels, style, density) {
@@ -133,7 +135,7 @@ private fun tileColumns(
 private fun CategoryTile(
     label: String,
     icon: ImageVector,
-    selected: Boolean?,
+    selected: Boolean,
     suggested: Boolean,
     onClick: () -> Unit,
     modifier: Modifier,
@@ -142,25 +144,25 @@ private fun CategoryTile(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val radius by animateDpAsState(
-        if (isPressed || selected == true) 28.dp else 16.dp,
+        if (isPressed || selected) 28.dp else 16.dp,
         pennyMotionSpec(fast = true),
         label = "tile",
     )
     val shape = RoundedCornerShape(radius.coerceAtLeast(0.dp))
-    val content = if (selected == true) colors.onPrimary else colors.onSurface
+    val content = if (selected) colors.onPrimary else colors.onSurface
     Column(
         modifier =
             modifier
                 .fillMaxHeight()
                 .heightIn(min = 62.dp)
                 .clip(shape)
-                .background(if (selected == true) colors.primary else colors.surfaceContainer)
-                .border(2.dp, if (suggested && selected != true) colors.tertiary else Color.Transparent, shape)
+                .background(if (selected) colors.primary else colors.surfaceContainer)
+                .border(2.dp, if (suggested && !selected) colors.tertiary else Color.Transparent, shape)
                 .selectable(
-                    selected = selected == true,
+                    selected = selected,
                     interactionSource = interactionSource,
                     indication = ripple(),
-                    role = if (selected == null) Role.Button else Role.RadioButton,
+                    role = Role.RadioButton,
                     onClick = onClick,
                 ).semantics { if (suggested) contentDescription = "$label, suggested" }
                 .padding(horizontal = 2.dp, vertical = 8.dp),
@@ -168,7 +170,40 @@ private fun CategoryTile(
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
         Icon(icon, contentDescription = null, Modifier.size(22.dp), tint = content)
-        Text(label, color = content, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+        // A long word shrinks a little before the grid gives up a column.
+        BasicText(
+            label,
+            style = MaterialTheme.typography.labelMedium.copy(color = content, textAlign = TextAlign.Center),
+            autoSize =
+                TextAutoSize.StepBased(
+                    minFontSize = MinTileLabel,
+                    maxFontSize = MaterialTheme.typography.labelMedium.fontSize,
+                    stepSize = 0.5.sp,
+                ),
+        )
+    }
+}
+
+@Composable
+private fun MoreTile(
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(pennyPressRadius(interactionSource, 16.dp, 24.dp)))
+            .background(colors.surfaceContainer)
+            .clickable(interactionSource, ripple(), role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "More categories" }
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(PennyIcons.Add, contentDescription = null, Modifier.size(18.dp))
+        Text("More", style = MaterialTheme.typography.labelMedium)
     }
 }
 

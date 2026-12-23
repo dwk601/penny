@@ -50,12 +50,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.absoluteValue
 
-private val ReviewDayFormatter = DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.US)
 
 @Composable
 internal fun ReviewScreen(
@@ -225,21 +221,6 @@ private fun ReviewHeader(
     }
 }
 
-private fun Transaction.reviewDay(): String {
-    val date = occurredAtDateTime().toLocalDate()
-    val today = LocalDate.now()
-    return when (date) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> date.format(ReviewDayFormatter)
-    }
-}
-
-private fun Transaction.reviewAmount(): String {
-    val amount = MoneyFormatter.formatUsd(cents.toLong().absoluteValue)
-    return if (cents > 0) "+$amount" else amount
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReviewCard(
@@ -298,10 +279,10 @@ private fun ReviewCard(
                 Modifier.padding(vertical = 4.dp),
                 maxSize = 72.dp,
                 color = content,
-                contentDescription = transaction.reviewAmount(),
+                contentDescription = transaction.spokenAmount(),
             )
             Text(
-                "${transaction.reviewDay()}. $kind" + (suggestion?.let { "Looks like $it." } ?: "No suggestion."),
+                "${dayName(transaction.localDate())}. $kind" + (suggestion?.let { "Looks like $it." } ?: "No suggestion."),
                 color = content,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight(550),
@@ -426,7 +407,7 @@ private fun ReviewSelection(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             days.forEach { (date, rows) ->
-                item(key = "day_$date") { PennySectionHeader(rows.first().reviewDay()) }
+                item(key = "day_$date") { PennySectionHeader(dayName(date)) }
                 itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
                     val selected = row.id in selectedIds
                     ReviewSelectionRow(
@@ -536,7 +517,7 @@ private fun ReviewSelectionRow(
     val stacked = pennyLargeText()
     val amount: @Composable () -> Unit = {
         Text(
-            transaction.reviewAmount(),
+            transaction.displayAmount(),
             style = MaterialTheme.typography.titleMedium,
             color = if (transaction.cents > 0) LocalFinanceColors.current.income else colors.onSurface,
         )

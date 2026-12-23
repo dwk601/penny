@@ -1,14 +1,12 @@
 package com.dwk.flowmoney
 
 import android.view.KeyEvent
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -113,52 +111,6 @@ class ExpressiveCompatUiTest {
             assertFalse(layouts.single().hasVisualOverflow)
             assertFalse(layouts.single().isLineEllipsized(0))
             composeRule.onNodeWithTag("sync_health_action").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expected.second))
-        }
-    }
-
-    @Test
-    fun binaryChoicePreservesRadioSemanticsTargetsAndControlledCallbacks() {
-        var firstClicks = 0
-        var secondClicks = 0
-        composeRule.setContent {
-            FlowMoneyTheme {
-                PennyBinaryChoice(
-                    firstLabel = "Week",
-                    firstSelected = false,
-                    onFirstClick = { firstClicks++ },
-                    firstModifier = Modifier.testTag("first_choice"),
-                    secondLabel = "Month",
-                    secondSelected = true,
-                    onSecondClick = { secondClicks++ },
-                    secondModifier = Modifier.testTag("second_choice"),
-                    modifier = Modifier.fillMaxWidth().testTag("choice_group"),
-                )
-            }
-        }
-
-        assertTrue(
-            composeRule
-                .onNodeWithTag("choice_group")
-                .fetchSemanticsNode()
-                .config
-                .contains(SemanticsProperties.SelectableGroup),
-        )
-        val radioRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
-        val unselected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)
-        val selected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
-        composeRule.onNodeWithTag("first_choice").assert(radioRole).assert(unselected)
-        composeRule.onNodeWithTag("second_choice").assert(radioRole).assert(selected)
-        listOf("first_choice", "second_choice").forEach { tag ->
-            val bounds = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-            assertTrue("$tag was ${bounds.width}x${bounds.height}", bounds.width / composeRule.density.density >= 48f)
-            assertTrue("$tag was ${bounds.width}x${bounds.height}", bounds.height / composeRule.density.density >= 48f)
-        }
-
-        composeRule.onNodeWithTag("second_choice").performClick().assert(selected)
-        composeRule.onNodeWithTag("first_choice").performClick().assert(unselected)
-        composeRule.runOnIdle {
-            assertEquals(1, secondClicks)
-            assertEquals(1, firstClicks)
         }
     }
 
@@ -284,66 +236,5 @@ class ExpressiveCompatUiTest {
             assertEquals(1, dismisses)
             assertEquals(0, confirms)
         }
-    }
-
-    @Test
-    fun binaryChoiceFitsCompactLargeFontAndUpdatesInternalSelection() {
-        composeRule.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(320.dp, 360.dp))) {
-                DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
-                    var expenseSelected by remember { mutableStateOf(true) }
-                    FlowMoneyTheme {
-                        PennyBinaryChoice(
-                            firstLabel = "Expense",
-                            firstSelected = expenseSelected,
-                            onFirstClick = { expenseSelected = true },
-                            firstModifier = Modifier.testTag("expense_choice"),
-                            secondLabel = "Income",
-                            secondSelected = !expenseSelected,
-                            onSecondClick = { expenseSelected = false },
-                            secondModifier = Modifier.testTag("income_choice"),
-                            modifier = Modifier.fillMaxWidth().testTag("compact_choice_group"),
-                        )
-                    }
-                }
-            }
-        }
-
-        val group =
-            composeRule
-                .onNodeWithTag("compact_choice_group")
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val expense =
-            composeRule
-                .onNodeWithTag("expense_choice")
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val income =
-            composeRule
-                .onNodeWithTag("income_choice")
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val boundsMessage = "group=$group expense=$expense income=$income"
-        listOf(expense, income).forEach { bounds ->
-            assertTrue(boundsMessage, bounds.width / composeRule.density.density >= 48f)
-            assertTrue(boundsMessage, bounds.height / composeRule.density.density >= 48f)
-            assertTrue(boundsMessage, bounds.left >= group.left && bounds.top >= group.top)
-            assertTrue(boundsMessage, bounds.right <= group.right && bounds.bottom <= group.bottom)
-        }
-        assertTrue(boundsMessage, expense.right <= income.left || income.right <= expense.left)
-
-        val selected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
-        val unselected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)
-        composeRule.onNodeWithTag("income_choice").performClick().assert(selected)
-        composeRule
-            .onNodeWithTag("expense_choice")
-            .assert(unselected)
-            .performClick()
-            .assert(selected)
-        composeRule.onNodeWithTag("income_choice").assert(unselected)
     }
 }

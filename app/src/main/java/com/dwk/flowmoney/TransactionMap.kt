@@ -4,7 +4,6 @@ import android.view.ViewGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
@@ -73,9 +71,6 @@ data class MappedTransactionPlace(
 ) {
     val count: Int
         get() = transactions.size
-
-    val totalCents: Int
-        get() = transactions.sumOf { it.cents }
 }
 
 @Composable
@@ -84,6 +79,7 @@ fun TransactionMap(
     geocoder: PlaceGeocoder,
     onEdit: (Transaction) -> Unit,
     modifier: Modifier = Modifier,
+    suggestions: Map<String, String> = emptyMap(),
     onPlacesBound: (List<MappedTransactionPlace>) -> Unit = {},
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -274,8 +270,8 @@ fun TransactionMap(
     selectedPlace?.let { place ->
         PlaceTransactionSheet(
             title = placeLabel(place.city, place.state, place.country),
-            subtitle = "${place.count} · ${MoneyFormatter.formatUsd(place.totalCents)}",
             transactions = place.transactions,
+            suggestions = suggestions,
             onEdit = { transaction ->
                 selectedPlace = null
                 latestOnEdit(transaction)
@@ -287,8 +283,8 @@ fun TransactionMap(
     if (showUnmappable) {
         PlaceTransactionSheet(
             title = "Without map location",
-            subtitle = "${unmappable.size} transactions",
             transactions = unmappable,
+            suggestions = suggestions,
             onEdit = { transaction ->
                 showUnmappable = false
                 latestOnEdit(transaction)
@@ -302,32 +298,31 @@ fun TransactionMap(
 @Composable
 private fun PlaceTransactionSheet(
     title: String,
-    subtitle: String,
     transactions: List<Transaction>,
+    suggestions: Map<String, String>,
     onEdit: (Transaction) -> Unit,
     onDismiss: () -> Unit,
     testTag: String,
 ) {
     val orderedTransactions = remember(transactions) { transactions.sortedByDescending(Transaction::occurredAtEpochMillis) }
-    val amountWidth = rememberTransactionAmountWidth(orderedTransactions)
     PennyBottomSheet(onDismiss = onDismiss, title = title, scrollable = false, testTag = testTag) {
         Text(
-            subtitle,
+            "${transactions.size} ${if (transactions.size == 1) "transaction" else "transactions"}, ${flowTotals(transactions)}",
             modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
         LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).testTag("transaction_map_rows")) {
             itemsIndexed(orderedTransactions, key = { _, transaction -> transaction.id }) { index, transaction ->
-                Box(Modifier.pennyGroupedRow(index == 0, index == orderedTransactions.lastIndex).testTag("transaction_map_row")) {
-                    TransactionRow(
-                        transaction = transaction,
-                        amountWidth = amountWidth,
-                        showDate = true,
-                        badge = true,
-                        onClick = { onEdit(transaction) },
-                    )
-                }
+                TransactionRow(
+                    transaction = transaction,
+                    onClick = { onEdit(transaction) },
+                    first = index == 0,
+                    last = index == orderedTransactions.lastIndex,
+                    modifier = Modifier.testTag("transaction_map_row"),
+                    showDate = true,
+                    suggestion = suggestions[transaction.id],
+                )
             }
         }
     }

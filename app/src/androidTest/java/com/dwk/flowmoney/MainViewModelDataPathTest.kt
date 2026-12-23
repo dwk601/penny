@@ -374,10 +374,10 @@ class MainViewModelDataPathTest {
                 )
                 assertEquals(
                     mapOf("Food" to 300L, "food" to 400L, "Other" to 800L),
-                    state.categoryTotals.associate { it.category.label to it.cents },
+                    state.overview.categories.associate { it.category.label to it.cents },
                 )
                 assertEquals(listOf("Food", "food", "Other"), TransactionFilters.categories(rows))
-                state.categoryTotals.forEach { total ->
+                state.overview.categories.forEach { total ->
                     val label = total.category.label
                     val filtered = TransactionFilters.apply(rows, TransactionFilter(category = label))
                     assertEquals(total.cents, -filtered.sumOf { it.cents.toLong() })

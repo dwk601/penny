@@ -235,7 +235,7 @@ internal fun Long?.toSyncTime(): String =
 
 private val NavigationBreakpoint = 600.dp
 private val FullDockBarWidth = 270.dp
-private val DockFadeHeight = 40.dp
+private val DockFadeHeight = 16.dp
 
 /**
  * Lays out the tab dock or rail, the Add button and the snackbar around [content]. The dock hides

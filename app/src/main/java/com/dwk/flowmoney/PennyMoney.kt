@@ -395,7 +395,7 @@ internal fun PennyBudgetBar(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, contentDescription = null, Modifier.size(28.dp))
+        if (icon != null) Icon(icon, contentDescription = null, Modifier.padding(horizontal = 2.dp).size(24.dp))
         Column(Modifier.weight(1f)) {
             if (prominent) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
@@ -409,7 +409,7 @@ internal fun PennyBudgetBar(
         }
         if (!stacked) {
             if (prominent) {
-                PennyTag(status, tone, Modifier.clearAndSetSemantics {})
+                PennyTag(status, tone, Modifier.clearAndSetSemantics {}, color = colors.onSurface)
             } else {
                 BudgetFigures(amount, amountSupporting, TextAlign.End)
             }

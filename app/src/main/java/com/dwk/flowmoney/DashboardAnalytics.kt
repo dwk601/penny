@@ -260,6 +260,20 @@ internal fun Transaction.storedCategoryLabel(): String = category.toCategoryLabe
 /** The one label used by totals, filters and limits. Case and spelling stay distinct. */
 internal fun String.toCategoryLabel(): String = trim().ifEmpty { "Other" }
 
+/** The instants from the start of [startInclusive] to the start of [endExclusive]. */
+internal fun epochMillisBetween(
+    startInclusive: LocalDate,
+    endExclusive: LocalDate,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): LongRange =
+    startInclusive.atStartOfDay(zoneId).toInstant().toEpochMilli() until
+        endExclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+internal fun List<Transaction>.inMonth(month: YearMonth): List<Transaction> {
+    val instants = epochMillisBetween(month.atDay(1), month.plusMonths(1).atDay(1))
+    return filter { it.occurredAtEpochMillis in instants }
+}
+
 internal fun Transaction.localDate(zoneId: ZoneId = ZoneId.systemDefault()): LocalDate =
     Instant
         .ofEpochMilli(occurredAtEpochMillis)

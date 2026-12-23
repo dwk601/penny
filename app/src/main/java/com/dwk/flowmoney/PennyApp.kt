@@ -14,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
@@ -47,7 +48,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,11 +100,6 @@ internal enum class DataOperation(
     ResetDays("Resetting days"),
     RestoreDays("Restoring reset days"),
 }
-
-internal fun canDismissDataSheet(
-    isHiding: Boolean,
-    operation: DataOperation?,
-): Boolean = !isHiding || operation == null
 
 internal fun pickerResultOperation(
     uri: Uri?,
@@ -187,8 +182,6 @@ internal fun FlowMoneyApp(
     val showSettings = route == PennyRoute.Settings
     val editorDirty = editorDraft != originalEditorDraft
     val editorMutationBusy = persistenceBusy || viewModelMutationBusy
-    val latestEditorDirty by rememberUpdatedState(editorDirty)
-    val latestEditorMutationBusy by rememberUpdatedState(editorMutationBusy)
 
     // Loads again when a data operation ends, because a sync records a new categorization run.
     LaunchedEffect(showSettings, dataOperation == null) {
@@ -1015,7 +1008,7 @@ internal fun FlowMoneyApp(
                             )
                         DashboardTab.Activity ->
                             ActivityScreen(
-                                state = ActivityState(uiState.sortedTransactions, uiState.simpleFin.accounts, activityFilter),
+                                state = ActivityState(uiState.sortedTransactions, uiState.simpleFin.accounts, activityFilter, uiState.overview.suggestions),
                                 actions =
                                     ActivityActions(
                                         changeFilter = { activityFilter = it },
@@ -1033,7 +1026,7 @@ internal fun FlowMoneyApp(
                                         uiState.budget,
                                         uiState.suggestionHistory.expenseCategories.map { it.label },
                                     ),
-                                actions = BudgetsActions(openLimit, openCategory, openReview),
+                                actions = BudgetsActions(openLimit, openReview),
                                 contentPadding = padding,
                                 modifier = modifier,
                             )
@@ -1045,7 +1038,6 @@ internal fun FlowMoneyApp(
                                         rangeTransactions = uiState.rangeTransactions,
                                         metrics = uiState.metrics,
                                         dailySpending = uiState.dailySpending,
-                                        categoryTotals = uiState.categoryTotals,
                                         dateRange = uiState.dateRange,
                                         chartRangeMode = uiState.chartRangeMode,
                                         selectedMonth = uiState.selectedMonth,
@@ -1060,7 +1052,6 @@ internal fun FlowMoneyApp(
                                         editTransaction = ::openTransactionEditor,
                                         openReview = openReview,
                                         openCategory = openCategory,
-                                        openActivity = ::openActivity,
                                     ),
                                 contentPadding = padding,
                                 modifier = modifier,
@@ -1112,7 +1103,7 @@ internal fun FlowMoneyApp(
                     )
                 is PennyRoute.CategoryDetail ->
                     CategoryDetailScreen(
-                        state = CategoryDetailState(pushed.category, pushed.month, uiState.sortedTransactions, uiState.budget),
+                        state = CategoryDetailState(pushed.category, pushed.month, uiState.sortedTransactions, uiState.budget, uiState.overview.suggestions),
                         actions =
                             CategoryDetailActions(
                                 back = ::goBack,
@@ -1158,7 +1149,6 @@ internal fun FlowMoneyApp(
                         transaction = edited,
                         draft = editorDraft,
                         history = uiState.suggestionHistory,
-                        dirty = editorDirty,
                         busy = editorMutationBusy,
                         failure = editorFailure,
                     ),
@@ -1412,10 +1402,11 @@ private fun PennyDestinationContent(
     val rise = with(LocalDensity.current) { 18.dp.roundToPx() }
     val move = pennyMotionSpec<IntOffset>()
     val fade = pennyMotionSpec<Float>(fast = true)
+    // The old screen leaves at once, so that the two never show through each other.
     AnimatedContent(
         targetState = key,
         transitionSpec = {
-            (fadeIn(fade) + slideInVertically(move) { rise }).togetherWith(fadeOut(fade))
+            (fadeIn(fade) + slideInVertically(move) { rise }).togetherWith(fadeOut(snap()))
         },
         label = "destination",
     ) { destination ->

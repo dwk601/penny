@@ -35,6 +35,8 @@ internal data class ActivityState(
     val transactions: List<Transaction>,
     val accounts: List<SimpleFinAccountEntity>,
     val filter: TransactionFilter,
+    /** Proposed categories of unreviewed rows by transaction ID. */
+    val suggestions: Map<String, String> = emptyMap(),
 )
 
 internal data class ActivityActions(
@@ -53,7 +55,6 @@ internal data class BudgetsState(
 
 internal data class BudgetsActions(
     val openLimit: (BudgetTarget) -> Unit = {},
-    val openCategory: (CategoryKey, YearMonth) -> Unit = { _, _ -> },
     val openReview: () -> Unit = {},
 )
 
@@ -77,7 +78,6 @@ internal data class InsightsState(
     val rangeTransactions: List<Transaction>,
     val metrics: DashboardMetrics,
     val dailySpending: List<DailySpend>,
-    val categoryTotals: List<CategoryTotal>,
     val dateRange: DashboardDateRange,
     val chartRangeMode: ChartRangeMode,
     val selectedMonth: YearMonth,
@@ -93,7 +93,6 @@ internal data class InsightsActions(
     val addTransaction: (() -> Unit)? = null,
     val openReview: () -> Unit = {},
     val openCategory: (CategoryKey, YearMonth) -> Unit = { _, _ -> },
-    val openActivity: (TransactionFilter) -> Unit = {},
 )
 
 internal data class CategoryDetailState(
@@ -102,6 +101,8 @@ internal data class CategoryDetailState(
     /** All transactions, newest first. */
     val transactions: List<Transaction>,
     val budget: BudgetSnapshot,
+    /** Proposed categories of unreviewed rows by transaction ID. */
+    val suggestions: Map<String, String> = emptyMap(),
 )
 
 internal data class CategoryDetailActions(
@@ -138,7 +139,6 @@ internal data class EditorState(
     val transaction: Transaction?,
     val draft: EditorDraft,
     val history: TransactionSuggestionHistory,
-    val dirty: Boolean,
     val busy: Boolean,
     /** A save or delete that failed while the editor covers the app. */
     val failure: String? = null,

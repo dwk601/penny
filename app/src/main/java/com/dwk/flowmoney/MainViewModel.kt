@@ -50,7 +50,6 @@ data class MainUiState(
     val selectedMonth: YearMonth = YearMonth.now(),
     val availableMonths: List<YearMonth> = listOf(YearMonth.now()),
     val dailySpending: List<DailySpend> = emptyList(),
-    val categoryTotals: List<CategoryTotal> = emptyList(),
     val suggestionHistory: TransactionSuggestionHistory = TransactionSuggestionHistory.Empty,
     val overview: OverviewSnapshot = ReportingIndex(sortedTransactions).overview(selectedMonth, LocalDate.now()),
     val budget: BudgetSnapshot =
@@ -186,7 +185,6 @@ class MainViewModel(
                 selectedMonth = month,
                 availableMonths = availableMonths,
                 dailySpending = DashboardAnalytics.dailySpending(ranged, range, day.zone),
-                categoryTotals = DashboardAnalytics.categoryTotals(ranged, limit = Int.MAX_VALUE),
                 suggestionHistory = snapshot.suggestionHistory,
                 overview = index.overview(month, today),
                 budget = budget,

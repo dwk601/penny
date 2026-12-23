@@ -176,7 +176,7 @@ class InsightsUiTest {
         list.performScrollToNode(hasTestTag(SELECTED_BUCKET))
         composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
         list.performScrollToNode(hasTestTag("insight_transaction_trip"))
-        composeRule.onNode(hasText("Jul 8 · posted Jul 10") and hasAnyAncestor(hasTestTag("insight_transaction_trip")), useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText("Jul 8, posted Jul 10", substring = true) and hasAnyAncestor(hasTestTag("insight_transaction_trip")), useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("transaction_repeat_trip", useUnmergedTree = true).assertExists()
         list.performScrollToNode(hasTestTag("insight_bucket_category_travel"))
         composeRule.onNodeWithTag("insight_bucket_category_travel").performClick().assertIsSelected()
@@ -348,7 +348,7 @@ class InsightsUiTest {
         composeRule.onNodeWithTag("transaction_day_spent_$DAY").assert(hasText("\$17.50 spent"))
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_tx-transfer"))
         composeRule.onNodeWithTag("transaction_content_tx-transfer")
-            .assert(hasContentDescription("Transfer", substring = true))
+            .assert(hasContentDescription("Account transfer, transfer out \$20.00", substring = true))
     }
 
     private fun setScreen(
@@ -406,7 +406,6 @@ class InsightsUiTest {
             selectedMonth = YearMonth.of(2026, 7),
             availableMonths = listOf(YearMonth.of(2026, 7)),
             dailySpending = monthDailySpending(DAY to 1_250L),
-            categoryTotals = listOf(CategoryTotal(CategoryKey.Named("Food"), 1_250)),
         )
     }
 
@@ -454,7 +453,6 @@ class InsightsUiTest {
             selectedMonth = YearMonth.of(2026, 7),
             availableMonths = listOf(YearMonth.of(2026, 7)),
             dailySpending = monthDailySpending(DAY to 1_750L),
-            categoryTotals = DashboardAnalytics.categoryTotals(transactions),
             pendingReviewSummary = DashboardAnalytics.unreviewedSpendingSummary(transactions),
         )
     }
@@ -481,7 +479,6 @@ class InsightsUiTest {
             selectedMonth = YearMonth.of(2026, 7),
             availableMonths = listOf(YearMonth.of(2026, 7)),
             dailySpending = monthDailySpending(DAY to 3_000L),
-            categoryTotals = listOf(CategoryTotal(CategoryKey.Named("Food"), 3_000)),
         )
     }
 

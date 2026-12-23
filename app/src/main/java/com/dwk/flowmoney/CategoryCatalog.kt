@@ -8,11 +8,6 @@ data class CategoryOption(
     val isUsed: Boolean = usageCount > 0
 }
 
-data class CategoryPickerOptions(
-    val visible: List<CategoryOption>,
-    val hiddenCount: Int,
-)
-
 object CategoryCatalog {
     val expenseCategories = listOf(
         "Food",
@@ -108,43 +103,6 @@ object CategoryCatalog {
                 .thenByDescending { it.lastUsedEpochMillis ?: Long.MIN_VALUE }
                 .thenBy { baseOrder[it.label] ?: Int.MAX_VALUE }
                 .thenBy { it.label },
-        )
-    }
-
-    fun pickerOptions(
-        transactions: List<Transaction>,
-        isExpense: Boolean,
-        selectedCategory: String,
-        expanded: Boolean,
-        collapsedLimit: Int = 8,
-    ): CategoryPickerOptions {
-        return pickerOptions(
-            ranked = rankedCategories(transactions = transactions, isExpense = isExpense),
-            selectedCategory = selectedCategory,
-            expanded = expanded,
-            collapsedLimit = collapsedLimit,
-        )
-    }
-
-    fun pickerOptions(
-        ranked: List<CategoryOption>,
-        selectedCategory: String,
-        expanded: Boolean,
-        collapsedLimit: Int = 8,
-    ): CategoryPickerOptions {
-        if (expanded || ranked.size <= collapsedLimit) {
-            return CategoryPickerOptions(visible = ranked, hiddenCount = 0)
-        }
-
-        val visible = ranked.take(collapsedLimit).toMutableList()
-        val selected = ranked.firstOrNull { it.label == selectedCategory.trim() }
-        if (selected != null && selected !in visible) {
-            visible[visible.lastIndex] = selected
-        }
-
-        return CategoryPickerOptions(
-            visible = visible,
-            hiddenCount = ranked.size - visible.size,
         )
     }
 

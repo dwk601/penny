@@ -97,7 +97,7 @@ class MainViewModelDashboardAnalyticsTest {
                             CategoryTotal(category = CategoryKey.Uncategorized, cents = 900),
                             CategoryTotal(category = CategoryKey.Named("Food"), cents = 100),
                         ),
-                        initial.categoryTotals,
+                        initial.overview.categories,
                     )
                     assertEquals(
                         UnreviewedSpendingSummary(spentCents = 900, transactionCount = 1),
@@ -116,7 +116,7 @@ class MainViewModelDashboardAnalyticsTest {
                         viewModel.uiState.first {
                             !it.isLoading &&
                                 it.pendingReviewSummary.transactionCount == 0 &&
-                                it.categoryTotals.firstOrNull()?.category == CategoryKey.Named("Travel")
+                                it.overview.categories.firstOrNull()?.category == CategoryKey.Named("Travel")
                         }
 
                     assertEquals(initial.metrics, updated.metrics)
@@ -127,7 +127,7 @@ class MainViewModelDashboardAnalyticsTest {
                             CategoryTotal(category = CategoryKey.Named("Travel"), cents = 900),
                             CategoryTotal(category = CategoryKey.Named("Food"), cents = 100),
                         ),
-                        updated.categoryTotals,
+                        updated.overview.categories,
                     )
                     assertEquals(
                         UnreviewedSpendingSummary(spentCents = 0, transactionCount = 0),
@@ -196,14 +196,14 @@ class MainViewModelDashboardAnalyticsTest {
             val vm = ViewModelProvider(store, MainViewModel.Factory(FakeGateway(rows), SimpleFinSyncRepository(context), MutableStateFlow(emptyList())))[MainViewModel::class.java]
             try {
                 vm.reportInitializationComplete()
-                val initial = vm.uiState.first { !it.isLoading && it.categoryTotals.size == 6 }
+                val initial = vm.uiState.first { !it.isLoading && it.overview.categories.size == 6 }
                 assertEquals(2100L, initial.metrics.spentCents)
-                assertEquals(initial.metrics.spentCents, initial.categoryTotals.sumOf { it.cents })
-                assertTrue(initial.categoryTotals.any { it.category == CategoryKey.Uncategorized && it.cents == 600L })
+                assertEquals(initial.metrics.spentCents, initial.overview.categories.sumOf { it.cents })
+                assertTrue(initial.overview.categories.any { it.category == CategoryKey.Uncategorized && it.cents == 600L })
                 rows.value = rows.value.map { if (it.id == "pending") it.copy(reviewedAtEpochMillis = 2) else it }
-                val corrected = vm.uiState.first { it.categoryTotals.any { total -> total.category == CategoryKey.Named("Groceries") } }
-                assertEquals(6, corrected.categoryTotals.size)
-                assertEquals(corrected.metrics.spentCents, corrected.categoryTotals.sumOf { it.cents })
+                val corrected = vm.uiState.first { it.overview.categories.any { total -> total.category == CategoryKey.Named("Groceries") } }
+                assertEquals(6, corrected.overview.categories.size)
+                assertEquals(corrected.metrics.spentCents, corrected.overview.categories.sumOf { it.cents })
                 assertEquals(2100L, corrected.metrics.spentCents)
                 assertEquals(0, corrected.pendingReviewSummary.transactionCount)
             } finally {

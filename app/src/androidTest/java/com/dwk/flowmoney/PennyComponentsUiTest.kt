@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
@@ -101,6 +102,34 @@ class PennyComponentsUiTest {
         composeRule.onNodeWithTag("segment-2").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithText("$12,345.67 over", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("bar").assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+    }
+
+    @Test
+    fun segmentedChoiceKeepsRadioSemanticsAndTargetsAtCompactLargeText() {
+        var selected by mutableStateOf(1)
+        val clicks = mutableListOf<Int>()
+        compactLargeText(dark = false) {
+            PennySegmentedControl(listOf("Expense", "Income"), selected, onSelect = { clicks += it; selected = it })
+        }
+        assertTrue(composeRule.onNodeWithTag("segment").fetchSemanticsNode().config.contains(SemanticsProperties.SelectableGroup))
+        val group = composeRule.onNodeWithTag("segment").getUnclippedBoundsInRoot()
+        val options = listOf("segment-0", "segment-1").map { tag ->
+            composeRule.onNodeWithTag(tag)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assertHeightIsAtLeast(48.dp)
+                .assertWidthIsAtLeast(48.dp)
+                .getUnclippedBoundsInRoot()
+        }
+        assertTrue("$options in $group", options[0].left >= group.left && options[0].right <= options[1].left && options[1].right <= group.right)
+        fun assertSelected(index: Int) = repeat(2) {
+            composeRule.onNodeWithTag("segment-$it").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, it == index))
+        }
+        assertSelected(1)
+        composeRule.onNodeWithTag("segment-0").performClick()
+        assertSelected(0)
+        composeRule.onNodeWithTag("segment-1").performClick()
+        assertSelected(1)
+        composeRule.runOnIdle { assertEquals(listOf(0, 1), clicks) }
     }
 
     @Test

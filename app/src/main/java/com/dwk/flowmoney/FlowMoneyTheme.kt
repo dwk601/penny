@@ -2,7 +2,6 @@ package com.dwk.flowmoney
 
 import android.app.Activity
 import android.provider.Settings
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
@@ -42,14 +41,6 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 internal object PennyMotion {
-    const val DurationShort = 150
-    const val DurationMedium = 250
-    const val DurationLong = 300
-
-    val StandardEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    val StandardAccelerateEasing: Easing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
-    val StandardDecelerateEasing: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
-
     const val DurationSpring = 500
     const val DurationSpringFast = 400
 

@@ -17,6 +17,7 @@ import android.widget.TextView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -397,8 +398,8 @@ class PennyWidgetIntentTest {
     @Test
     fun widgetDestinationsUseDistinctExplicitImmutableIntents() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val overview = PennyWidgetProvider.overviewIntent(context)
-        val add = PennyWidgetProvider.addTransactionIntent(context)
+        val overview = PennyWidgetProvider.destinationIntent(context, PennyDestination.Home)
+        val add = PennyWidgetProvider.destinationIntent(context, PennyDestination.AddTransaction())
         val expectedFlags =
             Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -536,7 +537,7 @@ class PennyWidgetIntentTest {
         val sqlDatabase = database.openHelper.writableDatabase
         sqlDatabase.beginTransaction()
         var transactionOpen = true
-        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.addTransactionIntent(context))
+        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.destinationIntent(context, PennyDestination.AddTransaction()))
 
         try {
             composeRule.waitUntil(10_000) {
@@ -554,15 +555,13 @@ class PennyWidgetIntentTest {
                 }.isSuccess
             }
             composeRule.onNodeWithTag("category_chip_travel").assertIsSelected()
-            composeRule.onNodeWithTag("quick_details").performClick()
             composeRule.onNodeWithTag("merchant_field").performScrollTo().assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
             )
             composeRule.onNodeWithTag("category_chip_travel").performScrollTo().assertIsSelected()
-            composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("amount_display"))
-            composeRule.onNodeWithTag("amount_display").assertTextContains("-\$0.00")
+            composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$0.00")
             composeRule.onNodeWithTag("save_transaction_button").performClick()
-            composeRule.onNodeWithText("Enter an amount").assertIsDisplayed()
+            composeRule.onNodeWithText("Enter an amount above \$0").assertIsDisplayed()
             assertTrue(runBlocking { database.transactionDao().getAll() }.size == 1)
         } finally {
             if (transactionOpen) sqlDatabase.endTransaction()
@@ -582,12 +581,11 @@ class PennyWidgetIntentTest {
             .clear()
             .putBoolean("room_migrated", true)
             .commit()
-        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.addTransactionIntent(context))
+        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.destinationIntent(context, PennyDestination.AddTransaction()))
 
         try {
             composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
             composeRule.onNodeWithTag("amount_key_1").performClick()
-            composeRule.onNodeWithTag("quick_details").performClick()
             composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Restored widget draft")
             composeRule.onNodeWithTag("merchant_field").assertTextContains("Restored widget draft")
 
@@ -606,7 +604,7 @@ class PennyWidgetIntentTest {
             composeRule.onNodeWithText("Discard changes?").assertDoesNotExist()
 
             scenario.onActivity { activity ->
-                activity.onNewIntent(PennyWidgetProvider.addTransactionIntent(activity))
+                activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.AddTransaction()))
             }
             composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
             composeRule.onNodeWithText("Keep editing").performClick()
@@ -628,7 +626,7 @@ class PennyWidgetIntentTest {
             .clear()
             .putBoolean("room_migrated", true)
             .commit()
-        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.overviewIntent(context))
+        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.destinationIntent(context, PennyDestination.Home))
 
         try {
             composeRule.onNodeWithTag("tab_activity").performClick().assertIsSelected()
@@ -641,7 +639,7 @@ class PennyWidgetIntentTest {
 
             composeRule.onNodeWithTag("tab_activity").assertIsSelected()
             scenario.onActivity { activity ->
-                activity.onNewIntent(PennyWidgetProvider.overviewIntent(activity))
+                activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.Home))
             }
             composeRule.onNodeWithTag("tab_home").assertIsSelected()
         } finally {
@@ -665,35 +663,32 @@ class PennyWidgetIntentTest {
 
         composeRule.onNodeWithTag("tab_activity").performClick().assertIsSelected()
         scenario.onActivity { activity ->
-            activity.onNewIntent(PennyWidgetProvider.overviewIntent(activity))
+            activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.Home))
         }
         composeRule.onNodeWithTag("tab_home").assertIsSelected()
         scenario.onActivity { activity ->
-            activity.onNewIntent(PennyWidgetProvider.addTransactionIntent(activity))
+            activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.AddTransaction()))
         }
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
         composeRule.onNodeWithTag("amount_key_1").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Dirty widget draft")
 
         scenario.onActivity { activity ->
-            activity.onNewIntent(PennyWidgetProvider.addTransactionIntent(activity))
+            activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.AddTransaction()))
         }
         composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
         composeRule.onNodeWithText("Keep editing").performClick()
         composeRule.onNodeWithTag("merchant_field").assertTextContains("Dirty widget draft")
 
         scenario.onActivity { activity ->
-            activity.onNewIntent(PennyWidgetProvider.addTransactionIntent(activity))
+            activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.AddTransaction()))
         }
         composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
         composeRule.onNodeWithText("Discard").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
         )
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("amount_display"))
-        composeRule.onNodeWithTag("amount_display").assertTextContains("-$0.00")
+        composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount $0.00")
         scenario.onActivity { it.finishAndRemoveTask() }
     }
 

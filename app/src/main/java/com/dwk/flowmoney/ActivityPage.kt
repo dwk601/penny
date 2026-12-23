@@ -4,7 +4,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -39,7 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -52,6 +49,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -64,9 +63,18 @@ internal data class TransactionDayGroup(
     val receivedCents: Long,
 )
 
-internal fun transactionDayGroups(transactions: List<Transaction>): List<TransactionDayGroup> =
-    transactions
-        .groupBy { it.occurredAtDateTime().toLocalDate() }
+internal fun transactionDayGroups(transactions: List<Transaction>): List<TransactionDayGroup> {
+    // Neighbours usually share a day, so its bounds save a calendar conversion per row.
+    var date = LocalDate.MIN
+    var instants = LongRange.EMPTY
+    return transactions
+        .groupBy {
+            if (it.occurredAtEpochMillis !in instants) {
+                date = it.localDate()
+                instants = epochMillisBetween(date, date.plusDays(1))
+            }
+            date
+        }
         .map { (date, dayTransactions) ->
             val metrics = DashboardAnalytics.metrics(dayTransactions)
             TransactionDayGroup(
@@ -76,16 +84,7 @@ internal fun transactionDayGroups(transactions: List<Transaction>): List<Transac
                 receivedCents = metrics.incomeCents,
             )
         }
-
-/** The shape of one row in a lazy list's group; [first] and [last] mark the group's ends. */
-@Composable
-internal fun Modifier.pennyGroupedRow(
-    first: Boolean,
-    last: Boolean,
-): Modifier =
-    padding(top = if (first) 0.dp else 3.dp)
-        .clip(pennyRowShape(remember { MutableInteractionSource() }, first, last))
-
+}
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ActivityScreen(
@@ -101,18 +100,24 @@ internal fun ActivityScreen(
     var viewMode by rememberSaveable { mutableStateOf(TransactionViewMode.List) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val options = rememberFilterOptions(state)
+    val options by remember(transactions, state.accounts) { lazy { filterOptions(state) } }
     val geocoder =
         remember(context) {
             PlaceGeocoder(dao = FlowMoneyDatabase.get(context).placeGeocodeDao(), context = context)
         }
-    val filtered = remember(transactions, filter) { TransactionFilters.apply(transactions, filter) }
+    val searchTexts = remember(transactions) { TransactionSearchTexts(transactions) }
+    val filtered =
+        remember(transactions, filter) { TransactionFilters.apply(transactions, filter, searchTexts = searchTexts) }
     val dayGroups = remember(filtered) { transactionDayGroups(filtered) }
-    val amountWidth = rememberTransactionAmountWidth(filtered)
-    val chips = activeFilterChips(filter, options)
+    val chips = activeFilterChips(filter, state.accounts)
     val filterCount = activeFilterCount(filter)
 
-    LaunchedEffect(filter, options) {
+    LaunchedEffect(searchTexts) {
+        // Ready before the first keystroke.
+        if (transactions.isNotEmpty()) withContext(Dispatchers.Default) { searchTexts[0] }
+    }
+    LaunchedEffect(filter, transactions, state.accounts) {
+        if (!filter.hasDataOption) return@LaunchedEffect
         // Options disappear with their last transaction; a filter on one would be stuck.
         val pruned =
             filter.copy(
@@ -174,6 +179,7 @@ internal fun ActivityScreen(
                             transactions = filtered,
                             geocoder = geocoder,
                             onEdit = actions.editTransaction,
+                            suggestions = state.suggestions,
                             modifier =
                                 Modifier
                                     .padding(top = 8.dp)
@@ -206,9 +212,9 @@ internal fun ActivityScreen(
                                 transaction = transaction,
                                 onEdit = { actions.editTransaction(transaction) },
                                 onDelete = { actions.deleteTransaction(transaction) },
-                                amountWidth = amountWidth,
-                                modifier = Modifier.pennyGroupedRow(index == 0, index == group.transactions.lastIndex),
-                                badge = true,
+                                first = index == 0,
+                                last = index == group.transactions.lastIndex,
+                                suggestion = state.suggestions[transaction.id],
                             )
                         }
                     }
@@ -238,20 +244,22 @@ private data class FilterOptions(
     val countries: List<String>,
 )
 
-@Composable
-private fun rememberFilterOptions(state: ActivityState): FilterOptions =
-    remember(state.transactions, state.accounts) {
-        val rows = state.transactions
-        FilterOptions(
-            months = rows.map { YearMonth.from(it.localDate()) }.distinct().sortedDescending(),
-            categories = TransactionFilters.rankedCategories(rows),
-            hasUncategorized = rows.any { it.reportingSpendingCategory() == CategoryKey.Uncategorized },
-            accounts = TransactionFilters.accountOptions(state.accounts),
-            cities = TransactionFilters.cityOptions(rows),
-            states = TransactionFilters.stateOptions(rows),
-            countries = TransactionFilters.countryOptions(rows),
-        )
-    }
+private fun filterOptions(state: ActivityState): FilterOptions {
+    val rows = state.transactions
+    return FilterOptions(
+        months = transactionDayGroups(rows).map { YearMonth.from(it.date) }.distinct().sortedDescending(),
+        categories = TransactionFilters.rankedCategories(rows),
+        hasUncategorized = rows.any { it.reportingSpendingCategory() == CategoryKey.Uncategorized },
+        accounts = TransactionFilters.accountOptions(state.accounts),
+        cities = TransactionFilters.cityOptions(rows),
+        states = TransactionFilters.stateOptions(rows),
+        countries = TransactionFilters.countryOptions(rows),
+    )
+}
+
+/** Whether the filter names something that only exists while a transaction or account has it. */
+private val TransactionFilter.hasDataOption: Boolean
+    get() = uncategorized || listOf(category, accountKey, city, state, country).any { it != null }
 
 private class ActiveFilterChip(
     val id: String,
@@ -261,7 +269,7 @@ private class ActiveFilterChip(
 
 private fun activeFilterChips(
     filter: TransactionFilter,
-    options: FilterOptions,
+    accounts: List<SimpleFinAccountEntity>,
 ): List<ActiveFilterChip> =
     listOfNotNull(
         filter.type.takeIf { it != TransactionTypeFilter.All }?.let { type ->
@@ -281,7 +289,7 @@ private fun activeFilterChips(
         filter.source.takeIf { it != TransactionSourceFilter.All }?.let { source ->
             ActiveFilterChip("source", source.label) { it.copy(source = TransactionSourceFilter.All) }
         },
-        options.accounts.firstOrNull { it.accountKey == filter.accountKey }?.let { account ->
+        TransactionFilters.accountOptions(accounts).firstOrNull { it.accountKey == filter.accountKey }?.let { account ->
             ActiveFilterChip("account", account.label) { it.copy(accountKey = null) }
         },
         filter.city?.let { city -> ActiveFilterChip("city", city) { it.copy(city = null) } },
@@ -649,13 +657,17 @@ private fun ActiveFilterChips(
     }
 }
 
+/** "$12.00 spent", with the income if there is any; transfers count as neither. */
+internal fun flowTotals(transactions: List<Transaction>): String {
+    val metrics = DashboardAnalytics.metrics(transactions)
+    return "${MoneyFormatter.formatUsd(metrics.spentCents)} spent" +
+        if (metrics.incomeCents > 0) ", ${MoneyFormatter.formatUsd(metrics.incomeCents)} income" else ""
+}
+
 @Composable
 private fun FoundSummary(filtered: List<Transaction>) {
-    val metrics = remember(filtered) { DashboardAnalytics.metrics(filtered) }
     Text(
-        text =
-            "${filtered.size} found, ${MoneyFormatter.formatUsd(metrics.spentCents)} spent" +
-                if (metrics.incomeCents > 0) ", ${MoneyFormatter.formatUsd(metrics.incomeCents)} income" else "",
+        text = remember(filtered) { "${filtered.size} found, ${flowTotals(filtered)}" },
         modifier =
             Modifier
                 .padding(start = 4.dp, top = 12.dp)
@@ -716,58 +728,6 @@ private fun ActivityDayHeader(group: TransactionDayGroup) {
     }
 }
 
-/** The review queue's day header. */
-@Composable
-@OptIn(ExperimentalLayoutApi::class)
-internal fun TransactionDayHeader(group: TransactionDayGroup) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .testTag("transaction_day_header_${group.date}"),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = group.date.format(DayHeaderFormatter),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (group.spentCents != 0L || group.receivedCents != 0L) FlowRow(
-                modifier = Modifier.testTag("transaction_day_totals_${group.date}"),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (group.spentCents != 0L) Text(
-                    text = "Spent ${MoneyFormatter.formatUsd(group.spentCents)}",
-                    color = LocalFinanceColors.current.expense,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.testTag("transaction_day_spent_${group.date}"),
-                )
-                if (group.receivedCents != 0L) Text(
-                    text = "Received ${MoneyFormatter.formatUsd(group.receivedCents)}",
-                    color = LocalFinanceColors.current.income,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.testTag("transaction_day_received_${group.date}"),
-                )
-            }
-        }
-    }
-}
-
-private fun dayName(
-    date: LocalDate,
-    today: LocalDate = LocalDate.now(),
-): String =
-    when (date) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> date.format(if (date.year == today.year) DayFormatter else DayWithYearFormatter)
-    }
-
 @Composable
 private fun NoTransactions(
     onAdd: (() -> Unit)?,
@@ -797,9 +757,6 @@ private fun NoTransactions(
     }
 }
 
-private val DayHeaderFormatter = DateTimeFormatter.ofPattern("EEEE, MMM d")
-private val DayFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
-private val DayWithYearFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
 
 /** "Dec", or "Dec 2025" for another year. */
 internal fun monthChipLabel(

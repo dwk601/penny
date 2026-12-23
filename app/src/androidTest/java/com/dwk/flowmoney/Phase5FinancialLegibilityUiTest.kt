@@ -15,11 +15,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
@@ -67,51 +68,40 @@ class Phase5FinancialLegibilityUiTest {
             state = MainUiState(isLoading = false, sortedTransactions = listOf(transaction)),
         )
 
-        assertTextContained("-\$12,345,678.90", "transaction_content_long-amount")
+        assertTextContained("\$12,345,678.90", "transaction_content_long-amount")
     }
 
     @Test
-    fun compactLargeTextKeepsFourInsightLegendAmountsExactAndContained() {
+    fun compactLargeTextKeepsEveryInsightCategoryAmountExactAndContained() {
         val totals = listOf(
-            CategoryTotal(CategoryKey.Named("Automotive Maintenance and Emergency Repairs"), 1_234_567_890),
-            CategoryTotal(CategoryKey.Named("Housing"), 987_654_321),
-            CategoryTotal(CategoryKey.Named("Travel"), 765_432_109),
-            CategoryTotal(CategoryKey.Named("Food"), 543_210_987),
+            "Automotive Maintenance and Emergency Repairs" to 1_234_567_890,
+            "Housing" to 987_654_321,
+            "Travel" to 765_432_109,
+            "Food" to 543_210_987,
+            "Coffee" to 1_234_567,
         )
+        val day = LocalDate.of(2026, 7, 10)
+        val rows = totals.map { (category, cents) ->
+            transaction(id = category, cents = -cents).copy(
+                category = category,
+                occurredAtEpochMillis = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            )
+        }
         setScreen(
             tab = DashboardTab.Insights,
-            state = MainUiState(
-                isLoading = false,
-                metrics = DashboardMetrics(totals.sumOf { it.cents }, 0, totals.size),
-                dailySpending = listOf(DailySpend(LocalDate.of(2026, 7, 10), totals.sumOf { it.cents })),
-                categoryTotals = totals,
-            ),
+            state = MainUiState(isLoading = false, sortedTransactions = rows, selectedMonth = YearMonth.from(day)),
         )
 
-        listOf(
-            "\$12,345,678.90" to "insight_category_automotivemaintenanceandemergencyrepairs",
-            "\$9,876,543.21" to "insight_category_housing",
-            "\$7,654,321.09" to "insight_category_travel",
-            "\$5,432,109.87" to "insight_category_food",
-        ).forEach { (amount, itemTag) -> assertTextContained(amount, itemTag) }
-    }
-
-    @Test fun expandedInsightLegendAmountsHaveNoTextOverflow() {
-        val totals = listOf(
-            CategoryTotal(CategoryKey.Named("Food"), 123_456_789), CategoryTotal(CategoryKey.Named("Housing"), 98_765_432),
-            CategoryTotal(CategoryKey.Named("Travel"), 76_543_210), CategoryTotal(CategoryKey.Named("Bills"), 54_321_098),
-            CategoryTotal(CategoryKey.Named("Other"), 12_345_678), CategoryTotal(CategoryKey.Named("Coffee"), 1_234_567),
-        )
-        setScreen(DashboardTab.Insights, MainUiState(isLoading = false, metrics = DashboardMetrics(totals.sumOf { it.cents }, 0, totals.size), dailySpending = listOf(DailySpend(LocalDate.of(2026, 7, 10), totals.sumOf { it.cents })), categoryTotals = totals))
-        composeRule.onNodeWithTag("insight_categories_expand").performScrollTo().performClick()
-        totals.forEach { total ->
-            val tag = "insight_category_${total.category.label.lowercase()}"
-            val amount = MoneyFormatter.formatUsd(total.cents)
+        totals.forEach { (category, cents) ->
+            val tag = "insight_category_${category.toCategoryChipTagSuffix()}"
+            val amount = MoneyFormatter.formatUsd(cents)
+            composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag(tag))
             assertTextContained(amount, tag)
             val layouts = mutableListOf<TextLayoutResult>()
             composeRule.onNode(hasText(amount) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertFalse("$amount overflow: ${layouts.single()}", layouts.single().hasVisualOverflow)
+            val layout = layouts.single()
+            assertTrue("$amount overflow: $layout", !layout.didOverflowHeight && layout.getLineRight(0) - layout.getLineLeft(0) <= layout.size.width + 1f)
             assertFalse(layouts.single().isLineEllipsized(0))
         }
     }

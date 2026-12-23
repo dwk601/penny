@@ -12,8 +12,9 @@ data class OverviewSnapshot(
     val review: List<Transaction>,
     /** Learned or provider-stored categories only; a review row without one is absent. */
     val suggestions: Map<String, String>,
-    val transactionCount: Int = 0,
     val hasTransfers: Boolean = false,
+    /** The month's spending by category through the same day as [spending], largest first. */
+    val categories: List<CategoryTotal> = emptyList(),
 ) {
     val spentCents get() = spending.lastOrNull() ?: 0L
     val netCents get() = incomeCents - spentCents
@@ -25,7 +26,6 @@ internal class ReportingIndex(
     val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     private class Day {
-        var count = 0
         var hasTransfers = false
         var spending = 0L
         var income = 0L
@@ -58,7 +58,6 @@ internal class ReportingIndex(
                 day.hasTransfers = true
                 continue
             }
-            day.count++
             if (row.reviewedAtEpochMillis != null && row.category.isNotBlank()) merchantKey(row)?.let { key ->
                 val category = row.storedCategoryLabel()
                 val existing = categories.putIfAbsent(key, category)
@@ -101,14 +100,12 @@ internal class ReportingIndex(
         val last = if (current) today.dayOfMonth else month.lengthOfMonth()
         val priorLast = if (current) minOf(last, previous.lengthOfMonth()) else previous.lengthOfMonth()
         var income = 0L
-        var count = 0
         var transfers = false
         var spent = 0L
         var baseline = 0L
         var hasBaseline = false
         val spending = List(last) { index ->
             days[month.atDay(index + 1)]?.let {
-                count += it.count
                 transfers = transfers || it.hasTransfers
                 income += it.income
                 spent += it.spending
@@ -122,6 +119,16 @@ internal class ReportingIndex(
             }
             baseline
         }
-        return OverviewSnapshot(spending, if (hasBaseline) prior else emptyList(), income, recent, review, suggestions, count, transfers)
+        val counted = DashboardDateRange(month.atDay(1), month.atDay(last).plusDays(1), "")
+        return OverviewSnapshot(
+            spending = spending,
+            previous = if (hasBaseline) prior else emptyList(),
+            incomeCents = income,
+            recent = recent,
+            review = review,
+            suggestions = suggestions,
+            hasTransfers = transfers,
+            categories = DashboardAnalytics.categoryTotals(range(counted), limit = Int.MAX_VALUE),
+        )
     }
 }

@@ -38,15 +38,12 @@ internal fun CategoryDetailScreen(
     val today = state.budget.today
     val rows =
         remember(state.transactions, category, month) {
-            state.transactions.filter {
-                it.reportingSpendingCategory() == category && YearMonth.from(it.localDate()) == month
-            }
+            state.transactions.inMonth(month).filter { it.reportingSpendingCategory() == category }
         }
     val spent = remember(rows, today) { rows.filter { it.localDate() <= today }.sumOf { -it.cents.toLong() } }
     val previousSpent =
         remember(state.transactions, category, month, today) { previousSpent(state.transactions, category, month, today) }
     val monthName = month.format(if (month.year == today.year) detailMonthLabel else detailMonthYearLabel)
-    val amountWidth = rememberTransactionAmountWidth(rows)
 
     Column(
         modifier.fillMaxSize().padding(contentPadding),
@@ -123,10 +120,10 @@ internal fun CategoryDetailScreen(
                     transaction = row,
                     onEdit = { actions.editTransaction(row) },
                     onDelete = { actions.deleteTransaction(row) },
-                    amountWidth = amountWidth,
+                    first = index == 0,
+                    last = index == rows.lastIndex,
                     showDate = true,
-                    modifier = Modifier.pennyGroupedRow(index == 0, index == rows.lastIndex),
-                    badge = true,
+                    suggestion = state.suggestions[row.id],
                 )
             }
         }
@@ -142,7 +139,7 @@ private fun previousSpent(
 ): Long? {
     if (category == CategoryKey.Uncategorized) return null
     val previous = month.minusMonths(1)
-    val rows = transactions.filter { YearMonth.from(it.localDate()) == previous }
+    val rows = transactions.inMonth(previous)
     if (rows.isEmpty()) return null
     val lastDay = if (month == YearMonth.from(today)) today.dayOfMonth else previous.lengthOfMonth()
     return rows

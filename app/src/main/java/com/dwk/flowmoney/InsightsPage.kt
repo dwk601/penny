@@ -81,13 +81,6 @@ internal fun InsightsScreen(
 ) {
     val month = state.selectedMonth
     val today = LocalDate.now()
-    val categoryTotals =
-        remember(state.transactions, month, today) {
-            DashboardAnalytics.categoryTotals(
-                state.transactions.filter { it.localDate().let { date -> YearMonth.from(date) == month && date <= today } },
-                limit = Int.MAX_VALUE,
-            )
-        }
     var bucketKey by remember(state.dateRange, state.chartRangeMode) { mutableStateOf<String?>(null) }
     var bucketCategory by remember(bucketKey) { mutableStateOf<CategoryKey?>(null) }
     val buckets =
@@ -108,7 +101,6 @@ internal fun InsightsScreen(
             }
         }
     val shownRows = bucketRows.filter { bucketCategory == null || it.reportingSpendingCategory() == bucketCategory }
-    val amountWidth = rememberTransactionAmountWidth(shownRows)
 
     Box(modifier = modifier.padding(contentPadding)) {
         LazyColumn(
@@ -122,7 +114,7 @@ internal fun InsightsScreen(
         ) {
             item { PennyPageTitle("Insights") }
             item { MonthSelector(month, state.availableMonths, actions.selectMonth) }
-            monthReport(state, actions, categoryTotals, today)
+            monthReport(state, actions, today)
             if (state.transactions.isNotEmpty()) {
                 if (state.overview.spentCents > 0 || state.overview.previous.isNotEmpty()) {
                     item { PennySectionHeader("Day by day") }
@@ -145,14 +137,12 @@ internal fun InsightsScreen(
                     itemsIndexed(shownRows, key = { _, row -> "insight_${row.id}" }) { index, transaction ->
                         TransactionRow(
                             transaction = transaction,
-                            amountWidth = amountWidth,
                             onClick = { actions.editTransaction(transaction) },
-                            modifier =
-                                Modifier
-                                    .pennyGroupedRow(index == 0, index == shownRows.lastIndex)
-                                    .testTag("insight_transaction_${transaction.id}"),
+                            first = index == 0,
+                            last = index == shownRows.lastIndex,
+                            modifier = Modifier.testTag("insight_transaction_${transaction.id}"),
                             showDate = true,
-                            badge = true,
+                            suggestion = state.overview.suggestions[transaction.id],
                         )
                     }
                 }
@@ -176,7 +166,6 @@ internal fun InsightsScreen(
 private fun LazyListScope.monthReport(
     state: InsightsState,
     actions: InsightsActions,
-    categoryTotals: List<CategoryTotal>,
     today: LocalDate,
 ) {
     val month = state.selectedMonth
@@ -214,14 +203,15 @@ private fun LazyListScope.monthReport(
             )
         }
     }
-    if (categoryTotals.isNotEmpty()) {
+    val categories = overview.categories
+    if (categories.isNotEmpty()) {
         item { PennySectionHeader("By category") }
-        itemsIndexed(categoryTotals, key = { _, total -> "category_${total.category}" }) { index, total ->
+        itemsIndexed(categories, key = { _, total -> "category_${total.category}" }) { index, total ->
             CategoryShareRow(
                 total = total,
                 spentCents = overview.spentCents,
                 first = index == 0,
-                last = index == categoryTotals.lastIndex,
+                last = index == categories.lastIndex,
                 onClick = { actions.openCategory(total.category, month) },
             )
         }
@@ -398,12 +388,18 @@ private fun ComparisonBar(
     }
 }
 
+/** Net is the one figure that always shows which way it went. */
+private fun formatNet(cents: Long): String {
+    val sign = if (cents > 0) "+" else if (cents < 0) "\u2212" else ""
+    return sign + MoneyFormatter.formatUsd(abs(cents))
+}
+
 @Composable
 private fun IncomeNetPair(
     incomeCents: Long,
     netCents: Long,
 ) {
-    val net = (if (netCents > 0) "+" else "") + MoneyFormatter.formatUsd(netCents)
+    val net = formatNet(netCents)
     val outer = 24.dp
     val inner = 6.dp
 
@@ -632,8 +628,7 @@ private fun RangeSummary(
             style = MaterialTheme.typography.titleSmall,
         )
         Text(
-            "Income ${MoneyFormatter.formatUsd(metrics.incomeCents)}, net " +
-                (if (metrics.netCents > 0) "+" else "") + MoneyFormatter.formatUsd(metrics.netCents),
+            "Income ${MoneyFormatter.formatUsd(metrics.incomeCents)}, net ${formatNet(metrics.netCents)}",
             Modifier.padding(start = 4.dp).testTag("insights_range_net"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,

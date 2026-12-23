@@ -195,10 +195,6 @@ open class PennyWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
-        internal fun overviewIntent(context: Context): Intent = destinationIntent(context, PennyDestination.Home)
-
-        internal fun addTransactionIntent(context: Context): Intent = destinationIntent(context, PennyDestination.AddTransaction())
-
         internal fun destinationIntent(
             context: Context,
             destination: PennyDestination,

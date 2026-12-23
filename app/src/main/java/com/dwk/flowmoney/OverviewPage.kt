@@ -2,7 +2,6 @@ package com.dwk.flowmoney
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,49 +18,30 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.absoluteValue
 
 private val homeMonthLabel = DateTimeFormatter.ofPattern("MMMM", Locale.US)
-private val dayLabel = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
-private val LocalRecentSuggestion = compositionLocalOf<String?> { null }
-
-/** Amounts longer than this use smaller type so the merchant keeps its room. */
-private const val LONG_AMOUNT_LENGTH = 11
-
-internal fun formatNet(cents: Long) = (if (cents > 0) "+" else "") + MoneyFormatter.formatUsd(cents)
 
 @Composable
 internal fun HomeScreen(
@@ -128,23 +108,15 @@ internal fun HomeScreen(
                 }
             }
             itemsIndexed(recent, key = { _, row -> row.id }) { index, row ->
-                val source = remember { MutableInteractionSource() }
-                Box(
-                    Modifier
-                        .padding(top = if (index == 0) 0.dp else 3.dp)
-                        .clip(pennyRowShape(source, first = index == 0, last = index == recent.lastIndex)),
-                ) {
-                    CompositionLocalProvider(LocalRecentSuggestion provides state.overview.suggestions[row.id]) {
-                        SwipeTransactionRow(
-                            row,
-                            { actions.editTransaction(row) },
-                            { actions.deleteTransaction(row) },
-                            amountWidth = 0,
-                            showDate = true,
-                            compact = true,
-                        )
-                    }
-                }
+                SwipeTransactionRow(
+                    transaction = row,
+                    onEdit = { actions.editTransaction(row) },
+                    onDelete = { actions.deleteTransaction(row) },
+                    first = index == 0,
+                    last = index == recent.lastIndex,
+                    showDate = true,
+                    suggestion = state.overview.suggestions[row.id],
+                )
             }
         }
     }
@@ -200,8 +172,6 @@ private fun SyncStrip(
         else -> Unit
     }
 }
-
-private fun Long.toLocalDateTime() = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDateTime()
 
 internal val HeroShape = RoundedCornerShape(40.dp)
 
@@ -371,131 +341,6 @@ private fun HomeEmptyState(
             add()
             data()
         }
-    }
-}
-
-/** One of Home's recent rows, drawn inside the swipeable [TransactionRow]. */
-@Composable
-internal fun RecentEntry(row: Transaction) {
-    val transfer = row.effectiveFlowKind == FlowKind.TRANSFER
-    val needsReview = row.isUnreviewed && !transfer
-    val income = row.cents > 0 && !transfer
-    val category = if (transfer) "Transfer" else row.category.trim().ifBlank { "Other" }
-    val title =
-        row.merchant.ifBlank {
-            when {
-                needsReview -> "Uncategorized"
-                category != "Other" -> category
-                row.cents < 0 -> "Other expense"
-                else -> "Other income"
-            }
-        }
-    val amount = (if (row.cents > 0) "+" else "") + MoneyFormatter.formatUsd(row.cents.toLong().absoluteValue)
-    val large = pennyLargeText()
-    val long = amount.length > LONG_AMOUNT_LENGTH
-    val colors = MaterialTheme.colorScheme
-    val amountView: @Composable (Modifier) -> Unit = {
-        Text(
-            amount,
-            it,
-            color = if (income) colors.primary else colors.onSurface,
-            style = MaterialTheme.typography.bodyLarge,
-            fontSize = if (long) 14.sp else 16.sp,
-            fontWeight = FontWeight(650),
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(colors.surfaceContainerLow)
-            .heightIn(min = 68.dp)
-            .padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PennyIconBadge(
-            icon =
-                when {
-                    transfer -> PennyIcons.Sync
-                    needsReview -> PennyIcons.Uncategorized
-                    else -> categoryIcon(category)
-                },
-            tone =
-                when {
-                    needsReview -> PennyBadgeTone.Review
-                    income -> PennyBadgeTone.Income
-                    else -> PennyBadgeTone.Standard
-                },
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight(620),
-                maxLines = if (large) Int.MAX_VALUE else 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            RecentSubtitle(row, category, needsReview, transfer)
-            if (large) amountView(Modifier.fillMaxWidth())
-        }
-        if (!large) amountView(Modifier)
-    }
-}
-
-@Composable
-private fun RecentSubtitle(
-    row: Transaction,
-    category: String,
-    needsReview: Boolean,
-    transfer: Boolean,
-) {
-    val colors = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.bodyMedium
-    val posted = row.occurredAtDateTime().toLocalDate()
-    val today = LocalDate.now()
-    val dates = row.rowMetadata(showDate = true).third
-    val day =
-        when {
-            // A purchase that posted on another day keeps both dates.
-            dates != posted.format(ShortDateFormatter) -> dates
-            posted == today -> "Today"
-            posted == today.minusDays(1) -> "Yesterday"
-            else -> posted.format(dayLabel)
-        }
-    val details =
-        listOfNotNull(
-            day,
-            category.takeIf { (row.merchant.isNotBlank() && !needsReview) || transfer },
-            row.note.trim().takeIf { it.isNotEmpty() },
-        ).joinToString(", ")
-    val suggestion = LocalRecentSuggestion.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (row.recurringInterval != null) {
-            Icon(
-                painterResource(R.drawable.ic_repeat),
-                null,
-                Modifier.size(14.dp).testTag("transaction_repeat_${row.id}"),
-                tint = colors.onSurfaceVariant,
-            )
-        }
-        Text(
-            buildAnnotatedString {
-                if (needsReview) {
-                    withStyle(SpanStyle(color = colors.tertiary, fontWeight = FontWeight.SemiBold)) {
-                        append("Review: ${suggestion?.let { "$it?" } ?: "choose category"}")
-                    }
-                    append(", ")
-                }
-                append(details)
-            },
-            style = style,
-            color = colors.onSurfaceVariant,
-            maxLines = if (pennyLargeText()) Int.MAX_VALUE else 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

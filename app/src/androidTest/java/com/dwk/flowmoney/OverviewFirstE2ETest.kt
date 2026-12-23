@@ -117,6 +117,7 @@ class OverviewFirstE2ETest {
             tag("transactions_list").assertIsDisplayed()
             tag("tab_insights").performClick()
             tag("insights_list").assertIsDisplayed()
+            tag("insights_list").performScrollToNode(hasTestTag("range_mode_group"))
             tag("range_quarter").performClick().assertIsSelected()
             tag("range_halfyear").performClick().assertIsSelected()
             assertEquals(before, rows())
@@ -247,15 +248,21 @@ class OverviewFirstE2ETest {
             }
             tag("tab_insights").performClick()
             val latest = "insight_bucket_$today"
+            tag("insights_list").performScrollToNode(hasTestTag(latest))
             target(latest)
             tag("insights_list").performScrollToNode(hasTestTag("insights_pending_review_action"))
-            tag("insights_pending_review_action").performScrollTo()
             target("insights_pending_review_action")
-            tag(latest).performScrollTo().performClick().assertIsSelected()
+            tag("insights_list").performScrollToNode(hasTestTag(latest))
+            tag(latest).performClick().assertIsSelected()
             tag("add_transaction_fab").performClick()
-            val pad = ui.onNodeWithTag("quick_entry", useUnmergedTree = true).fetchSemanticsNode()
-            assertEquals(0f, pad.config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), .01f)
             listOf("amount_key_1", "amount_key_back", "save_transaction_button").forEach(::target)
+            // Everything a quick entry needs is on screen without scrolling.
+            val form = tag("transaction_editor_form").fetchSemanticsNode().boundsInRoot
+            for (name in listOf("editor_category-more", "merchant_field", "date_picker_button", "note_field")) {
+                target(name)
+                val node = tag(name).fetchSemanticsNode()
+                assertEquals("$width $name cut off by $form", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+            }
         }
     }
 
@@ -300,38 +307,46 @@ class OverviewFirstE2ETest {
         contrast("Recent")
         contrast("Juniper Market", hasText("Juniper Market") and hasAnyAncestor(hasTestTag("transaction_content_market")))
         tag("tab_activity").performClick()
-        contrast("Transactions", hasText("Transactions") and hasAnyAncestor(hasTestTag("transactions_list")))
+        contrast("Activity", hasText("Activity") and hasAnyAncestor(hasTestTag("transactions_list")))
         tag("tab_insights").performClick()
-        contrast("When you spent")
-        contrast("Top categories")
+        contrast("Insights", hasText("Insights") and hasAnyAncestor(hasTestTag("insights_list")))
+        tag("insights_list").performScrollToNode(hasText("By category"))
+        contrast("By category")
+        tag("insights_list").performScrollToNode(hasTestTag("insight_category_uncategorized"))
         val other = hasAnyAncestor(hasTestTag("insight_category_uncategorized"))
         contrast("Uncategorized", hasText("Uncategorized") and other)
         contrast("Uncategorized total", hasText("$", substring = true) and other)
+        tag("insights_list").performScrollToNode(hasText("Over time"))
+        contrast("Over time")
         tag("add_transaction_fab").performClick()
-        contrast("Add transaction")
+        contrast("Merchant (optional)")
     }
 
     @Test fun quickExpenseAndIncomePersistAndUpdateTotals() {
         ActivityScenario.launch(MainActivity::class.java).use {
             ready()
             tag("add_transaction_fab").performClick()
-            tag("quick_entry").assertIsDisplayed()
+            tag("transaction_editor").assertIsDisplayed()
             ((0..9).map { it.toString() } + listOf("decimal", "back")).forEach { target("amount_key_$it") }
             target("save_transaction_button")
             listOf("1", "2", "decimal", "decimal", "3", "4", "5").forEach { tag("amount_key_$it").performClick() }
-            tag("amount_display").assertTextEquals("-\$12.34")
+            tag("amount_display").assertContentDescriptionEquals("Amount \$12.34")
             tag("save_transaction_button").performClick()
             ui.waitUntil(5000) { rows().count { it.source == "local" && it.cents == -1234 } == 1 }
             shows("\$982.34")
             tag("add_transaction_fab").performClick()
             ui.onNode(hasText("Income") and hasClickAction()).performClick()
             tag("amount_key_5").performClick()
+            tag("category_chip_salary").performClick()
             tag("save_transaction_button").performClick()
             ui.waitUntil(5000) { rows().count { it.source == "local" && it.cents == 500 } == 1 }
             tag("tab_insights").performClick()
+            tag("insights_list").performScrollToNode(hasTestTag("insights_net"))
+            tag("insights_income").assertTextContains("\$3,845.00")
+            tag("insights_net").assertTextContains("+\$2,862.66")
+            tag("insights_list").performScrollToNode(hasTestTag("range_mode_group"))
             tag("range_month").performClick()
-            await(hasText("\$3,845.00", substring = true))
-            await(hasText("+\$2,862.66", substring = true))
+            await(hasText("Income \$3,845.00, net +\$2,862.66"))
             assertEquals(12, rows().size)
         }
     }
@@ -380,13 +395,13 @@ class OverviewFirstE2ETest {
             tag("add_transaction_fab").performClick()
             "21474836".forEach { digit -> tag("amount_key_$digit").performClick() }
             tag("amount_key_9").performClick()
-            tag("amount_display").assertTextEquals("-\$21,474,836.00")
+            tag("amount_display").assertContentDescriptionEquals("Amount \$21,474,836.00")
             tag("amount_key_decimal").performClick()
             tag("amount_key_4").performClick()
             tag("amount_key_8").performClick()
-            tag("amount_display").assertTextEquals("-\$21,474,836.40")
+            tag("amount_display").assertContentDescriptionEquals("Amount \$21,474,836.40")
             tag("amount_key_7").performClick()
-            tag("amount_display").assertTextEquals("-\$21,474,836.47")
+            tag("amount_display").assertContentDescriptionEquals("Amount \$21,474,836.47")
             tag("save_transaction_button").performClick()
             ui.waitUntil(5000) { rows().any { row -> row.source == "local" && row.cents == -Int.MAX_VALUE } }
             shows("\$21,475,806.47")

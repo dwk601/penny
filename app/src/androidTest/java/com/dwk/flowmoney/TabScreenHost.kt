@@ -51,7 +51,7 @@ internal fun TabScreen(
             )
         DashboardTab.Activity ->
             ActivityScreen(
-                ActivityState(uiState.sortedTransactions, uiState.simpleFin.accounts, filter),
+                ActivityState(uiState.sortedTransactions, uiState.simpleFin.accounts, filter, uiState.overview.suggestions),
                 ActivityActions({ filter = it }, onEdit, onDelete, onAddTransaction, onData),
                 modifier = modifier,
             )
@@ -63,7 +63,6 @@ internal fun TabScreen(
                     rangeTransactions = uiState.rangeTransactions,
                     metrics = uiState.metrics,
                     dailySpending = uiState.dailySpending,
-                    categoryTotals = uiState.categoryTotals,
                     dateRange = uiState.dateRange,
                     chartRangeMode = uiState.chartRangeMode,
                     selectedMonth = uiState.selectedMonth,

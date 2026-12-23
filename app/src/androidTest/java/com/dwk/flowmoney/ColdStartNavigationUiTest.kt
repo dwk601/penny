@@ -173,14 +173,12 @@ class ColdStartNavigationUiTest {
         restoration.setContent { FlowMoneyTheme { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) } }
         composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("overview_review_action").assertExists() }.isSuccess }
         composeRule.onNodeWithTag("tab_insights").performClick()
-        composeRule.onNodeWithTag("range_week").performClick().assertIsSelected()
-        val bucketTag = "insight_bucket_${java.time.LocalDate.now()}"
-        composeRule.onNodeWithTag(bucketTag).performClick().assertIsSelected()
-        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_category_uncategorized"))
-        composeRule.onNodeWithTag("insight_category_uncategorized").performClick().assertIsSelected()
-        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_categories_expand"))
-        composeRule.onNodeWithTag("insight_categories_expand").performClick()
-        composeRule.onNodeWithText("Show less").assertExists()
+        fun reveal(tag: String) = composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag(tag)).let { composeRule.onNodeWithTag(tag) }
+        (reviewed.map { it.category } + "uncategorized").forEach { reveal("insight_category_${it.lowercase()}").assertExists() }
+        reveal("range_quarter").performClick().assertIsSelected()
+        val bucketTag = "insight_bucket_${YearMonth.now()}"
+        reveal(bucketTag).performClick().assertIsSelected()
+        reveal("insight_bucket_category_uncategorized").performClick().assertIsSelected()
         composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insights_pending_review_action"))
         composeRule.onNodeWithTag("insights_pending_review_action").performClick()
         composeRule.onNodeWithTag("compact_navigation").assertDoesNotExist()
@@ -189,10 +187,9 @@ class ColdStartNavigationUiTest {
         pressBack()
         composeRule.onNodeWithTag("insights_list").assertExists()
         composeRule.onNodeWithTag("tab_insights").assertIsSelected()
-        composeRule.onNodeWithTag("range_week").assertIsSelected()
-        composeRule.onNodeWithTag(bucketTag).assertIsNotSelected()
-        composeRule.onNodeWithTag("insight_category_uncategorized").assertIsNotSelected()
-        composeRule.onNodeWithText("Show less").assertDoesNotExist()
+        reveal("range_quarter").assertIsSelected()
+        reveal(bucketTag).assertIsNotSelected()
+        composeRule.onNodeWithTag("insight_bucket_category_uncategorized").assertDoesNotExist()
     }
 
     @Test fun navigationStateRoundTripsAndDropsUnknownRoutes() {
@@ -249,11 +246,15 @@ class ColdStartNavigationUiTest {
         pressBack()
         composeRule.onNodeWithTag("settings_screen").assertDoesNotExist()
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
-        composeRule.onNodeWithTag("more_details_toggle").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
         composeRule.onNodeWithTag("date_picker_button").performClick()
+        composeRule.onNodeWithTag("calendar_sheet").assertIsDisplayed()
+        pressBack()
+        composeRule.onNodeWithTag("calendar_sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
+        composeRule.onNodeWithTag("more_details_toggle").performClick()
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("time_picker_button"))
+        composeRule.onNodeWithTag("time_picker_button").performClick()
         composeRule.onNodeWithText("OK").assertIsDisplayed()
         pressBack()
         composeRule.onNodeWithTag("editor_sheet").assertExists()

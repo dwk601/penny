@@ -10,15 +10,12 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,85 +31,12 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.Clock
-
-@Composable
-internal fun PennyBinaryChoice(
-    firstLabel: String,
-    firstSelected: Boolean,
-    onFirstClick: () -> Unit,
-    firstModifier: Modifier,
-    secondLabel: String,
-    secondSelected: Boolean,
-    onSecondClick: () -> Unit,
-    secondModifier: Modifier,
-    modifier: Modifier = Modifier,
-) {
-    ButtonGroup(
-        overflowIndicator = {},
-        modifier = modifier.selectableGroup(),
-        expandedRatio = 0f,
-    ) {
-        val firstItemModifier = firstModifier.weight(1f)
-        val secondItemModifier = secondModifier.weight(1f)
-        customItem(
-            buttonGroupContent = {
-                PennyBinaryChoiceItem(
-                    label = firstLabel,
-                    selected = firstSelected,
-                    onClick = onFirstClick,
-                    modifier = firstItemModifier,
-                )
-            },
-            menuContent = {},
-        )
-        customItem(
-            buttonGroupContent = {
-                PennyBinaryChoiceItem(
-                    label = secondLabel,
-                    selected = secondSelected,
-                    onClick = onSecondClick,
-                    modifier = secondItemModifier,
-                )
-            },
-            menuContent = {},
-        )
-    }
-}
-
-@Composable
-private fun PennyBinaryChoiceItem(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier,
-) {
-    Box(
-        modifier =
-            modifier
-                .heightIn(min = 48.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer)
-                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-        )
-    }
-}
 
 @Composable
 internal fun PennyRichTimePickerDialog(
@@ -226,7 +150,7 @@ internal fun PennyBottomSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = modifier.pennyTag(testTag),
+        modifier = modifier.statusBarsPadding().padding(top = 8.dp).pennyTag(testTag),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = 640.dp,
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
