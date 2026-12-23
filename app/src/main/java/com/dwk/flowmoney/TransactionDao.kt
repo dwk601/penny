@@ -63,6 +63,15 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions WHERE source = 'simplefin' AND reviewedAtEpochMillis IS NULL")
     fun observeUnreviewedCount(): Flow<Int>
 
+    /** Reviewed expense categories by exact stored label, most used first. */
+    @Query(
+        "SELECT CASE WHEN TRIM(category) = '' THEN 'Other' ELSE category END AS label FROM transactions " +
+            "WHERE cents < 0 AND COALESCE(flowKindOverride, flowKind) = 'NORMAL' " +
+            "AND (source != 'simplefin' OR reviewedAtEpochMillis IS NOT NULL) " +
+            "GROUP BY label ORDER BY COUNT(*) DESC, MAX(occurredAtEpochMillis) DESC, label LIMIT :limit",
+    )
+    suspend fun frequentExpenseCategories(limit: Int): List<String>
+
     @Query(
         "SELECT * FROM transactions WHERE source = 'simplefin' " +
             "AND reviewedAtEpochMillis IS NULL ORDER BY occurredAtEpochMillis DESC",
