@@ -87,10 +87,8 @@ internal fun SettingsScreen(
         onClose = actions.back,
         onRetryConnection = actions.retryConnection,
         onCancelPendingConnection = actions.cancelPendingConnection,
-        geminiKeySaved = { state.gemini.keySaved },
-        geminiStatus = { state.gemini.status },
-        onSaveGeminiKey = actions.gemini.saveKey,
-        onClearGeminiKey = actions.gemini.clearKey,
+        gemini = state.gemini,
+        geminiActions = actions.gemini,
         preferences = { AppearanceSettings(state, actions) },
         modifier = modifier.padding(contentPadding).imePadding().testTag("settings_screen"),
     )
@@ -153,10 +151,8 @@ internal fun DataSheet(
     onClose: () -> Unit,
     onRetryConnection: () -> Unit,
     onCancelPendingConnection: () -> Unit,
-    geminiKeySaved: () -> Boolean? = { false },
-    geminiStatus: () -> GeminiRunStatus = { GeminiRunStatus() },
-    onSaveGeminiKey: (String) -> Unit = {},
-    onClearGeminiKey: () -> Unit = {},
+    gemini: GeminiSettingsState = GeminiSettingsState(),
+    geminiActions: GeminiCardActions = GeminiCardActions(),
     preferences: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -624,14 +620,14 @@ internal fun DataSheet(
                     }
                 }
                 item {
-                    val saved = geminiKeySaved()
-                    if (saved == null) Text("Checking auto-categorize status…")
-                    else GeminiCategorizeCard(
-                        keySaved = saved,
-                        status = geminiStatus(),
+                    GeminiSettings(
+                        state = gemini,
                         enabled = !isBusy,
-                        onSaveKey = onSaveGeminiKey,
-                        onClearKey = onClearGeminiKey,
+                        onSaveKey = geminiActions.saveKey,
+                        onRemoveKey = geminiActions.removeKey,
+                        onLoadModels = geminiActions.loadModels,
+                        onSelectModel = geminiActions.selectModel,
+                        onSwitchBack = geminiActions.switchBack,
                     )
                 }
                 item {

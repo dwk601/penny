@@ -59,7 +59,7 @@ internal class ReportingIndex(
                 continue
             }
             day.count++
-            if (row.reviewedAtEpochMillis != null) merchantKey(row)?.let { key ->
+            if (row.reviewedAtEpochMillis != null && row.category.isNotBlank()) merchantKey(row)?.let { key ->
                 val category = row.storedCategoryLabel()
                 val existing = categories.putIfAbsent(key, category)
                 if (existing != null && existing != category) categories[key] = ""
@@ -70,7 +70,7 @@ internal class ReportingIndex(
         suggestions = buildMap {
             review.forEach { row ->
                 val learned = merchantKey(row)?.let(categories::get)?.ifEmpty { null }
-                val stored = row.category.takeIf { it.isNotBlank() && it != "Other" }
+                val stored = row.storedCategoryLabel().takeIf { it != "Other" }
                 (learned ?: stored)?.let { put(row.id, it) }
             }
         }

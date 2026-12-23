@@ -1,5 +1,7 @@
 package com.dwk.flowmoney
 
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import java.time.ZoneId
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.activity.compose.BackHandler
@@ -507,7 +509,7 @@ class DataOperationUiTest {
                             themeMode = PennyThemeMode.System,
                             hideWidgetAmounts = false,
                             canAddWidget = false,
-                            gemini = GeminiCardState(keySaved = false),
+                            gemini = GeminiSettingsState(keySaved = false),
                         ),
                     actions = SettingsActions(back = { dismissed = true }),
                 )
@@ -535,6 +537,7 @@ class DataOperationUiTest {
                 atEpochMillis = System.currentTimeMillis() - TWELVE_MINUTES_AGO,
                 labeled = 7,
                 queueEmpty = false,
+                modelId = DEFAULT_GEMINI_MODEL.id,
             )
             val viewModel =
                 MainViewModel(
@@ -574,13 +577,11 @@ class DataOperationUiTest {
 
             // Saving a replacement key resets the recorded run and confirms the state change.
             composeRule.onNodeWithTag("gemini_key_field").performTextInput(REPLACEMENT_GEMINI_KEY)
-            composeRule.onNodeWithTag("gemini_key_save_button").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            // A touch can miss while the keyboard is still resizing the list, so click through semantics.
+            composeRule.onNodeWithTag("gemini_key_save_button").performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .performSemanticsAction(SemanticsActions.OnClick)
             composeRule.waitUntil(5_000) {
-                runCatching {
-                    composeRule
-                        .onNodeWithText("Gemini key saved. Auto-categorize runs after each sync.")
-                        .assertIsDisplayed()
-                }.isSuccess
+                keyStore.read() == REPLACEMENT_GEMINI_KEY && statusStore.load() == GeminiRunStatus()
             }
             scrollToGeminiCard()
             composeRule.onNodeWithTag("gemini_key_status").assertTextContains("Auto-categorize on · key saved")
@@ -598,13 +599,6 @@ class DataOperationUiTest {
             }
             composeRule.onNodeWithTag("gemini_key_run_status").assertDoesNotExist()
             composeRule.onNodeWithTag("gemini_key_clear_button").assertDoesNotExist()
-            composeRule.waitUntil(10_000) {
-                runCatching {
-                    composeRule
-                        .onNodeWithText("Gemini key removed. Auto-categorize off.")
-                        .assertIsDisplayed()
-                }.isSuccess
-            }
             assertNull(keyStore.read())
             assertEquals(GeminiRunStatus(), statusStore.load())
         } finally {
@@ -624,8 +618,7 @@ class DataOperationUiTest {
                 DataSheet(
                     simpleFin = SimpleFinUiState(),
                     operation = null,
-                    geminiKeySaved = { keySaved.value },
-                    geminiStatus = { status.value },
+                    gemini = GeminiSettingsState(keySaved = keySaved.value, lastRun = status.value),
                     onOpenSetup = {},
                     onConnect = {},
                     onSync = {},

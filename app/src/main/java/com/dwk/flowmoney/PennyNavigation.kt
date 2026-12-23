@@ -174,8 +174,6 @@ internal sealed interface PennyDestination {
 }
 
 internal const val EXTRA_OPEN_OVERVIEW = "com.dwk.flowmoney.OPEN_OVERVIEW"
-private const val EXTRA_DESTINATION = "com.dwk.flowmoney.DESTINATION"
-private const val EXTRA_CATEGORY = "com.dwk.flowmoney.CATEGORY"
 
 /**
  * Extras do not distinguish PendingIntents, so each destination and category needs its own
@@ -184,16 +182,16 @@ private const val EXTRA_CATEGORY = "com.dwk.flowmoney.CATEGORY"
 internal fun Intent.putPennyDestination(destination: PennyDestination): Intent {
     when (destination) {
         PennyDestination.Home -> putExtra(EXTRA_OPEN_OVERVIEW, true)
-        PennyDestination.Activity -> putExtra(EXTRA_DESTINATION, "activity")
-        PennyDestination.Budgets -> putExtra(EXTRA_DESTINATION, "budgets")
-        PennyDestination.Review -> putExtra(EXTRA_DESTINATION, "review")
+        PennyDestination.Activity -> putExtra(PennyWidgetProvider.EXTRA_DESTINATION, "activity")
+        PennyDestination.Budgets -> putExtra(PennyWidgetProvider.EXTRA_DESTINATION, "budgets")
+        PennyDestination.Review -> putExtra(PennyWidgetProvider.EXTRA_DESTINATION, "review")
         is PennyDestination.Category -> {
-            putExtra(EXTRA_DESTINATION, "category")
-            (destination.category as? CategoryKey.Named)?.let { putExtra(EXTRA_CATEGORY, it.label) }
+            putExtra(PennyWidgetProvider.EXTRA_DESTINATION, "category")
+            (destination.category as? CategoryKey.Named)?.let { putExtra(PennyWidgetProvider.EXTRA_CATEGORY, it.label) }
         }
         is PennyDestination.AddTransaction -> {
             putExtra(PennyWidgetProvider.EXTRA_OPEN_ADD_TRANSACTION, true)
-            destination.category?.let { putExtra(EXTRA_CATEGORY, it) }
+            destination.category?.let { putExtra(PennyWidgetProvider.EXTRA_CATEGORY, it) }
         }
     }
     return this
@@ -201,14 +199,14 @@ internal fun Intent.putPennyDestination(destination: PennyDestination): Intent {
 
 /** Reads and removes the destination so that it is delivered once. */
 internal fun Intent.takePennyDestination(): PennyDestination? {
-    val category = getStringExtra(EXTRA_CATEGORY)
+    val category = getStringExtra(PennyWidgetProvider.EXTRA_CATEGORY)
     val destination =
         when {
             getBooleanExtra(PennyWidgetProvider.EXTRA_OPEN_ADD_TRANSACTION, false) ->
                 PennyDestination.AddTransaction(category)
             getBooleanExtra(EXTRA_OPEN_OVERVIEW, false) -> PennyDestination.Home
             else ->
-                when (getStringExtra(EXTRA_DESTINATION)) {
+                when (getStringExtra(PennyWidgetProvider.EXTRA_DESTINATION)) {
                     "activity" -> PennyDestination.Activity
                     "budgets" -> PennyDestination.Budgets
                     "review" -> PennyDestination.Review
@@ -219,7 +217,7 @@ internal fun Intent.takePennyDestination(): PennyDestination? {
         } ?: return null
     removeExtra(PennyWidgetProvider.EXTRA_OPEN_ADD_TRANSACTION)
     removeExtra(EXTRA_OPEN_OVERVIEW)
-    removeExtra(EXTRA_DESTINATION)
-    removeExtra(EXTRA_CATEGORY)
+    removeExtra(PennyWidgetProvider.EXTRA_DESTINATION)
+    removeExtra(PennyWidgetProvider.EXTRA_CATEGORY)
     return destination
 }

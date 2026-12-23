@@ -57,7 +57,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -147,10 +146,7 @@ internal fun FlowMoneyApp(
     val snackbarHostState = appSnackbarHostState ?: rememberedAppSnackbarHostState
     val dataSnackbarHostState = remember { SnackbarHostState() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(viewModel) {
-        viewModel.refreshDate()
-        onPauseOrDispose {}
-    }
+    DateChangeEffect(viewModel)
     var merchantRules by remember(viewModel) { mutableStateOf<List<MerchantRuleEntity>?>(null) }
     val viewModelMutationBusy by viewModel.mutationBusy.collectAsStateWithLifecycle()
     val pendingRangeReset by viewModel.pendingRangeReset.collectAsStateWithLifecycle()
@@ -170,6 +166,8 @@ internal fun FlowMoneyApp(
     var activityFilter by rememberSaveable(stateSaver = TransactionFilter.Saver) { mutableStateOf(TransactionFilter()) }
     var limitTarget by rememberSaveable { mutableStateOf<String?>(null) }
     val preferences = remember(context) { PennyPreferences.get(context) }
+    val gemini = remember(context) { GeminiSettingsController(context, scope) }
+    val geminiState by gemini.state.collectAsStateWithLifecycle()
     val settings by preferences.settings.collectAsStateWithLifecycle()
     var dataOperation by remember { mutableStateOf<DataOperation?>(null) }
     var showDisconnectConfirmation by rememberSaveable { mutableStateOf(false) }
@@ -186,6 +184,11 @@ internal fun FlowMoneyApp(
     val editorMutationBusy = persistenceBusy || viewModelMutationBusy
     val latestEditorDirty by rememberUpdatedState(editorDirty)
     val latestEditorMutationBusy by rememberUpdatedState(editorMutationBusy)
+
+    // Loads again when a data operation ends, because a sync records a new categorization run.
+    LaunchedEffect(showSettings, dataOperation == null) {
+        if (showSettings && dataOperation == null) gemini.load()
+    }
 
     LaunchedEffect(viewModel, uiState.isLoading, showSettings) {
         merchantRules = null
@@ -618,17 +621,19 @@ internal fun FlowMoneyApp(
         }
     }
 
-    fun acceptSuggestions(categoriesById: Map<String, String>) {
-        if (categoriesById.isEmpty() || persistenceBusy || viewModel.mutationBusy.value) return
+    fun acceptSuggestions(suggestionsById: Map<String, SeenSuggestion>) {
+        if (suggestionsById.isEmpty() || persistenceBusy || viewModel.mutationBusy.value) return
         scope.launch {
             try {
-                val token = viewModel.acceptSuggestions(categoriesById)
-                val count = categoriesById.size
+                val token = viewModel.acceptSuggestions(suggestionsById)
+                val count = suggestionsById.size
                 offerReviewUndo("Accepted $count ${if (count == 1) "suggestion" else "suggestions"}") {
                     viewModel.restoreReview(token)
                 }
             } catch (failure: CancellationException) {
                 throw failure
+            } catch (_: SuggestionsChangedException) {
+                snackbarHostState.showSnackbar("Suggestions changed. Review them and accept again.")
             } catch (_: Throwable) {
                 snackbarHostState.showSnackbar("Could not accept suggestions.")
             }
@@ -750,13 +755,6 @@ internal fun FlowMoneyApp(
     val openCategory = { category: CategoryKey, month: YearMonth -> openRoute(PennyRoute.CategoryDetail(category, month)) }
     val openLimit = { target: BudgetTarget -> limitTarget = (target as? BudgetTarget.Category)?.name.orEmpty() }
     val syncHealth = syncHealthUiState(uiState.simpleFin, dataOperation, syncHealthNow)
-    val (geminiState, geminiActions) =
-        rememberGeminiCard(
-            visible = showSettings,
-            enabled = dataOperation == null,
-            showMessage = { dataSnackbarHostState.showSnackbar(it) },
-        )
-
     val settingsActions =
         SettingsActions(
             deleteMerchantRule = deleteMerchantRule@{ normalizedKey ->
@@ -934,7 +932,14 @@ internal fun FlowMoneyApp(
                     scope.launch { dataSnackbarHostState.showSnackbar("Could not add the widget") }
                 }
             },
-            gemini = geminiActions,
+            gemini =
+                GeminiCardActions(
+                    saveKey = gemini::saveKey,
+                    removeKey = gemini::removeKey,
+                    loadModels = gemini::loadModels,
+                    selectModel = gemini::selectModel,
+                    switchBack = gemini::switchBack,
+                ),
         )
 
     val canAddWidget = remember(context) { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }

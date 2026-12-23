@@ -134,8 +134,8 @@ internal data class ReviewActions(
     val categorize: (Transaction, category: String, useForFuture: Boolean) -> Unit = { _, _, _ -> },
     val bulkCategorize: (ids: List<String>, category: String) -> Unit = { _, _ -> },
     val acceptAsOther: (ids: List<String>) -> Unit = {},
-    /** Accepts each ID's own category as one change with one Undo. */
-    val acceptSuggestions: (categoriesById: Map<String, String>) -> Unit = {},
+    /** Accepts each ID's own category as one change with one Undo; rejects all if any row changed. */
+    val acceptSuggestions: (suggestionsById: Map<String, SeenSuggestion>) -> Unit = {},
     val openBudgets: () -> Unit = {},
     val openHome: () -> Unit = {},
 )
@@ -171,7 +171,7 @@ internal data class SettingsState(
     val themeMode: PennyThemeMode,
     val hideWidgetAmounts: Boolean,
     val canAddWidget: Boolean,
-    val gemini: GeminiCardState,
+    val gemini: GeminiSettingsState,
 )
 
 internal data class SettingsActions(
@@ -197,22 +197,11 @@ internal data class SettingsActions(
     val gemini: GeminiCardActions = GeminiCardActions(),
 )
 
-internal data class GeminiCardState(
-    /** Null while the key store is being read. */
-    val keySaved: Boolean? = null,
-    val status: GeminiRunStatus = GeminiRunStatus(),
-    val selectedModel: String? = null,
-    val previousModel: String? = null,
-    val models: List<String> = emptyList(),
-    val loadingModels: Boolean = false,
-    val testingModel: String? = null,
-    val modelError: String? = null,
-)
-
 internal data class GeminiCardActions(
     val saveKey: (String) -> Unit = {},
-    val clearKey: () -> Unit = {},
-    val refreshModels: () -> Unit = {},
-    /** Tests the model and persists it only if the test succeeds; also used to switch back. */
-    val selectModel: (String) -> Unit = {},
+    val removeKey: () -> Unit = {},
+    val loadModels: () -> Unit = {},
+    /** Persists the model only if a test request succeeds. */
+    val selectModel: (GeminiModel) -> Unit = {},
+    val switchBack: (GeminiModel) -> Unit = {},
 )

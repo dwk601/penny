@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,9 +63,9 @@ class TransactionDaoDataPathTest {
             }
         }
 
-    @Test fun widgetSummaryReadsOnlyCurrentMonthRows() =
+    @Test fun widgetSpendingStartsAtLocalMonthStartAndIgnoresIncome() =
         runBlocking {
-            val zoneId = ZoneId.of("UTC")
+            val zoneId = ZoneId.of("Asia/Kolkata")
             val today = LocalDate.of(2026, 6, 15)
             val start =
                 today
@@ -72,40 +73,22 @@ class TransactionDaoDataPathTest {
                     .atStartOfDay(zoneId)
                     .toInstant()
                     .toEpochMilli()
-            val end =
-                today
-                    .withDayOfMonth(1)
-                    .plusMonths(1)
-                    .atStartOfDay(zoneId)
-                    .toInstant()
-                    .toEpochMilli()
+            val tomorrow = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
             FlowMoneyDatabase.get(context).transactionDao().upsertAll(
                 listOf(
                     entity("old", start - 1, cents = -90_000, category = "Old"),
                     entity("start-boundary", start, cents = -123_456, category = "Food"),
                     entity("current-month", start + 1, cents = 200, category = "Income"),
-                    entity("end-boundary", end, cents = -80_000, category = "Future"),
+                    entity("future", tomorrow, cents = -80_000, category = "Future"),
                 ),
             )
 
-            val summary = PennyWidgetProvider.loadSummary(context, today, zoneId)
+            val snapshot = PennyWidgetSnapshot.load(context, today, zoneId)
 
-            assertEquals(
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$1,234.56",
-                    count = "2 txns",
-                    topCategory = "Food \$1,234.56",
-                    compactAmount = "\$1.2K",
-                ),
-                summary,
-            )
-            assertEquals("\$1.2K", summary.compactAmount)
-            assertFalse(summary.toString().contains("start-boundary"))
-            assertFalse(summary.toString().contains("current-month"))
+            assertEquals(123_456, snapshot.budget.overall.spentCents)
         }
 
-    @Test fun widgetSummaryUsesLocalMonthBoundariesInOffsetZone() =
+    @Test fun widgetSpendingUsesLocalDayBoundariesInOffsetZone() =
         runBlocking {
             val zoneId = ZoneId.of("America/Los_Angeles")
             val today = LocalDate.of(2026, 6, 15)
@@ -115,34 +98,22 @@ class TransactionDaoDataPathTest {
                     .atStartOfDay(zoneId)
                     .toInstant()
                     .toEpochMilli()
-            val end =
-                today
-                    .withDayOfMonth(1)
-                    .plusMonths(1)
-                    .atStartOfDay(zoneId)
-                    .toInstant()
-                    .toEpochMilli()
+            val tomorrow = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
             FlowMoneyDatabase.get(context).transactionDao().upsertAll(
                 listOf(
                     entity("before-local-start", start - 1, cents = -90_000, category = "Wrong start"),
                     entity("at-local-start", start, cents = -500, category = "Food"),
-                    entity("before-local-end", end - 1, cents = -700, category = "Travel"),
-                    entity("at-local-end", end, cents = -80_000, category = "Wrong end"),
+                    entity("end-of-today", tomorrow - 1, cents = -700, category = "Travel"),
+                    entity("tomorrow", tomorrow, cents = -80_000, category = "Wrong end"),
                 ),
             )
 
-            val summary = PennyWidgetProvider.loadSummary(context, today, zoneId)
+            val snapshot = PennyWidgetSnapshot.load(context, today, zoneId)
 
+            assertEquals(1_200, snapshot.budget.overall.spentCents)
             assertEquals(
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$12.00",
-                    count = "2 txns",
-                    topCategory = "Travel \$7.00",
-                    topCategories = listOf("Travel \$7.00", "Food \$5.00"),
-                    compactAmount = "\$12.00",
-                ),
-                summary,
+                listOf("Food" to 500L, "Travel" to 700L),
+                snapshot.budget.categories.map { it.category to it.progress.spentCents },
             )
         }
 
@@ -781,6 +752,52 @@ class TransactionDaoDataPathTest {
                     dao.providerOwnedForId("unlocated"),
                 )
                 assertNull(dao.providerOwnedForId("missing"))
+            } finally {
+                database.close()
+            }
+        }
+
+    @Test fun acceptSuggestionsRejectsTheWholeBatchWhenAnyRowNoLongerFits() =
+        runBlocking {
+            val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            try {
+                val dao = database.transactionDao()
+                val repository = TransactionRepository(dao, now = { 500L })
+                val fresh = syncedUncategorized("fresh", 3_000)
+                val changing = syncedUncategorized("changing", 2_000)
+                dao.upsertAll(listOf(fresh, changing))
+                val seen =
+                    mapOf(
+                        "fresh" to SeenSuggestion("Coffee", fresh.cents),
+                        "changing" to SeenSuggestion("Groceries", changing.cents),
+                    )
+
+                suspend fun assertRejected() {
+                    val before = dao.getAll()
+                    assertTrue(
+                        runCatching { repository.acceptSuggestions(seen) }.exceptionOrNull() is SuggestionsChangedException,
+                    )
+                    assertEquals(before, dao.getAll())
+                }
+
+                dao.deleteById("changing")
+                assertRejected()
+                dao.upsert(changing.copy(category = "Travel", reviewedAtEpochMillis = 1))
+                assertRejected()
+                dao.upsert(changing)
+                dao.upsertSyncedTransactionsIgnoringTombstones(listOf(changing.copy(cents = 100)))
+                assertRejected()
+
+                dao.upsertSyncedTransactionsIgnoringTombstones(listOf(changing.copy(cents = -250)))
+                val before = dao.getAll()
+                val undo = repository.acceptSuggestions(seen)
+                assertEquals(
+                    mapOf("fresh" to "Coffee", "changing" to "Groceries"),
+                    dao.getAll().associate { it.id to it.category },
+                )
+                assertTrue(dao.getAll().all { it.reviewedAtEpochMillis == 500L })
+                repository.restoreReview(undo)
+                assertEquals(before, dao.getAll())
             } finally {
                 database.close()
             }

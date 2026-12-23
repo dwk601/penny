@@ -18,7 +18,7 @@ enum class BudgetScope {
 @Entity(tableName = "budget_limits", primaryKeys = ["scope", "category"])
 data class BudgetLimitEntity(
     val scope: BudgetScope,
-    /** Exact stored category label; empty for [BudgetScope.OVERALL]. */
+    /** Reporting category label; empty for [BudgetScope.OVERALL]. */
     val category: String,
     val limitCents: Long,
 )
@@ -36,8 +36,9 @@ sealed interface BudgetTarget {
 private val BudgetTarget.scope: BudgetScope
     get() = if (this is BudgetTarget.Category) BudgetScope.CATEGORY else BudgetScope.OVERALL
 
-private val BudgetTarget.category: String
-    get() = if (this is BudgetTarget.Category) name else ""
+/** Unique per target: a category label is never empty. */
+internal val BudgetTarget.category: String
+    get() = if (this is BudgetTarget.Category) name.toCategoryLabel() else ""
 
 class BudgetUndoToken internal constructor(
     internal val target: BudgetTarget,
@@ -74,6 +75,7 @@ interface BudgetDao {
         return BudgetUndoToken(target, previous, limitCents)
     }
 
+    /** The caller must reject superseded tokens: this only sees that the stored value still matches. */
     @Transaction
     suspend fun restoreLimit(token: BudgetUndoToken) {
         check(limitCents(token.target.scope, token.target.category) == token.appliedCents) {

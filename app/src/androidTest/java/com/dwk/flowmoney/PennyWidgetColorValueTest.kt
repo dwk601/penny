@@ -5,75 +5,66 @@ import android.content.res.Configuration
 import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Guards the quick-add chip against the inverse band it sits on.
- *
- * [PennyWidgetIntentTest.widgetDayNightColorsMeetWcagTextContrast] only checks *text* legibility
- * (on-colors against their own container), so a quick-add fill that melts into the surrounding
- * band still passes it. That regression shipped once: night `widget_quick_add` was a pale mint on
- * a pale band at roughly 1.05:1, leaving the tap target invisible while every text pair stayed
- * comfortably above 4.5:1. These assertions cover the adjacent-surface axis instead.
- *
- * The threshold is WCAG 2.1 SC 1.4.11 (non-text contrast, 3:1) because the chip is a UI component
- * boundary rather than text.
- */
+/** Every foreground the widget draws against the surface it sits on, in both night modes. */
 @RunWith(AndroidJUnit4::class)
 class PennyWidgetColorValueTest {
-    @Test
-    fun quickAddChipStaysVisibleAgainstInverseBandInBothNightModes() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val quickAddFills = mutableListOf<Int>()
-
-        listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES).forEach { nightMode ->
-            val themed = configuredFor(context, nightMode)
-            val quickAdd = themed.getColor(R.color.widget_quick_add)
-            val surface = themed.getColor(R.color.widget_surface_inverse)
-            quickAddFills += quickAdd
-
-            assertContrastAtLeast(
-                foreground = quickAdd,
-                background = surface,
-                minimum = 3.0,
-                label = "widget_quick_add vs widget_surface_inverse (nightMode=$nightMode)",
-            )
-        }
-
-        assertFalse(
-            "quick-add fill must differ between day and night",
-            quickAddFills[0] == quickAddFills[1],
+    private val textPairs =
+        listOf(
+            R.color.widget_on to R.color.widget_bg,
+            R.color.widget_on_var to R.color.widget_bg,
+            R.color.widget_on to R.color.widget_mid,
+            R.color.widget_on to R.color.widget_secondary_c,
+            R.color.widget_on to R.color.widget_tertiary_c,
+            R.color.widget_on to R.color.widget_error_c,
+            R.color.widget_on_primary to R.color.widget_primary,
+            R.color.widget_on_primary_c to R.color.widget_primary_c,
+            R.color.widget_on_secondary_c to R.color.widget_secondary_c,
+            R.color.widget_on_tertiary_c to R.color.widget_tertiary_c,
+            R.color.widget_on_error_c to R.color.widget_error_c,
         )
-    }
 
-    /**
-     * The chip only reads as a distinct affordance if it also separates from the band's own text,
-     * which sits directly beside it inside the same container.
-     */
+    /** WCAG 2.1 SC 1.4.11: the Add fill and the wave must read against the card. */
+    private val graphicPairs =
+        listOf(
+            R.color.widget_primary to R.color.widget_bg,
+            R.color.widget_error to R.color.widget_bg,
+        )
+
     @Test
-    fun quickAddChipSeparatesFromInverseBandTextInBothNightModes() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-
+    fun widgetColorsMeetContrastInBothNightModes() {
         listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES).forEach { nightMode ->
-            val themed = configuredFor(context, nightMode)
-            val quickAdd = themed.getColor(R.color.widget_quick_add)
-
-            assertContrastAtLeast(
-                foreground = themed.getColor(R.color.widget_on_quick_add),
-                background = quickAdd,
-                minimum = 4.5,
-                label = "widget_on_quick_add vs widget_quick_add (nightMode=$nightMode)",
-            )
+            val themed = configuredFor(nightMode)
+            listOf(textPairs to 4.5, graphicPairs to 3.0).forEach { (pairs, minimum) ->
+                pairs.forEach { (foreground, background) ->
+                    val contrast = contrast(themed.getColor(foreground), themed.getColor(background))
+                    assertTrue(
+                        "${themed.resources.getResourceEntryName(foreground)} on " +
+                            "${themed.resources.getResourceEntryName(background)} is $contrast:1 (nightMode=$nightMode)",
+                        contrast >= minimum,
+                    )
+                }
+            }
         }
     }
 
-    private fun configuredFor(
-        context: Context,
-        nightMode: Int,
-    ): Context {
+    @Test
+    fun systemColorsAreTheExplicitLightAndDarkOnes() {
+        val day = configuredFor(Configuration.UI_MODE_NIGHT_NO)
+        val night = configuredFor(Configuration.UI_MODE_NIGHT_YES)
+
+        assertEquals(day.getColor(R.color.widget_light_bg), day.getColor(R.color.widget_bg))
+        assertEquals(night.getColor(R.color.widget_dark_bg), night.getColor(R.color.widget_bg))
+        assertNotEquals(day.getColor(R.color.widget_bg), night.getColor(R.color.widget_bg))
+    }
+
+    private fun configuredFor(nightMode: Int): Context {
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val configuration =
             Configuration(context.resources.configuration).apply {
                 uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
@@ -81,28 +72,12 @@ class PennyWidgetColorValueTest {
         return context.createConfigurationContext(configuration)
     }
 
-    private fun assertContrastAtLeast(
+    private fun contrast(
         foreground: Int,
         background: Int,
-        minimum: Double,
-        label: String,
-    ) {
-        val lighter = maxOf(relativeLuminance(foreground), relativeLuminance(background))
-        val darker = minOf(relativeLuminance(foreground), relativeLuminance(background))
-        val contrast = (lighter + 0.05) / (darker + 0.05)
-        assertTrue(
-            "Expected $label contrast >= $minimum:1, was $contrast:1",
-            contrast >= minimum,
-        )
-    }
-
-    private fun relativeLuminance(color: Int): Double =
-        0.2126 * linearized(Color.red(color)) +
-            0.7152 * linearized(Color.green(color)) +
-            0.0722 * linearized(Color.blue(color))
-
-    private fun linearized(component: Int): Double {
-        val value = component / 255.0
-        return if (value <= 0.04045) value / 12.92 else Math.pow((value + 0.055) / 1.055, 2.4)
+    ): Double {
+        val lighter = maxOf(Color.luminance(foreground), Color.luminance(background))
+        val darker = minOf(Color.luminance(foreground), Color.luminance(background))
+        return (lighter + 0.05) / (darker + 0.05)
     }
 }

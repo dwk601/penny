@@ -243,8 +243,10 @@ internal fun Transaction.reportingSpendingCategory(): CategoryKey? {
     return if (isUnreviewed) CategoryKey.Uncategorized else CategoryKey.Named(storedCategoryLabel())
 }
 
-/** The exact stored label, so that near-duplicate categories stay distinct. */
-internal fun Transaction.storedCategoryLabel(): String = category.ifBlank { "Other" }
+internal fun Transaction.storedCategoryLabel(): String = category.toCategoryLabel()
+
+/** The one label used by totals, filters and limits. Case and spelling stay distinct. */
+internal fun String.toCategoryLabel(): String = trim().ifEmpty { "Other" }
 
 internal fun Transaction.localDate(zoneId: ZoneId = ZoneId.systemDefault()): LocalDate =
     Instant

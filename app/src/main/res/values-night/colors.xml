@@ -1,7 +1,17 @@
 <resources>
-    <color name="widget_surface_inverse">#E0E5DE</color>
-    <color name="widget_on_surface_inverse">#2C332E</color>
-    <color name="widget_on_surface_inverse_muted">#414942</color>
-    <color name="widget_quick_add">#101613</color>
-    <color name="widget_on_quick_add">#FFFFFF</color>
+    <color name="widget_bg">@color/widget_dark_bg</color>
+    <color name="widget_mid">@color/widget_dark_mid</color>
+    <color name="widget_on">@color/widget_dark_on</color>
+    <color name="widget_on_var">@color/widget_dark_on_var</color>
+    <color name="widget_primary">@color/widget_dark_primary</color>
+    <color name="widget_on_primary">@color/widget_dark_on_primary</color>
+    <color name="widget_primary_c">@color/widget_dark_primary_c</color>
+    <color name="widget_on_primary_c">@color/widget_dark_on_primary_c</color>
+    <color name="widget_secondary_c">@color/widget_dark_secondary_c</color>
+    <color name="widget_on_secondary_c">@color/widget_dark_on_secondary_c</color>
+    <color name="widget_tertiary_c">@color/widget_dark_tertiary_c</color>
+    <color name="widget_on_tertiary_c">@color/widget_dark_on_tertiary_c</color>
+    <color name="widget_error">@color/widget_dark_error</color>
+    <color name="widget_error_c">@color/widget_dark_error_c</color>
+    <color name="widget_on_error_c">@color/widget_dark_on_error_c</color>
 </resources>

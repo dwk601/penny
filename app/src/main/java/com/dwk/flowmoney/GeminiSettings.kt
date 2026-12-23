@@ -1,52 +1,134 @@
 package com.dwk.flowmoney
 
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
-private fun geminiRunRelativeTime(fromEpochMillis: Long, nowEpochMillis: Long): String {
-    val elapsed = (nowEpochMillis - fromEpochMillis).coerceAtLeast(0L)
-    val minutes = elapsed / 60_000L
-    val hours = elapsed / 3_600_000L
-    val days = elapsed / 86_400_000L
-    return when {
-        minutes < 1L -> "just now"
-        minutes < 60L -> "$minutes min ago"
-        hours < 24L -> "$hours hr ago"
-        days == 1L -> "1 day ago"
-        else -> "$days days ago"
+@Composable
+internal fun GeminiSettings(
+    state: GeminiSettingsState,
+    enabled: Boolean,
+    onSaveKey: (String) -> Unit,
+    onRemoveKey: () -> Unit,
+    onLoadModels: () -> Unit,
+    onSelectModel: (GeminiModel) -> Unit,
+    onSwitchBack: (GeminiModel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val keySaved = state.keySaved
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    Card(modifier = modifier.fillMaxWidth().testTag("gemini_key_card")) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Auto-categorize", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Paste a Google AI Studio key. After each sync, up to $GEMINI_CATEGORIZE_CHUNK_SIZE uncategorized transactions are labelled and marked reviewed automatically. Transactions you already reviewed and merchant-rule categories are never changed. Anything Gemini can't label stays in Review.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                when (keySaved) {
+                    null -> "Checking auto-categorize status…"
+                    true -> "Auto-categorize on · key saved"
+                    false -> "Auto-categorize off · no key saved"
+                },
+                modifier = Modifier.testTag("gemini_key_status"),
+            )
+            if (keySaved == true) LastRun(state)
+            KeyField(state, enabled, onSaveKey, onRemoveKey)
+            if (keySaved == true) {
+                Text("Model: ${state.selection.current.name}")
+                OutlinedButton(
+                    onClick = {
+                        pickerOpen = true
+                        onLoadModels()
+                    },
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth().testTag("gemini_model_row"),
+                ) { Text("Change model") }
+                state.switchBackModels.forEach { model ->
+                    TextButton(onClick = { onSwitchBack(model) }, enabled = enabled) {
+                        Text("Switch back to ${model.name}")
+                    }
+                }
+                if (!pickerOpen) CandidateStatus(state.candidate)
+            }
+        }
+    }
+    if (pickerOpen && keySaved == true) {
+        ModelPicker(
+            state = state,
+            enabled = enabled,
+            onLoadModels = onLoadModels,
+            onSelectModel = onSelectModel,
+            onDismiss = { pickerOpen = false },
+        )
     }
 }
 
-private fun geminiRunStatusLine(status: GeminiRunStatus, nowEpochMillis: Long = System.currentTimeMillis()): String {
+@Composable
+private fun LastRun(state: GeminiSettingsState) {
+    val status = state.lastRun
+    Text(geminiLastRunLine(status, System.currentTimeMillis()), modifier = Modifier.testTag("gemini_key_run_status"))
+    val failure = status.failure ?: return
+    val model =
+        listOfNotNull(state.selection.current, state.selection.previous, DEFAULT_GEMINI_MODEL)
+            .firstOrNull { it.id == status.modelId }
+            ?: status.modelId?.let { GeminiModel(it, it) }
+    Text(failure.message(model), color = MaterialTheme.colorScheme.error)
+}
+
+private fun geminiLastRunLine(
+    status: GeminiRunStatus,
+    nowEpochMillis: Long,
+): String {
     if (status.lastFailed) return "Last run failed · retries after the next sync"
     val lastRun = status.lastRunAtEpochMillis ?: return "Runs after the next sync"
-    val relative = geminiRunRelativeTime(lastRun, nowEpochMillis)
+    val elapsed = (nowEpochMillis - lastRun).coerceAtLeast(0L)
+    val minutes = elapsed / 60_000L
+    val hours = elapsed / 3_600_000L
+    val days = elapsed / 86_400_000L
+    val relative =
+        when {
+            minutes < 1L -> "just now"
+            minutes < 60L -> "$minutes min ago"
+            hours < 24L -> "$hours hr ago"
+            days == 1L -> "1 day ago"
+            else -> "$days days ago"
+        }
     return if (status.lastQueueEmpty) {
         "Last run $relative · nothing to categorize"
     } else {
@@ -55,130 +137,140 @@ private fun geminiRunStatusLine(status: GeminiRunStatus, nowEpochMillis: Long = 
 }
 
 @Composable
-internal fun GeminiCategorizeCard(
-    keySaved: Boolean,
-    status: GeminiRunStatus,
+private fun KeyField(
+    state: GeminiSettingsState,
     enabled: Boolean,
     onSaveKey: (String) -> Unit,
-    onClearKey: () -> Unit,
+    onRemoveKey: () -> Unit,
 ) {
+    // Deliberately not saveable: the key must never reach saved instance state.
     var apiKey by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DataSheetSectionHeader("Auto-categorize")
-        DataCard(modifier = Modifier.testTag("gemini_key_card")) {
-            Text(
-                "Paste a Google AI Studio key. After each sync, up to $GEMINI_CATEGORIZE_CHUNK_SIZE uncategorized transactions are labelled and marked reviewed automatically. Transactions you already reviewed and merchant-rule categories are never changed. Anything Gemini can't label stays in Review.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                if (keySaved) "Auto-categorize on · key saved" else "Auto-categorize off · no key saved",
-                modifier = Modifier.testTag("gemini_key_status"),
-            )
-            if (keySaved) {
-                Text(
-                    geminiRunStatusLine(status),
-                    modifier = Modifier.testTag("gemini_key_run_status"),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = { apiKey = it },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
+    OutlinedTextField(
+        value = apiKey,
+        onValueChange = { apiKey = it },
+        label = { Text("Gemini API key") },
+        visualTransformation = PasswordVisualTransformation(),
+        singleLine = true,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().testTag("gemini_key_field"),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = {
+                onSaveKey(apiKey)
+                apiKey = ""
+            },
+            enabled = enabled && apiKey.isNotBlank(),
+            modifier = Modifier.testTag("gemini_key_save_button"),
+        ) { Text("Save") }
+        if (state.keySaved == true) {
+            TextButton(
+                onClick = onRemoveKey,
                 enabled = enabled,
-                colors = flowTextFieldColors(),
-                shape = MaterialTheme.shapes.medium,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag("gemini_key_field"),
-            )
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = {
-                    val key = apiKey
-                    apiKey = ""
-                    onSaveKey(key)
-                },
-                enabled = enabled && apiKey.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(),
-                shape = MaterialTheme.shapes.large,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag("gemini_key_save_button"),
-            ) { Text("Save") }
-            if (keySaved) {
-                TextButton(
-                    onClick = onClearKey,
-                    enabled = enabled,
-                    modifier = Modifier.testTag("gemini_key_clear_button"),
-                ) { Text("Remove") }
-            }
+                modifier = Modifier.testTag("gemini_key_clear_button"),
+            ) { Text("Remove") }
         }
+    }
+    state.keyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+}
+
+@Composable
+private fun CandidateStatus(candidate: GeminiCandidate?) {
+    val announced = Modifier.testTag("gemini_model_status").semantics { liveRegion = LiveRegionMode.Polite }
+    when (candidate) {
+        null -> Unit
+        is GeminiCandidate.Testing -> {
+            Text("Testing ${candidate.model.name}…", modifier = announced)
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        is GeminiCandidate.Failed ->
+            Text(
+                candidate.failure.message(candidate.model),
+                color = MaterialTheme.colorScheme.error,
+                modifier = announced,
+            )
+        is GeminiCandidate.Saved -> Text("Now using ${candidate.model.name}.", modifier = announced)
     }
 }
 
-/** Owns the Gemini card's state and operations; [visible] is whether Settings is shown. */
 @Composable
-internal fun rememberGeminiCard(
-    visible: Boolean,
+private fun ModelPicker(
+    state: GeminiSettingsState,
     enabled: Boolean,
-    showMessage: suspend (String) -> Unit,
-): Pair<GeminiCardState, GeminiCardActions> {
-    val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    var keySaved by remember { mutableStateOf<Boolean?>(null) }
-    var status by remember { mutableStateOf(GeminiRunStatus()) }
-
-    // Reloads when a data operation ends, because a sync records a new run.
-    LaunchedEffect(visible, enabled) {
-        if (!visible) {
-            keySaved = null
-        } else if (enabled) {
-            val (hasKey, lastRun) =
-                withContext(Dispatchers.IO) { GeminiApiKeyStore(context).hasKey() to GeminiRunStatusStore(context).load() }
-            keySaved = hasKey
-            status = lastRun
-        }
-    }
-
-    fun change(
-        hasKey: Boolean,
-        success: String,
-        failure: String,
-        write: () -> Unit,
-    ) {
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    write()
-                    GeminiRunStatusStore(context).clear()
+    onLoadModels: () -> Unit,
+    onSelectModel: (GeminiModel) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Gemini model") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Penny tests a new model with a made-up purchase before switching to it.")
+                CandidateStatus(state.candidate)
+                when (val list = state.models) {
+                    GeminiModelList.NotLoaded -> Unit
+                    GeminiModelList.Loading -> {
+                        Text("Loading models…")
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    is GeminiModelList.Failed ->
+                        Text(list.failure.message(null), color = MaterialTheme.colorScheme.error)
+                    is GeminiModelList.Loaded ->
+                        if (list.models.isEmpty()) {
+                            Text("Google listed no text models for this key.")
+                        } else {
+                            LazyColumn(modifier = Modifier.heightIn(max = 320.dp).testTag("gemini_model_list")) {
+                                items(list.models, key = { it.id }) { model ->
+                                    ModelOption(
+                                        model = model,
+                                        current = model.id == state.selection.current.id,
+                                        enabled = enabled && state.candidate !is GeminiCandidate.Testing,
+                                        onSelect = { onSelectModel(model) },
+                                    )
+                                }
+                            }
+                        }
                 }
-                keySaved = hasKey
-                status = GeminiRunStatus()
-                showMessage(success)
-            }.onFailure { error ->
-                if (error is CancellationException) throw error
-                showMessage(failure)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = {
+            TextButton(onClick = onLoadModels, enabled = state.models != GeminiModelList.Loading) { Text("Refresh") }
+        },
+    )
+}
+
+@Composable
+private fun ModelOption(
+    model: GeminiModel,
+    current: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .selectable(selected = current, enabled = enabled && !current, role = Role.RadioButton, onClick = onSelect)
+                .padding(vertical = 6.dp)
+                .testTag("gemini_model_${model.id}"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = current, onClick = null, enabled = enabled)
+        Column {
+            Text(model.name)
+            Text(model.id, style = MaterialTheme.typography.bodySmall)
+            val markers =
+                listOfNotNull(
+                    "Current".takeIf { current },
+                    "Default".takeIf { model.id == DEFAULT_GEMINI_MODEL.id },
+                )
+            if (markers.isNotEmpty()) {
+                Text(markers.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
             }
         }
     }
-
-    return GeminiCardState(keySaved = keySaved, status = status) to
-        GeminiCardActions(
-            saveKey = { key ->
-                change(true, "Gemini key saved. Auto-categorize runs after each sync.", "Could not save Gemini key") {
-                    GeminiApiKeyStore(context).save(key.trim())
-                }
-            },
-            clearKey = {
-                change(false, "Gemini key removed. Auto-categorize off.", "Could not remove Gemini key") {
-                    GeminiApiKeyStore(context).delete()
-                }
-            },
-        )
 }
