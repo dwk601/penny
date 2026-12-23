@@ -4,7 +4,14 @@ import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -12,7 +19,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -66,7 +72,9 @@ class ReviewWorkflowE2ETest {
         ActivityScenario.launch(MainActivity::class.java).use {
             openOptionalCorrections()
             composeRule.onNodeWithTag("review_row_review-one").assertIsDisplayed()
-            composeRule.onNodeWithTag("review_category_review-one_food").performClick()
+            composeRule.onNodeWithTag("review_accept").assertTextContains("Choose a category").assertIsNotEnabled()
+            chooseOnCard("Food")
+            composeRule.onNodeWithTag("review_accept").assertTextContains("Save as Food").performScrollTo().performClick()
 
             composeRule.waitUntil(5_000) { row("review-one").reviewedAtEpochMillis != null }
             composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Undo").fetchSemanticsNodes().size == 1 }
@@ -94,8 +102,9 @@ class ReviewWorkflowE2ETest {
 
         ActivityScenario.launch(MainActivity::class.java).use {
             openOptionalCorrections()
-            composeRule.onNodeWithTag("review_use_future_rule-origin").performClick()
-            composeRule.onNodeWithTag("review_category_rule-origin_food").performClick()
+            chooseOnCard("Food")
+            composeRule.onNodeWithTag("review_use_future").performScrollTo().performClick()
+            composeRule.onNodeWithTag("review_accept").performScrollTo().performClick()
 
             composeRule.onNodeWithText("Replace saved rule?").assertIsDisplayed()
             composeRule.onNodeWithText("Travel, display “Old display”", substring = true).assertIsDisplayed()
@@ -135,10 +144,12 @@ class ReviewWorkflowE2ETest {
             }
             composeRule.onNodeWithTag("tab_activity").performClick()
             composeRule.onNodeWithTag("transaction_content_editor-rule").assertIsDisplayed().performClick()
-            composeRule.onNodeWithTag("category_chip_food").performScrollTo().performClick()
-            composeRule.onNodeWithTag("synced_use_future").performScrollTo().performClick()
-            composeRule.onNodeWithTag("merchant_override_field").performScrollTo().performTextInput("New editor display")
-            composeRule.onNodeWithTag("note_field").performScrollTo().performTextInput("Editor user note")
+            composeRule.onNodeWithTag("save_transaction_button").assertTextContains("Save changes \$5.00")
+            composeRule.onNodeWithTag("category_chip_food").performClick()
+            composeRule.onNodeWithTag("merchant_override_field").performTextReplacement("New editor display")
+            composeRule.onNodeWithTag("note_field").performTextInput("Editor user note")
+            scrollEditorTo("more_details_toggle").performClick()
+            scrollEditorTo("synced_use_future").performClick()
             composeRule.onNodeWithTag("save_transaction_button").performClick()
 
             composeRule.onNodeWithText("Replace saved rule?").assertIsDisplayed()
@@ -184,7 +195,7 @@ class ReviewWorkflowE2ETest {
                     .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected"))
             }
             composeRule.onNodeWithTag("review_bulk_actions").performClick()
-            composeRule.onNodeWithTag("review_bulk_category_food").performClick()
+            composeRule.onNodeWithTag("review_bulk_category_food").performScrollTo().performClick()
 
             composeRule.waitUntil(5_000) {
                 row("bulk-new").reviewedAtEpochMillis != null && row("bulk-old").reviewedAtEpochMillis != null
@@ -201,6 +212,67 @@ class ReviewWorkflowE2ETest {
         }
     }
 
+    @Test
+    fun savingAnUnreviewedRowWithoutACategoryKeepsItInReview() {
+        insertUnreviewed("keep-review", "Corner Shop", 1_800_000_000_000L)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openOptionalCorrections()
+            composeRule.onNodeWithTag("review_row_keep-review").performClick()
+            composeRule.onNodeWithTag("note_field").performTextInput("Ask about this")
+            composeRule.onNodeWithTag("save_transaction_button").performClick()
+
+            composeRule.waitUntil(5_000) { row("keep-review").note == "Ask about this" }
+            assertNull(row("keep-review").reviewedAtEpochMillis)
+            assertEquals("Other", row("keep-review").category)
+            composeRule.onNodeWithTag("review_row_keep-review").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun skipThenAcceptAllAppliesOnlyRealSuggestionsAndTheRestFinishesTheQueue() {
+        insertUnreviewed("plain", "Unknown Stall", 1_800_000_000_200L)
+        insertUnreviewed("suggested", "Bakery", 1_800_000_000_100L, category = "Food")
+        insertUnreviewed("pay", "Example Payroll", 1_800_000_000_000L, category = "Salary", cents = 120_000)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openOptionalCorrections()
+            composeRule.onNodeWithTag("review_pending_count").assertTextEquals("3 left")
+            composeRule.onNodeWithTag("review_skip").performScrollTo().performClick()
+            composeRule.onNodeWithTag("review_row_suggested").assertIsDisplayed()
+            composeRule.onNodeWithTag("review_accept").assertTextContains("Accept Food")
+
+            composeRule.onNodeWithTag("review_accept_all").performScrollTo().assertTextContains("Accept all 2").performClick()
+
+            composeRule.waitUntil(5_000) { row("suggested").reviewedAtEpochMillis != null }
+            assertEquals("Salary", row("pay").category)
+            assertNotNull(row("pay").reviewedAtEpochMillis)
+            assertNull(row("plain").reviewedAtEpochMillis)
+
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("review_row_plain").fetchSemanticsNodes().isNotEmpty()
+            }
+            chooseOnCard("Coffee")
+            composeRule.onNodeWithTag("review_accept").performScrollTo().performClick()
+
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("review_empty_state").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("All caught up").assertIsDisplayed()
+            composeRule.onNodeWithTag("review_home").performClick()
+            composeRule.onNodeWithTag("tab_home").assertIsSelected()
+        }
+    }
+
+    private fun chooseOnCard(category: String) {
+        composeRule.onNodeWithTag("review_category-$category").performScrollTo().performClick()
+    }
+
+    private fun scrollEditorTo(tag: String): SemanticsNodeInteraction {
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag(tag))
+        return composeRule.onNodeWithTag(tag)
+    }
+
     private fun openOptionalCorrections() {
         composeRule.waitUntil(5_000) {
             runCatching { composeRule.onNodeWithTag("overview_review_action").assertIsDisplayed() }.isSuccess
@@ -214,15 +286,17 @@ class ReviewWorkflowE2ETest {
         id: String,
         merchant: String,
         occurredAt: Long,
+        category: String = "Other",
+        cents: Int = -500,
     ) = runBlocking {
         database.transactionDao().upsert(
             TransactionEntity(
                 id = id,
                 occurredAtEpochMillis = occurredAt,
                 merchant = merchant,
-                category = "Other",
+                category = category,
                 note = "",
-                cents = -500,
+                cents = cents,
                 source = "simplefin",
                 accountKey = "checking",
                 accountName = "Checking",

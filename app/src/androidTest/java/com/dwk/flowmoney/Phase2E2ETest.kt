@@ -1,9 +1,12 @@
 package com.dwk.flowmoney
 
 import android.content.Context
+import android.view.KeyEvent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -16,13 +19,13 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.click
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -97,14 +100,14 @@ class Phase2E2ETest {
         composeRule.onNodeWithTag("tab_activity").performClick()
         waitForMerchant(original.merchant)
         composeRule.onNodeWithTag("transaction_content_${original.id}").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("RAW PROVIDER DESCRIPTION").assertIsDisplayed()
-        composeRule.onNodeWithTag("merchant_override_field").performScrollTo().performTextInput("Edited merchant")
+        composeRule.onNodeWithTag("merchant_override_field").performTextReplacement("Edited merchant")
+        closeKeyboard()
+        scrollEditorTo("more_details_toggle").performClick()
+        scrollEditorTo("synced_provider_description").assertTextContains("RAW PROVIDER DESCRIPTION")
         composeRule.activityRule.scenario.recreate()
 
-        composeRule
-            .onNodeWithTag("merchant_override_field", useUnmergedTree = true)
-            .assertTextContains("Edited merchant")
-        composeRule.onNodeWithText("RAW PROVIDER DESCRIPTION").assertIsDisplayed()
+        scrollEditorTo("merchant_override_field").assertTextContains("Edited merchant")
+        scrollEditorTo("synced_provider_description").assertTextContains("RAW PROVIDER DESCRIPTION")
         composeRule.onNodeWithTag("save_transaction_button").performClick()
         awaitRows { it.singleOrNull()?.merchant == "Edited merchant" }
 
@@ -153,14 +156,13 @@ class Phase2E2ETest {
             three()
         }
 
-        composeRule.onNodeWithTag("amount_display").assertTextContains("-$123.00")
+        composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$123.00")
     }
 
     @Test
     fun merchantFieldKeepsFocusWhileTypingTransactionRecord() {
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
-        val merchantField = composeRule.onNodeWithTag("merchant_field").performScrollTo()
+        val merchantField = composeRule.onNodeWithTag("merchant_field")
 
         merchantField.performTextInput("A")
         merchantField.assertIsFocused().assertTextContains("A")
@@ -177,12 +179,10 @@ class Phase2E2ETest {
         val keypad = composeRule.onNodeWithTag("amount_key_1").fetchSemanticsNode()
         assertTrue(keypad.boundsInRoot.height / composeRule.density.density >= 48f)
         composeRule.onNodeWithTag("amount_key_1").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
-        composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("New draft merchant")
+        composeRule.onNodeWithTag("merchant_field").performTextInput("New draft merchant")
+        closeKeyboard()
         val category =
-            composeRule
-                .onNodeWithTag("category_chip_food")
-                .performScrollTo()
+            scrollEditorTo("category_chip_food")
                 .assert(
                     SemanticsMatcher.expectValue(SemanticsProperties.Selected, true),
                 ).fetchSemanticsNode()
@@ -190,10 +190,7 @@ class Phase2E2ETest {
 
         composeRule.activityRule.scenario.recreate()
         composeRule.onNodeWithTag("merchant_field").assertTextContains("New draft merchant")
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("amount_display"))
-        composeRule.onNodeWithTag("amount_display").assertTextContains("-$1.00")
+        composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$1.00")
 
         val click =
             composeRule
@@ -216,12 +213,12 @@ class Phase2E2ETest {
     fun dirtyCloseSupportsKeepEditingAndDiscard() {
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_1").performClick()
-        composeRule.onNodeWithText("Close").performClick()
+        composeRule.onNodeWithTag("editor_close").performClick()
         composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
         composeRule.onNodeWithText("Keep editing").performClick()
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Close").performClick()
+        composeRule.onNodeWithTag("editor_close").performClick()
         composeRule.onNodeWithText("Discard").performClick()
         composeRule.onNodeWithTag("transaction_editor").assertDoesNotExist()
         assertTrue(rows().isEmpty())
@@ -231,11 +228,7 @@ class Phase2E2ETest {
     fun dirtySystemBackShowsSaveableDiscardDialog() {
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_2").performClick()
-        composeRule
-            .onNode(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
-                useUnmergedTree = true,
-            ).performSemanticsAction(SemanticsActions.Dismiss)
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("Discard changes?").fetchSemanticsNodes().isNotEmpty()
         }
@@ -248,15 +241,15 @@ class Phase2E2ETest {
     }
 
     @Test
-    fun dirtySheetDragUsesSharedDiscardDialog() {
+    fun keepEditingAfterBackPreservesTheTypedAmount() {
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_3").performClick()
-        composeRule.onNodeWithTag("editor_sheet").performTouchInput { swipeDown() }
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
 
-        composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
         composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
         composeRule.onNodeWithText("Keep editing").performClick()
-        composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
+        composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$3.00")
+        composeRule.onNodeWithTag("save_transaction_button").assertTextContains("Save \$3.00")
     }
 
     @Test
@@ -264,20 +257,14 @@ class Phase2E2ETest {
         val expectedDate = LocalDate.now()
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_4").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
-        composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Picker merchant")
+        composeRule.onNodeWithTag("merchant_field").performTextInput("Picker merchant")
+        closeKeyboard()
 
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("more_details_toggle"))
-        composeRule.onNodeWithTag("more_details_toggle").performClick()
-        composeRule
-            .onNodeWithTag("transaction_editor_form")
-            .performScrollToNode(hasTestTag("date_picker_button"))
         composeRule.onNodeWithTag("date_picker_button").performClick()
-        composeRule.onNodeWithText("Select date").assertIsDisplayed()
-        composeRule.onNodeWithText("OK").performClick()
-        composeRule.onNodeWithTag("time_picker_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("day-$expectedDate").assertIsSelected().performClick()
+        composeRule.onNodeWithTag("calendar_sheet").assertDoesNotExist()
+        scrollEditorTo("more_details_toggle").performClick()
+        scrollEditorTo("time_picker_button").performClick()
         composeRule.onNodeWithText("Select time").assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
 
@@ -344,6 +331,16 @@ class Phase2E2ETest {
         composeRule.onNodeWithTag("confirm_delete_transaction").performClick()
         composeRule.onNodeWithText("Undo").assertIsDisplayed()
         awaitRows { it.isEmpty() }
+    }
+
+    private fun closeKeyboard() {
+        composeRule.onNodeWithTag("amount_display").performTouchInput { click() }
+        composeRule.waitForIdle()
+    }
+
+    private fun scrollEditorTo(tag: String): SemanticsNodeInteraction {
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag(tag))
+        return composeRule.onNodeWithTag(tag)
     }
 
     private fun seed(vararg transactions: Transaction) {

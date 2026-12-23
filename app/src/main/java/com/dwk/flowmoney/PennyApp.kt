@@ -59,7 +59,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Clock
@@ -159,6 +162,8 @@ internal fun FlowMoneyApp(
     var editorDraft by rememberSaveable(stateSaver = EditorDraftSaver) { mutableStateOf(newEditorDraft()) }
     var originalEditorDraft by rememberSaveable(stateSaver = EditorDraftSaver) { mutableStateOf(newEditorDraft()) }
     var editorId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editorFailure by rememberSaveable { mutableStateOf<String?>(null) }
+    var reviewUndoJob by remember { mutableStateOf<Job?>(null) }
     var persistenceBusy by remember { mutableStateOf(false) }
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     var pendingWidgetQuickAddAfterDiscard by rememberSaveable { mutableStateOf(false) }
@@ -282,6 +287,7 @@ internal fun FlowMoneyApp(
 
     fun openQuickAdd(category: String?) {
         editorId = null
+        editorFailure = null
         val draft = widgetQuickAddDraft(uiState.suggestionHistory)
         editorDraft = category?.let { draft.copy(category = it) } ?: draft
         originalEditorDraft = editorDraft
@@ -335,7 +341,8 @@ internal fun FlowMoneyApp(
                 } catch (_: Throwable) {
                     pendingDeleteRequest = null
                     persistenceBusy = false
-                    snackbarHostState.showSnackbar("Could not delete $description")
+                    val message = "Could not delete $description"
+                    if (request.closeEditor) editorFailure = message else snackbarHostState.showSnackbar(message)
                     return@launch
                 }
 
@@ -377,7 +384,8 @@ internal fun FlowMoneyApp(
 
     fun openTransactionEditor(transaction: Transaction) {
         editorId = transaction.id
-        editorDraft = transaction.toEditorDraft()
+        editorFailure = null
+        editorDraft = transaction.toEditorDraft().awaitingCategory()
         originalEditorDraft = editorDraft
         editorSessionId += 1
         showSheet = true
@@ -410,6 +418,9 @@ internal fun FlowMoneyApp(
         undo: suspend () -> Unit,
     ) {
         bestEffortWidgetRefresh { transactionWidgetRefresh(context) }
+        // Only the latest review can be undone; an older Undo must not hide it.
+        reviewUndoJob?.cancel()
+        reviewUndoJob = currentCoroutineContext().job
         val result =
             snackbarHostState.showSnackbar(
                 message = message,
@@ -417,6 +428,7 @@ internal fun FlowMoneyApp(
                 withDismissAction = true,
                 duration = duration,
             )
+        reviewUndoJob = null
         if (result == SnackbarResult.ActionPerformed) {
             try {
                 undo()
@@ -523,9 +535,11 @@ internal fun FlowMoneyApp(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Throwable) {
-                snackbarHostState.showSnackbar(
-                    if (isEditorSave) "Could not save transaction and future rule." else "Could not save future rule.",
-                )
+                if (isEditorSave && showSheet) {
+                    editorFailure = "Could not save transaction and future rule."
+                } else {
+                    snackbarHostState.showSnackbar("Could not save future rule.")
+                }
             } finally {
                 if (isEditorSave) persistenceBusy = false
             }
@@ -551,7 +565,7 @@ internal fun FlowMoneyApp(
             try {
                 val token = viewModel.categorizeAndReview(listOf(transaction.id), category)
                 check(token.transactionStates.singleOrNull()?.id == transaction.id) { "Review queue changed" }
-                offerReviewUndo("Reviewed ${transaction.merchant.ifBlank { "transaction" }} as $category", undoDuration) {
+                offerReviewUndo("${transaction.merchant.ifBlank { "Transaction" }} saved as $category", undoDuration) {
                     viewModel.restoreReview(token)
                 }
             } catch (failure: CancellationException) {
@@ -570,7 +584,7 @@ internal fun FlowMoneyApp(
         scope.launch {
             try {
                 val token = viewModel.categorizeAndReview(ids, category)
-                offerReviewUndo("Categorized ${ids.size} transactions as $category") {
+                offerReviewUndo("${ids.size} ${if (ids.size == 1) "transaction" else "transactions"} saved as $category") {
                     viewModel.restoreReview(token)
                 }
             } catch (failure: CancellationException) {
@@ -627,7 +641,7 @@ internal fun FlowMoneyApp(
             try {
                 val token = viewModel.acceptSuggestions(suggestionsById)
                 val count = suggestionsById.size
-                offerReviewUndo("Accepted $count ${if (count == 1) "suggestion" else "suggestions"}") {
+                offerReviewUndo("$count ${if (count == 1) "suggestion" else "suggestions"} accepted") {
                     viewModel.restoreReview(token)
                 }
             } catch (failure: CancellationException) {
@@ -1151,26 +1165,30 @@ internal fun FlowMoneyApp(
                         history = uiState.suggestionHistory,
                         dirty = editorDirty,
                         busy = editorMutationBusy,
+                        failure = editorFailure,
                     ),
                 actions =
                     EditorActions(
-                        changeDraft = { editorDraft = it },
+                        changeDraft = {
+                            editorFailure = null
+                            editorDraft = it
+                        },
                     save = { transaction ->
                         if (!persistenceBusy && !viewModel.mutationBusy.value) {
                             val candidateId = editorDraft.id ?: transaction.id
                             val candidateDraft = editorDraft.prepareForEditorSave(candidateId)
                             persistenceBusy = true
+                            editorFailure = null
                             scope.launch {
-                                var saveFailureMessage: String? = null
                                 try {
                                     try {
                                         viewModel.upsert(candidateDraft.toTransaction())
                                     } catch (failure: CancellationException) {
                                         throw failure
                                     } catch (_: Throwable) {
-                                        saveFailureMessage = "Could not save transaction."
+                                        editorFailure = "Could not save transaction."
                                     }
-                                    if (saveFailureMessage == null) {
+                                    if (editorFailure == null) {
                                         editorId = candidateId
                                         editorDraft = candidateDraft
                                         originalEditorDraft = candidateDraft
@@ -1180,7 +1198,6 @@ internal fun FlowMoneyApp(
                                 } finally {
                                     persistenceBusy = false
                                 }
-                                saveFailureMessage?.let { snackbarHostState.showSnackbar(it) }
                             }
                         }
                     },

@@ -147,6 +147,8 @@ internal data class EditorState(
     val history: TransactionSuggestionHistory,
     val dirty: Boolean,
     val busy: Boolean,
+    /** A save or delete that failed while the editor covers the app. */
+    val failure: String? = null,
 )
 
 internal data class EditorActions(

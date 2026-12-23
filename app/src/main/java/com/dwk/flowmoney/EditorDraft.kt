@@ -1,9 +1,5 @@
 package com.dwk.flowmoney
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -29,6 +25,8 @@ internal data class EditorDraft(
     val flowKind: FlowKind,
     val flowKindOverride: FlowKind?,
     val transactedAtEpochMillis: Long? = null,
+    /** The stored category of an unreviewed bank row, kept when it is saved without a choice. */
+    val pendingCategory: String? = null,
 ) {
     val effectiveFlowKind: FlowKind
         get() = flowKindOverride ?: flowKind
@@ -63,7 +61,7 @@ internal fun saveEditorDraft(draft: EditorDraft): List<Any> =
         draft.flowKind.name,
         draft.flowKindOverride?.name.orEmpty(),
         draft.transactedAtEpochMillis ?: Long.MIN_VALUE,
-    )
+    ) + listOfNotNull(draft.pendingCategory)
 
 /** Size-checked restoration keeps process state written by older app versions valid. */
 internal fun restoreEditorDraft(values: List<Any>): EditorDraft {
@@ -107,6 +105,7 @@ internal fun restoreEditorDraft(values: List<Any>): EditorDraft {
                 ?.let { saved -> FlowKind.entries.firstOrNull { it.name == saved } },
         transactedAtEpochMillis =
             (values.getOrNull(20) as? Long)?.takeUnless { it == Long.MIN_VALUE },
+        pendingCategory = (values.getOrNull(21) as? String)?.ifBlank { null },
     )
 }
 
@@ -164,6 +163,14 @@ internal fun Transaction.toEditorDraft() =
         transactedAtEpochMillis = transactedAtEpochMillis,
     )
 
+/** An unreviewed bank row opens with no category chosen, and may be saved that way to stay in Review. */
+internal fun EditorDraft.awaitingCategory(): EditorDraft =
+    if (source == "simplefin" && reviewedAtEpochMillis == null && effectiveFlowKind == FlowKind.NORMAL) {
+        copy(category = "", pendingCategory = category)
+    } else {
+        this
+    }
+
 internal fun EditorDraft.prepareForEditorSave(
     candidateId: String,
     nowEpochMillis: Long = System.currentTimeMillis(),
@@ -171,7 +178,7 @@ internal fun EditorDraft.prepareForEditorSave(
     copy(
         id = candidateId,
         reviewedAtEpochMillis =
-            if (id != null && source == "simplefin") {
+            if (id != null && source == "simplefin" && (category.isNotBlank() || effectiveFlowKind == FlowKind.TRANSFER)) {
                 reviewedAtEpochMillis ?: nowEpochMillis
             } else {
                 reviewedAtEpochMillis
@@ -180,7 +187,9 @@ internal fun EditorDraft.prepareForEditorSave(
 
 internal fun EditorDraft.toTransaction(): Transaction {
     val parsedAmount = MoneyFormatter.parseAmountToCents(amount).absoluteValue
-    val effectiveMerchant = merchant.trim().ifBlank { category }
+    val savedCategory =
+        category.ifBlank { pendingCategory ?: if (effectiveFlowKind == FlowKind.TRANSFER) "Transfer" else "" }
+    val effectiveMerchant = merchant.trim().ifBlank { savedCategory }
     val rawProviderMerchant = providerMerchant ?: effectiveMerchant
     val originalEffectiveMerchant = merchantOverride ?: rawProviderMerchant
     val updatedOverride =
@@ -195,7 +204,7 @@ internal fun EditorDraft.toTransaction(): Transaction {
         id = id ?: UUID.randomUUID().toString(),
         occurredAtEpochMillis = occurredAtEpochMillis,
         merchant = effectiveMerchant,
-        category = category,
+        category = savedCategory,
         note = note.trim(),
         cents = TransactionSuggestions.signedCents(parsedAmount, isExpense),
         recurringInterval = recurringIntervalName.toRecurrenceIntervalOrNull(),

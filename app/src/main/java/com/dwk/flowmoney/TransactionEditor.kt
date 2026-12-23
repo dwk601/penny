@@ -10,78 +10,50 @@ import android.location.Location
 import android.location.LocationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.AlertDialog
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.LocalIndication
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.unit.Dp
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -91,25 +63,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -118,36 +96,15 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import java.util.Locale
 import kotlin.math.absoluteValue
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TransactionEditorSheet(
     state: EditorState,
     actions: EditorActions,
 ) {
-    val latestState by rememberUpdatedState(state)
-    val latestActions by rememberUpdatedState(actions)
-    val sheetState =
-        rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { target ->
-                if (target == SheetValue.Hidden && latestState.dirty && !latestState.busy) {
-                    latestActions.dismiss()
-                    false
-                } else {
-                    !latestState.busy
-                }
-            },
-        )
-    ModalBottomSheet(
-        onDismissRequest = actions.dismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
-        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).testTag("editor_sheet"),
-    ) {
+    PennyFullScreenSheet(onDismiss = actions.dismiss, testTag = "editor_sheet") {
         TransactionEditor(
             transaction = state.transaction,
             draft = state.draft,
@@ -158,7 +115,7 @@ internal fun TransactionEditorSheet(
             onDelete = actions.delete,
             onCancel = actions.dismiss,
             persistenceBusy = state.busy,
-            modifier = Modifier,
+            failure = state.failure,
         )
     }
 }
@@ -212,7 +169,9 @@ internal fun DiscardChangesDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+/** Below this height the amount and the number pad scroll with the form instead of staying put. */
+private val PinnedKeypadMinHeight = 620.dp
+
 @Composable
 internal fun TransactionEditor(
     transaction: Transaction?,
@@ -225,634 +184,270 @@ internal fun TransactionEditor(
     persistenceBusy: Boolean,
     modifier: Modifier = Modifier,
     onSaveWithFutureRule: ((Transaction) -> Unit)? = null,
+    failure: String? = null,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val isSynced = draft.source == "simplefin"
+    val isTransfer = draft.effectiveFlowKind == FlowKind.TRANSFER
     val dateTime = remember(draft.occurredAtEpochMillis) { draft.occurredAtDateTime() }
-    var showAllCategories by rememberSaveable { mutableStateOf(false) }
+    var amountInput by rememberSaveable(transaction?.id) { mutableStateOf(draft.amount) }
+    // The first key typed over a stored amount replaces it.
+    var freshAmount by rememberSaveable(transaction?.id) { mutableStateOf(transaction != null) }
+    var detailsExpanded by rememberSaveable(transaction?.id) {
+        mutableStateOf(draft.recurringIntervalName.isNotBlank())
+    }
+    var advancedExpanded by rememberSaveable(transaction?.id) { mutableStateOf(false) }
+    var useForFuture by rememberSaveable(transaction?.id) { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    var locationStatus by rememberSaveable { mutableStateOf<String?>(null) }
-    var locationSuggestion by rememberSaveable { mutableStateOf<String?>(null) }
-    var amountInput by rememberSaveable(transaction?.id) { mutableStateOf(draft.amount) }
-    val isSynced = draft.source == "simplefin"
-    var details by rememberSaveable(transaction?.id) { mutableStateOf(false) }
-    val quick = !isSynced && transaction == null && !details
-    var useForFuture by rememberSaveable(transaction?.id) { mutableStateOf(false) }
-    var syncedAdvancedExpanded by rememberSaveable(transaction?.id) { mutableStateOf(false) }
-    val editorStateKey = transaction?.id ?: draft.id ?: "new"
-    var moreDetailsExpanded by rememberSaveable(editorStateKey) {
-        mutableStateOf(draft.note.isNotBlank() || draft.recurringIntervalName.isNotBlank())
-    }
-    var previousNote by remember(editorStateKey) { mutableStateOf(draft.note) }
-    val latestDraft by rememberUpdatedState(draft)
-    val latestOnDraftChange by rememberUpdatedState(onDraftChange)
+    var rejections by remember { mutableIntStateOf(0) }
+    val shake = remember { Animatable(0f) }
+    val reducedMotion = rememberPennyReducedMotion()
+    val focusManager = LocalFocusManager.current
+    val providerEditable = !isSynced || advancedExpanded
 
-    LaunchedEffect(draft.amount) {
-        amountInput = draft.amount
-    }
-
-    LaunchedEffect(draft.note) {
-        if (previousNote.isBlank() && draft.note.isNotBlank()) moreDetailsExpanded = true
-        previousNote = draft.note
-    }
-
-    val merchantSuggestions =
-        remember(suggestionHistory, draft.merchant, draft.category, draft.isExpense) {
-            TransactionSuggestions.merchantSuggestions(
-                history = suggestionHistory,
-                query = draft.merchant,
-                category = draft.category,
-                isExpense = draft.isExpense,
+    LaunchedEffect(draft.amount) { amountInput = draft.amount }
+    LaunchedEffect(draft.amount, draft.category, draft.isExpense) { error = null }
+    LaunchedEffect(rejections) {
+        if (rejections > 0 && !reducedMotion) {
+            shake.animateTo(
+                0f,
+                keyframes {
+                    durationMillis = 400
+                    -8f at 80
+                    8f at 160
+                    -8f at 240
+                    8f at 320
+                },
             )
         }
-    val rankedCategories =
-        remember(suggestionHistory, draft.isExpense) {
-            suggestionHistory.categories(draft.isExpense)
-        }
-    val categoryPickerOptions =
-        remember(rankedCategories, draft.category, showAllCategories) {
-            CategoryCatalog.pickerOptions(
-                ranked = rankedCategories,
-                selectedCategory = draft.category,
-                expanded = showAllCategories,
-            )
-        }
-    LaunchedEffect(draft.amount, draft.merchant, draft.category, draft.isExpense, draft.occurredAtEpochMillis) {
+    }
+
+    fun pressKey(key: PennyKey) {
+        val current = if (freshAmount && key != PennyKey.Delete) "" else amountInput
+        freshAmount = false
+        val next = editorAmountAfter(current, key) ?: return
+        amountInput = next
         error = null
+        onDraftChange(draft.copy(amount = next))
     }
 
-    fun applyAmountKey(key: String) {
-        val amount =
-            when (key) {
-                "back" -> {
-                    amountInput.dropLast(1)
-                }
-
-                "." -> {
-                    if (amountInput.contains(".")) amountInput else amountInput.ifBlank { "0" } + "."
-                }
-
-                else -> {
-                    val candidate = if (amountInput == "0") key else amountInput + key
-                    if (candidate.substringAfter('.', "").length > 2 || candidate.substringBefore('.').length > 8) return
-                    val cents = candidate.substringBefore('.').toLong() * 100 + candidate.substringAfter('.', "").padEnd(2, '0').toLong()
-                    if (cents > Int.MAX_VALUE) return
-                    candidate
-                }
-            }
-        amountInput = amount
-        onDraftChange(draft.copy(amount = amount))
-    }
-
-    fun updateTransferStatus(treatAsTransfer: Boolean) {
-        val selectedFlowKind = if (treatAsTransfer) FlowKind.TRANSFER else FlowKind.NORMAL
-        val updatedOverride = selectedFlowKind.takeUnless { it == draft.flowKind }
-        if (updatedOverride != draft.flowKindOverride) {
-            onDraftChange(draft.copy(flowKindOverride = updatedOverride))
-        }
-    }
-
-    fun loadNearbySuggestion() {
-        scope.launch {
-            locationStatus = "Finding nearby address..."
-            val suggestion =
-                withContext(Dispatchers.IO) {
-                    resolveLocationSuggestion(context)
-                }
-            if (suggestion == null) {
-                locationStatus = "No recent location available"
-            } else {
-                locationSuggestion = suggestion.displayName
-                locationStatus = "Nearby address ready"
-                latestOnDraftChange(
-                    latestDraft.copy(
-                        merchant = latestDraft.merchant.ifBlank { suggestion.displayName },
-                        note = latestDraft.note.ifBlank { suggestion.addressLine.orEmpty() },
-                    ),
-                )
-            }
-        }
-    }
-
-    val locationPermissionLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestPermission(),
-        ) { granted ->
-            if (granted) {
-                loadNearbySuggestion()
-            } else {
-                locationStatus = "Location permission not granted"
-            }
+    val cents = MoneyFormatter.parseAmountToCents(amountInput).absoluteValue
+    val savingRule = isSynced && useForFuture && onSaveWithFutureRule != null
+    val needsCategory = draft.category.isBlank() && !isTransfer && (draft.pendingCategory == null || savingRule)
+    val saveLabel =
+        when {
+            cents == 0 -> "Enter an amount"
+            needsCategory -> "Choose a category"
+            transaction != null -> "Save changes ${MoneyFormatter.formatUsd(cents)}"
+            else -> "Save ${MoneyFormatter.formatUsd(cents)}"
         }
 
-    BoxWithConstraints(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-                .imePadding(),
-    ) {
-        Column(
-            modifier =
+    fun save() {
+        val rejection =
+            when {
+                cents == 0 -> "Enter an amount above $0"
+                needsCategory -> "Choose a category to save"
+                else -> null
+            }
+        if (rejection != null) {
+            error = rejection
+            rejections++
+            return
+        }
+        val saved = draft.toTransaction()
+        if (savingRule) onSaveWithFutureRule?.invoke(saved) else onSave(saved)
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val imeHeight = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
+        // Sized without the keyboard, so that opening it does not rearrange the form.
+        val fullHeight = maxHeight + imeHeight
+        val pinned = fullHeight >= PinnedKeypadMinHeight
+        val showKeys = providerEditable && imeHeight == 0.dp
+        val keyHeight = (fullHeight * 0.064f).coerceIn(48.dp, 62.dp)
+        val amountHeight = (fullHeight * 0.1f).coerceIn(64.dp, 130.dp)
+        val amount: @Composable () -> Unit = {
+            Box(
                 Modifier
-                    .widthIn(max = 720.dp)
                     .fillMaxWidth()
-                    .heightIn(max = maxHeight)
-                    .align(Alignment.TopCenter)
-                    .testTag("transaction_editor")
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .height(amountHeight)
+                    .graphicsLayer { translationX = shake.value.dp.toPx() }
+                    // Tapping the amount leaves a text field, which brings the number pad back.
+                    .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
+                contentAlignment = Alignment.Center,
+            ) {
+                PennyAmountDisplay(PennyAmountEntry(amountInput), maxSize = minOf(amountHeight, 88.dp))
+            }
+        }
+        val keys: @Composable () -> Unit = {
+            PennyNumberPad(
+                onKey = ::pressKey,
+                keyHeight = keyHeight,
+                testTag = "amount_key",
+                keyTag = { "amount_key_" + if (it == "dot") "decimal" else it },
+            )
+        }
+
+        Column(
+            Modifier.fillMaxSize().widthIn(max = 600.dp).align(Alignment.TopCenter).testTag("transaction_editor"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            EditorHeader(
+                title = if (transaction == null) "Add transaction" else "Edit transaction",
+                isExpense = draft.isExpense,
+                typeEditable = providerEditable,
+                onTypeChange = { expense ->
+                    if (expense != draft.isExpense) {
+                        onDraftChange(draft.copy(isExpense = expense, category = "", pendingCategory = null))
+                    }
+                },
+                onClose = onCancel,
+                onDelete = onDelete,
+                busy = persistenceBusy,
+            )
+            if (pinned) amount()
+            (error ?: failure)?.let { message ->
                 Text(
-                    text = if (transaction == null) "Add transaction" else "Edit transaction",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
+                    message,
+                    Modifier.fillMaxWidth().testTag("editor_message").semantics { liveRegion = LiveRegionMode.Assertive },
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.titleSmall,
+                    textAlign = TextAlign.Center,
                 )
-                TextButton(onClick = onCancel, enabled = !persistenceBusy) {
-                    Text("Close")
-                }
             }
-
-            if (quick) {
-                QuickEntry(
-                    draft, amountInput, rankedCategories, dateTime.toLocalDate(), this@BoxWithConstraints.maxHeight,
-                    onKey = ::applyAmountKey,
-                    onChange = onDraftChange,
-                    onType = { expense ->
-                        if (expense != draft.isExpense) {
-                            val category = suggestionHistory.categories(expense).firstOrNull()?.label ?: CategoryCatalog.categoriesFor(expense).first()
-                            onDraftChange(draft.copy(isExpense = expense, category = category))
-                        }
-                    },
-                    details = { details = true },
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            } else LazyColumn(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .testTag("transaction_editor_form"),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f).testTag("transaction_editor_form"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (isSynced) {
-                    item {
-                        SyncedProviderSummary(draft = draft, dateTime = dateTime)
-                    }
-                    item {
-                        TransferStatusToggle(
-                            isTransfer = draft.effectiveFlowKind == FlowKind.TRANSFER,
-                            onTransferChange = ::updateTransferStatus,
-                        )
-                    }
-                    item {
-                        Column(
-                            modifier =
-                                Modifier.animateContentSize(
-                                    animationSpec =
-                                        tween(
-                                            durationMillis = PennyMotion.DurationMedium,
-                                            easing = PennyMotion.StandardEasing,
-                                        ),
-                                ),
-                        ) {
-                            SectionLabel("Category")
-                            Spacer(Modifier.height(8.dp))
-                            FlowRow(
-                                modifier = Modifier.selectableGroup(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                categoryPickerOptions.visible.forEach { option ->
-                                    SuggestionChip(
-                                        label = option.label,
-                                        selected = draft.category == option.label,
-                                        testTag = "category_chip_${option.label.toCategoryChipTagSuffix()}",
-                                        onClick = { onDraftChange(draft.copy(category = option.label)) },
-                                    )
-                                }
-                            }
-                            if (categoryPickerOptions.hiddenCount > 0 || showAllCategories) {
-                                Spacer(Modifier.height(8.dp))
-                                SuggestionChip(
-                                    label = if (showAllCategories) "Less" else "More (${categoryPickerOptions.hiddenCount})",
-                                    testTag = "category_more_button",
-                                    isSelection = false,
-                                    onClick = { showAllCategories = !showAllCategories },
-                                )
-                            }
+                if (!pinned) item(key = "amount") { amount() }
+                item(key = "category") {
+                    val categories =
+                        remember(suggestionHistory, draft.isExpense) {
+                            suggestionHistory.categories(draft.isExpense).map { it.label }
                         }
-                    }
-                    item {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                                    .clickable(role = Role.Checkbox) { useForFuture = !useForFuture }
-                                    .semantics { stateDescription = if (useForFuture) "Selected" else "Not selected" }
-                                    .padding(horizontal = 10.dp)
-                                    .testTag("synced_use_future"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = useForFuture, onCheckedChange = null)
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text("Use for future", fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "Save a rule for this normalized provider merchant.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = draft.merchantOverride.orEmpty(),
-                            onValueChange = { value ->
-                                val override = value.takeIf { it.isNotBlank() }
-                                onDraftChange(
-                                    draft.copy(
-                                        merchantOverride = override,
-                                        merchant = override ?: draft.providerMerchant ?: draft.merchant,
-                                    ),
-                                )
-                            },
-                            label = { Text("Merchant display override (optional)") },
-                            placeholder = { Text(draft.providerMerchant ?: "Provider merchant") },
-                            singleLine = true,
-                            keyboardOptions =
-                                KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Words,
-                                    imeAction = ImeAction.Next,
-                                ),
-                            colors = flowTextFieldColors(),
-                            shape = MaterialTheme.shapes.large,
-                            modifier = Modifier.fillMaxWidth().testTag("merchant_override_field"),
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = draft.note,
-                            onValueChange = { onDraftChange(draft.copy(note = it)) },
-                            label = { Text("Note") },
-                            minLines = 2,
-                            keyboardOptions =
-                                KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Sentences,
-                                    imeAction = ImeAction.Done,
-                                ),
-                            colors = flowTextFieldColors(),
-                            shape = MaterialTheme.shapes.large,
-                            modifier = Modifier.fillMaxWidth().testTag("note_field"),
-                        )
-                    }
-                    item {
-                        SyncedAdvancedDisclosure(
-                            expanded = syncedAdvancedExpanded,
-                            onExpandedChange = { syncedAdvancedExpanded = it },
-                        )
-                    }
-                    if (syncedAdvancedExpanded) {
-                        item {
-                            Text(
-                                "Amount, date, and transaction type come from your bank and may refresh on the next sync.",
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.testTag("synced_advanced_warning"),
-                            )
-                        }
-                        item {
-                            TransactionTypeToggle(
-                                isExpense = draft.isExpense,
-                                onExpenseChange = {
-                                    val updatedCategories = CategoryCatalog.categoriesFor(it)
-                                    showAllCategories = false
-                                    onDraftChange(
-                                        draft.copy(
-                                            isExpense = it,
-                                            category =
-                                                draft.category.takeIf { category -> category in updatedCategories }
-                                                    ?: updatedCategories.first(),
-                                        ),
-                                    )
-                                },
-                            )
-                        }
-                        item {
-                            AmountPad(
-                                amount = amountInput,
-                                isExpense = draft.isExpense,
-                                onKey = ::applyAmountKey,
-                            )
-                        }
-                        item {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                DateTimeField(
-                                    "Date",
-                                    dateTime.toLocalDate().format(DateFormatter),
-                                    Modifier.widthIn(min = 150.dp).weight(1f).testTag("date_picker_button"),
-                                ) { showDatePicker = true }
-                                DateTimeField(
-                                    "Time",
-                                    dateTime.toLocalTime().format(TimeFormatter),
-                                    Modifier.widthIn(min = 150.dp).weight(1f).testTag("time_picker_button"),
-                                ) { showTimePicker = true }
-                            }
-                        }
-                    }
-                } else {
-                    item {
-                        AmountPad(amount = amountInput, isExpense = draft.isExpense, onKey = ::applyAmountKey)
-                    }
-                    item {
-                        TransactionTypeToggle(
-                            isExpense = draft.isExpense,
-                            onExpenseChange = {
-                                val updatedCategories = CategoryCatalog.categoriesFor(it)
-                                showAllCategories = false
-                                onDraftChange(
-                                    draft.copy(
-                                        isExpense = it,
-                                        category =
-                                            draft.category.takeIf { category -> category in updatedCategories }
-                                                ?: updatedCategories.first(),
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                    item {
-                        TransferStatusToggle(
-                            isTransfer = draft.effectiveFlowKind == FlowKind.TRANSFER,
-                            onTransferChange = ::updateTransferStatus,
-                        )
-                    }
-
-                    item {
-                        SectionLabel("Where")
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = draft.merchant,
-                            onValueChange = { onDraftChange(draft.copy(merchant = it)) },
-                            placeholder = { Text("Merchant or place") },
-                            singleLine = true,
-                            keyboardOptions =
-                                KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Words,
-                                    imeAction = ImeAction.Next,
-                                ),
-                            colors = flowTextFieldColors(),
-                            shape = MaterialTheme.shapes.large,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .testTag("merchant_field"),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SuggestionChip(
-                                label = "Near me",
-                                selected = locationStatus == "Finding nearby address...",
-                                isSelection = false,
-                                onClick = {
-                                    if (hasLocationPermission(context)) {
-                                        loadNearbySuggestion()
-                                    } else {
-                                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                    }
-                                },
-                            )
-                            locationSuggestion?.let { suggestion ->
-                                SuggestionChip(
-                                    label = suggestion,
-                                    selected = draft.merchant == suggestion,
-                                    onClick = {
-                                        onDraftChange(draft.copy(merchant = suggestion))
-                                    },
-                                )
-                            }
-                            merchantSuggestions.forEach { suggestion ->
-                                SuggestionChip(
-                                    label = suggestion,
-                                    selected = draft.merchant == suggestion,
-                                    onClick = {
-                                        onDraftChange(draft.copy(merchant = suggestion))
-                                    },
-                                )
-                            }
-                        }
-                        locationStatus?.let { status ->
-                            Spacer(Modifier.height(6.dp))
-                            Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Column(
-                            modifier =
-                                Modifier.animateContentSize(
-                                    animationSpec =
-                                        tween(
-                                            durationMillis = PennyMotion.DurationMedium,
-                                            easing = PennyMotion.StandardEasing,
-                                        ),
-                                ),
-                        ) {
-                            SectionLabel("Category")
-                            Spacer(Modifier.height(8.dp))
-                            FlowRow(
-                                modifier = Modifier.selectableGroup(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                categoryPickerOptions.visible.forEach { option ->
-                                    SuggestionChip(
-                                        label = option.label,
-                                        selected = draft.category == option.label,
-                                        testTag = "category_chip_${option.label.toCategoryChipTagSuffix()}",
-                                        onClick = {
-                                            onDraftChange(draft.copy(category = option.label))
-                                        },
-                                    )
-                                }
-                            }
-                            if (categoryPickerOptions.hiddenCount > 0 || showAllCategories) {
-                                Spacer(Modifier.height(8.dp))
-                                SuggestionChip(
-                                    label = if (showAllCategories) "Less" else "More (${categoryPickerOptions.hiddenCount})",
-                                    testTag = "category_more_button",
-                                    isSelection = false,
-                                    onClick = { showAllCategories = !showAllCategories },
-                                )
-                            }
-                        }
-                    }
-
-                    item {
-                        MoreDetailsDisclosure(
-                            dateTime = dateTime,
-                            recurringInterval = draft.recurringIntervalName.toRecurrenceIntervalOrNull(),
-                            expanded = moreDetailsExpanded,
-                            onExpandedChange = { moreDetailsExpanded = it },
-                        )
-                    }
-
-                    if (moreDetailsExpanded) {
-                        item {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                DateTimeField(
-                                    "Date",
-                                    dateTime.toLocalDate().format(DateFormatter),
-                                    Modifier.widthIn(min = 150.dp).weight(1f).testTag("date_picker_button"),
-                                ) { showDatePicker = true }
-                                DateTimeField(
-                                    "Time",
-                                    dateTime.toLocalTime().format(TimeFormatter),
-                                    Modifier.widthIn(min = 150.dp).weight(1f).testTag("time_picker_button"),
-                                ) { showTimePicker = true }
-                            }
-                        }
-
-                        item {
-                            SuggestionSection(title = "Recurring") {
-                                SuggestionChip(
-                                    label = "Off",
-                                    selected = draft.recurringIntervalName.isBlank(),
-                                    testTag = "recurring_chip_off",
-                                    onClick = {
-                                        onDraftChange(draft.copy(recurringIntervalName = ""))
-                                    },
-                                )
-                                RecurrenceInterval.entries.forEach { interval ->
-                                    SuggestionChip(
-                                        label = interval.label,
-                                        selected = draft.recurringIntervalName == interval.name,
-                                        testTag = "recurring_chip_${interval.name.lowercase(Locale.US)}",
-                                        onClick = {
-                                            onDraftChange(draft.copy(recurringIntervalName = interval.name))
-                                        },
-                                    )
-                                }
-                            }
-                        }
-
-                        item {
-                            OutlinedTextField(
-                                value = draft.note,
-                                onValueChange = { onDraftChange(draft.copy(note = it)) },
-                                label = { Text("Note") },
-                                minLines = 2,
-                                keyboardOptions =
-                                    KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Sentences,
-                                        imeAction = ImeAction.Done,
-                                    ),
-                                colors = flowTextFieldColors(),
-                                shape = MaterialTheme.shapes.large,
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .testTag("note_field"),
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (error != null) {
-                Text(error.orEmpty(), color = LocalFinanceColors.current.expense, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(6.dp))
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onDelete != null) {
-                    IconButton(
-                        onClick = onDelete,
-                        enabled = !persistenceBusy,
-                        colors = IconButtonDefaults.iconButtonColors(
-                            contentColor = LocalFinanceColors.current.expense,
-                            disabledContentColor = IconButtonDefaults.iconButtonColors().disabledContentColor,
-                        ),
-                        modifier = Modifier.size(48.dp).testTag("delete_transaction_button").semantics { contentDescription = "Delete transaction" },
-                    ) {
-                        Icon(painterResource(R.drawable.ic_delete), contentDescription = null)
-                    }
-                }
-                Button(
-                    onClick = {
-                        if (MoneyFormatter.parseAmountToCents(draft.amount).absoluteValue == 0) {
-                            error = "Enter an amount"
-                        } else {
-                            val transactionToSave = draft.toTransaction()
-                            if (isSynced && useForFuture && onSaveWithFutureRule != null) {
-                                onSaveWithFutureRule(transactionToSave)
-                            } else {
-                                onSave(transactionToSave)
-                            }
-                        }
-                    },
-                    enabled = !persistenceBusy,
-                    colors = ButtonDefaults.buttonColors(),
-                    shape = CircleShape,
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .heightIn(min = 56.dp)
-                            .testTag("save_transaction_button"),
-                ) {
-                    BasicText(
-                        text = when {
-                            draft.effectiveFlowKind == FlowKind.TRANSFER -> "Save transfer"
-                            draft.isExpense -> "Save expense"
-                            else -> "Save income"
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.labelLarge.copy(color = LocalContentColor.current, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        softWrap = false,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp),
+                    PennyCategoryGrid(
+                        categories = categories,
+                        selected = draft.category.ifBlank { null },
+                        suggested = draft.pendingCategory?.takeIf { it != "Other" },
+                        onSelect = { onDraftChange(draft.copy(category = it)) },
+                        testTag = "editor_category",
+                        tileTag = { "category_chip_${it.toCategoryChipTagSuffix()}" },
                     )
                 }
+                item(key = "merchant") {
+                    if (isSynced) {
+                        SyncedMerchantField(draft, onDraftChange)
+                    } else {
+                        MerchantField(draft, suggestionHistory, onDraftChange)
+                    }
+                }
+                item(key = "date_note") {
+                    DateAndNote(
+                        date = dateTime.toLocalDate(),
+                        note = draft.note,
+                        dateEnabled = providerEditable,
+                        onPickDate = { showDatePicker = true },
+                        onNoteChange = { onDraftChange(draft.copy(note = it)) },
+                    )
+                }
+                item(key = "details_toggle") {
+                    DisclosureRow(
+                        title = "More details",
+                        supporting = detailsSummary(draft, dateTime),
+                        expanded = detailsExpanded,
+                        onExpandedChange = { detailsExpanded = it },
+                        testTag = "more_details_toggle",
+                    )
+                }
+                if (detailsExpanded) {
+                    if (isSynced) {
+                        item(key = "bank") { SyncedProviderSummary(draft, dateTime) }
+                    }
+                    item(key = "transfer") {
+                        PennyGroup {
+                            PennySwitchRow(
+                                title = "Treat as transfer",
+                                supporting = "Left out of spending and income",
+                                checked = isTransfer,
+                                onCheckedChange = { transfer ->
+                                    val kind = if (transfer) FlowKind.TRANSFER else FlowKind.NORMAL
+                                    onDraftChange(draft.copy(flowKindOverride = kind.takeUnless { it == draft.flowKind }))
+                                },
+                                testTag = "transfer_status_control",
+                            )
+                            if (isSynced) {
+                                PennySwitchRow(
+                                    title = "Use for this merchant from now on",
+                                    checked = useForFuture,
+                                    onCheckedChange = { useForFuture = it },
+                                    testTag = "synced_use_future",
+                                )
+                            }
+                        }
+                    }
+                    if (providerEditable) {
+                        item(key = "time") {
+                            EditorButtonField(
+                                icon = PennyIcons.Clock,
+                                text = dateTime.toLocalTime().format(TimeFormatter),
+                                description = "Time, ${dateTime.toLocalTime().format(TimeFormatter)}",
+                                onClick = { showTimePicker = true },
+                                modifier = Modifier.fillMaxWidth().testTag("time_picker_button"),
+                            )
+                        }
+                    }
+                    if (!isSynced) {
+                        item(key = "repeat") { RepeatChoice(draft, onDraftChange) }
+                        item(key = "location") { LocationChoice(draft, onDraftChange) }
+                    }
+                    if (isSynced) {
+                        item(key = "advanced_toggle") {
+                            DisclosureRow(
+                                title = "Edit bank details",
+                                supporting = "Amount, date and type",
+                                expanded = advancedExpanded,
+                                onExpandedChange = { advancedExpanded = it },
+                                testTag = "synced_advanced_toggle",
+                            )
+                        }
+                        if (advancedExpanded) {
+                            item(key = "advanced_warning") {
+                                Text(
+                                    "Amount, date and type come from your bank and may change on the next sync.",
+                                    Modifier.padding(horizontal = 4.dp).testTag("synced_advanced_warning"),
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (!pinned && showKeys) item(key = "keys") { keys() }
             }
-            Spacer(Modifier.height(8.dp))
+            if (pinned && showKeys) keys()
+            PennyButton(
+                text = saveLabel,
+                onClick = ::save,
+                style = PennyButtonStyle.Primary,
+                enabled = !persistenceBusy,
+                dimmed = cents == 0 || needsCategory,
+                testTag = "save_transaction_button",
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            )
         }
     }
 
     if (showDatePicker) {
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = draft.localDateAtUtcStartOfDay())
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let {
-                        val date = Instant.ofEpochMilli(it).atZone(ZoneId.of("UTC")).toLocalDate()
-                        onDraftChange(draft.copy(occurredAtEpochMillis = LocalDateTime.of(date, dateTime.toLocalTime()).toEpochMillis()))
-                    }
-                    showDatePicker = false
-                }) { Text("OK") }
+        PennyMonthCalendarSheet(
+            selected = dateTime.toLocalDate(),
+            today = LocalDate.now(),
+            onSelect = { date ->
+                onDraftChange(draft.copy(occurredAtEpochMillis = LocalDateTime.of(date, dateTime.toLocalTime()).toEpochMillis()))
+                showDatePicker = false
             },
-            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } },
-        ) { DatePicker(state = pickerState) }
+            onDismiss = { showDatePicker = false },
+        )
     }
     if (showTimePicker) {
         PennyRichTimePickerDialog(
@@ -861,19 +456,415 @@ internal fun TransactionEditor(
             is24Hour = true,
             onDismiss = { showTimePicker = false },
             onConfirm = { hour, minute ->
-                onDraftChange(
-                    draft.copy(
-                        occurredAtEpochMillis =
-                            LocalDateTime
-                                .of(
-                                    dateTime.toLocalDate(),
-                                    LocalTime.of(hour, minute),
-                                ).toEpochMillis(),
-                    ),
-                )
+                val time = LocalDateTime.of(dateTime.toLocalDate(), LocalTime.of(hour, minute))
+                onDraftChange(draft.copy(occurredAtEpochMillis = time.toEpochMillis()))
                 showTimePicker = false
             },
         )
+    }
+}
+
+/** The amount text after [key], or null when the key would exceed two decimals or the storable range. */
+private fun editorAmountAfter(
+    amount: String,
+    key: PennyKey,
+): String? =
+    when (key) {
+        PennyKey.Delete -> amount.dropLast(1)
+        PennyKey.Decimal -> if ('.' in amount) amount else amount.ifBlank { "0" } + "."
+        is PennyKey.Digit -> {
+            val candidate = if (amount == "0") key.value.toString() else amount + key.value
+            val whole = candidate.substringBefore('.')
+            val fraction = candidate.substringAfter('.', "")
+            candidate.takeIf {
+                fraction.length <= 2 && whole.length <= 8 &&
+                    whole.toLong() * 100 + fraction.padEnd(2, '0').toLong() <= Int.MAX_VALUE
+            }
+        }
+    }
+
+@Composable
+private fun EditorHeader(
+    title: String,
+    isExpense: Boolean,
+    typeEditable: Boolean,
+    onTypeChange: (Boolean) -> Unit,
+    onClose: () -> Unit,
+    onDelete: (() -> Unit)?,
+    busy: Boolean,
+) {
+    val close: @Composable () -> Unit = {
+        PennyIconButton(PennyIcons.Close, "Close", onClose, enabled = !busy, testTag = "editor_close")
+    }
+    val delete: @Composable () -> Unit = {
+        if (onDelete != null) {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
+                PennyIconButton(
+                    PennyIcons.Delete,
+                    "Delete transaction",
+                    onDelete,
+                    enabled = !busy,
+                    testTag = "delete_transaction_button",
+                )
+            }
+        } else {
+            Spacer(Modifier.size(48.dp))
+        }
+    }
+    val type: @Composable (Modifier) -> Unit = { modifier ->
+        if (typeEditable) {
+            PennySegmentedControl(
+                options = listOf("Expense", "Income"),
+                selectedIndex = if (isExpense) 0 else 1,
+                onSelect = { onTypeChange(it == 0) },
+                modifier = modifier,
+                testTag = "editor_type",
+            )
+        } else {
+            Text(
+                title,
+                modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+    // Large text gives the type choice a row of its own, so that its labels are not broken.
+    if (pennyLargeText()) {
+        Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                close()
+                delete()
+            }
+            type(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            close()
+            type(Modifier.weight(1f))
+            delete()
+        }
+    }
+}
+
+@Composable
+private fun EditorField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    icon: ImageVector,
+    placeholder: String,
+    capitalization: KeyboardCapitalization,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    onFocusChanged: (Boolean) -> Unit = {},
+) {
+    val focusManager = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    val colors = MaterialTheme.colorScheme
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier =
+            modifier
+                .onFocusChanged {
+                    focused = it.isFocused
+                    onFocusChanged(it.isFocused)
+                }.testTag(testTag)
+                .semantics { contentDescription = placeholder },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        singleLine = singleLine,
+        maxLines = if (singleLine) 1 else 3,
+        keyboardOptions = KeyboardOptions(capitalization = capitalization, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+        decorationBox = { field ->
+            Row(
+                Modifier
+                    .heightIn(min = 52.dp)
+                    .background(colors.surfaceContainer, shape)
+                    .border(3.dp, if (focused) colors.primary else Color.Transparent, shape)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) {
+                        Text(placeholder, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    field()
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun EditorButtonField(
+    icon: ImageVector,
+    text: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MerchantField(
+    draft: EditorDraft,
+    history: TransactionSuggestionHistory,
+    onDraftChange: (EditorDraft) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        EditorField(
+            value = draft.merchant,
+            onValueChange = { onDraftChange(draft.copy(merchant = it)) },
+            icon = PennyIcons.Store,
+            placeholder = if (draft.isExpense) "Merchant (optional)" else "From (optional)",
+            capitalization = KeyboardCapitalization.Words,
+            testTag = "merchant_field",
+            modifier = Modifier.fillMaxWidth(),
+            onFocusChanged = { focused = it },
+        )
+        if (focused) {
+            val suggestions =
+                remember(history, draft.merchant, draft.category, draft.isExpense) {
+                    TransactionSuggestions.merchantSuggestions(history, draft.merchant, draft.category, draft.isExpense)
+                        .filter { it != draft.merchant }
+                }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                suggestions.forEach { suggestion ->
+                    PennyChip(suggestion, { onDraftChange(draft.copy(merchant = suggestion)) }, testTag = "merchant_suggestion")
+                }
+            }
+        }
+    }
+}
+
+/** Edits the display name of a bank row; clearing it returns to the bank's own name. */
+@Composable
+private fun SyncedMerchantField(
+    draft: EditorDraft,
+    onDraftChange: (EditorDraft) -> Unit,
+) {
+    val provider = rememberSaveable(draft.id) { draft.providerMerchant ?: draft.merchant }
+    var text by rememberSaveable(draft.id) { mutableStateOf(draft.merchantOverride ?: draft.merchant) }
+    EditorField(
+        value = text,
+        onValueChange = { value ->
+            text = value
+            val override = value.takeIf { it.isNotBlank() && it != provider }
+            onDraftChange(draft.copy(merchantOverride = override, merchant = override ?: provider))
+        },
+        icon = PennyIcons.Store,
+        placeholder = provider.ifBlank { "Merchant" },
+        capitalization = KeyboardCapitalization.Words,
+        testTag = "merchant_override_field",
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun DateAndNote(
+    date: LocalDate,
+    note: String,
+    dateEnabled: Boolean,
+    onPickDate: () -> Unit,
+    onNoteChange: (String) -> Unit,
+) {
+    val label = editorDateLabel(date, LocalDate.now())
+    val dateField: @Composable (Modifier) -> Unit = { modifier ->
+        EditorButtonField(
+            icon = PennyIcons.Calendar,
+            text = label,
+            description = "Date, $label",
+            onClick = onPickDate,
+            enabled = dateEnabled,
+            modifier = modifier.testTag("date_picker_button"),
+        )
+    }
+    val noteField: @Composable (Modifier) -> Unit = { modifier ->
+        EditorField(
+            value = note,
+            onValueChange = onNoteChange,
+            icon = PennyIcons.Note,
+            placeholder = "Note",
+            capitalization = KeyboardCapitalization.Sentences,
+            testTag = "note_field",
+            modifier = modifier,
+            singleLine = false,
+        )
+    }
+    if (pennyLargeText()) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            dateField(Modifier.fillMaxWidth())
+            noteField(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            dateField(Modifier)
+            noteField(Modifier.weight(1f))
+        }
+    }
+}
+
+private fun editorDateLabel(
+    date: LocalDate,
+    today: LocalDate,
+): String =
+    when {
+        date == today -> "Today"
+        date == today.minusDays(1) -> "Yesterday"
+        date.year == today.year -> date.format(ShortDateFormatter)
+        else -> date.format(AccessibilityDateFormatter)
+    }
+
+private fun detailsSummary(
+    draft: EditorDraft,
+    dateTime: LocalDateTime,
+): String =
+    if (draft.source == "simplefin") {
+        draft.accountName ?: "Bank details"
+    } else {
+        val repeat = draft.recurringIntervalName.toRecurrenceIntervalOrNull()?.label ?: "Does not repeat"
+        "${dateTime.toLocalTime().format(TimeFormatter)} · $repeat"
+    }
+
+@Composable
+private fun DisclosureRow(
+    title: String,
+    supporting: String,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    testTag: String,
+) {
+    PennyRow(
+        title = title,
+        supporting = supporting,
+        onClick = { onExpandedChange(!expanded) },
+        trailing = {
+            Icon(PennyIcons.Next, contentDescription = null, Modifier.rotate(if (expanded) 90f else 0f))
+        },
+        first = true,
+        last = true,
+        testTag = testTag,
+        modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RepeatChoice(
+    draft: EditorDraft,
+    onDraftChange: (EditorDraft) -> Unit,
+) {
+    Column {
+        SectionLabel("Repeats")
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            (listOf(null) + RecurrenceInterval.entries).forEach { interval ->
+                val name = interval?.name.orEmpty()
+                PennyChip(
+                    label = interval?.label ?: "Off",
+                    onClick = { onDraftChange(draft.copy(recurringIntervalName = name)) },
+                    selected = draft.recurringIntervalName == name,
+                    testTag = "recurring_chip_${interval?.name?.lowercase(Locale.US) ?: "off"}",
+                )
+            }
+        }
+    }
+}
+
+/** Fills an empty merchant and note from the last known position. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LocationChoice(
+    draft: EditorDraft,
+    onDraftChange: (EditorDraft) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by rememberSaveable { mutableStateOf<String?>(null) }
+    var suggestion by rememberSaveable { mutableStateOf<String?>(null) }
+    val latestDraft by rememberUpdatedState(draft)
+    val latestOnDraftChange by rememberUpdatedState(onDraftChange)
+
+    fun loadNearbySuggestion() {
+        scope.launch {
+            status = "Finding nearby address..."
+            val nearby = withContext(Dispatchers.IO) { resolveLocationSuggestion(context) }
+            if (nearby == null) {
+                status = "No recent location available"
+            } else {
+                suggestion = nearby.displayName
+                status = "Nearby address ready"
+                latestOnDraftChange(
+                    latestDraft.copy(
+                        merchant = latestDraft.merchant.ifBlank { nearby.displayName },
+                        note = latestDraft.note.ifBlank { nearby.addressLine.orEmpty() },
+                    ),
+                )
+            }
+        }
+    }
+
+    val permissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) loadNearbySuggestion() else status = "Location permission not granted"
+        }
+    Column {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PennyChip(
+                label = "Near me",
+                icon = PennyIcons.Place,
+                onClick = {
+                    if (hasLocationPermission(context)) {
+                        loadNearbySuggestion()
+                    } else {
+                        permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    }
+                },
+            )
+            suggestion?.let { place ->
+                PennyChip(place, { onDraftChange(draft.copy(merchant = place)) }, selected = draft.merchant == place)
+            }
+        }
+        status?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -882,356 +873,62 @@ private fun SyncedProviderSummary(
     draft: EditorDraft,
     dateTime: LocalDateTime,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier.fillMaxWidth().testTag("synced_provider_summary"),
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(24.dp))
+            .padding(20.dp)
+            .testTag("synced_provider_summary"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Bank details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            StatusLine("Account", draft.accountName ?: draft.accountKey ?: "Unknown account")
-            StatusLine("Posted", dateTime.format(ListDateFormatter))
-            if (draft.transactedAtEpochMillis != null &&
-                draft.transactedAtEpochMillis != draft.occurredAtEpochMillis
-            ) {
-                StatusLine(
-                    "Transacted",
-                    Instant
-                        .ofEpochMilli(draft.transactedAtEpochMillis)
-                        .atZone(ZoneId.systemDefault())
-                        .toLocalDateTime()
-                        .format(ListDateFormatter),
-                    Modifier.testTag("synced_transacted_at"),
-                )
-            }
-            StatusLine(
-                "Amount",
-                MoneyFormatter.formatUsd(
-                    TransactionSuggestions.signedCents(
-                        MoneyFormatter.parseAmountToCents(draft.amount).absoluteValue,
-                        draft.isExpense,
-                    ),
+        Text("Bank details", style = MaterialTheme.typography.titleMedium)
+        BankDetail("Account", draft.accountName ?: draft.accountKey ?: "Unknown account")
+        BankDetail("Posted", dateTime.format(ListDateFormatter))
+        if (draft.transactedAtEpochMillis != null && draft.transactedAtEpochMillis != draft.occurredAtEpochMillis) {
+            BankDetail(
+                "Transacted",
+                Instant
+                    .ofEpochMilli(draft.transactedAtEpochMillis)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDateTime()
+                    .format(ListDateFormatter),
+                Modifier.testTag("synced_transacted_at"),
+            )
+        }
+        BankDetail(
+            "Amount",
+            MoneyFormatter.formatUsd(
+                TransactionSuggestions.signedCents(
+                    MoneyFormatter.parseAmountToCents(draft.amount).absoluteValue,
+                    draft.isExpense,
                 ),
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text(
-                "Raw provider description",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelLarge,
-            )
-            Text(
-                draft.providerDescription ?: draft.providerMerchant ?: "Unavailable",
-                modifier = Modifier.testTag("synced_provider_description"),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SyncedAdvancedDisclosure(
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable(role = Role.Button) { onExpandedChange(!expanded) }
-                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .testTag("synced_advanced_toggle"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(if (expanded) "Hide advanced" else "Advanced", fontWeight = FontWeight.SemiBold)
-            Text(
-                "Edit provider-owned amount, date, or type",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Text(if (expanded) "−" else "+", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
-    }
-}
-
-@Composable
-private fun MoreDetailsDisclosure(
-    dateTime: LocalDateTime,
-    recurringInterval: RecurrenceInterval?,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .animateContentSize(
-                    animationSpec =
-                        tween(
-                            durationMillis = PennyMotion.DurationMedium,
-                            easing = PennyMotion.StandardEasing,
-                        ),
-                ).clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable(role = Role.Button) { onExpandedChange(!expanded) }
-                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .testTag("more_details_toggle"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = if (expanded) "Hide details" else "More details",
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "${dateTime.format(ListDateFormatter)} · ${recurringInterval?.label ?: "Does not repeat"}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
+            ),
+        )
         Text(
-            text = if (expanded) "−" else "+",
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.titleLarge,
+            "Raw provider description",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
         )
-    }
-}
-
-@Composable
-private fun DateTimeField(
-    label: String,
-    value: String,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    Column(
-        modifier =
-            modifier
-                .heightIn(min = 48.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-        Text(value, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun TransferStatusToggle(
-    isTransfer: Boolean,
-    onTransferChange: (Boolean) -> Unit,
-) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .testTag("transfer_status_control")
-                .semantics {
-                    stateDescription = if (isTransfer) "Treat as transfer" else "Not a transfer"
-                },
-    ) {
-        SectionLabel("Transfer status")
-        Spacer(Modifier.height(8.dp))
-        PennyBinaryChoice(
-            firstLabel = "Not a transfer",
-            firstSelected = !isTransfer,
-            onFirstClick = { onTransferChange(false) },
-            firstModifier = Modifier.testTag("transfer_status_not_transfer"),
-            secondLabel = "Treat as transfer",
-            secondSelected = isTransfer,
-            onSecondClick = { onTransferChange(true) },
-            secondModifier = Modifier.testTag("transfer_status_transfer"),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-        )
-    }
-}
-
-@Composable
-private fun TransactionTypeToggle(
-    isExpense: Boolean,
-    onExpenseChange: (Boolean) -> Unit,
-) {
-    PennyBinaryChoice(
-        firstLabel = "Expense",
-        firstSelected = isExpense,
-        onFirstClick = { onExpenseChange(true) },
-        firstModifier = Modifier,
-        secondLabel = "Income",
-        secondSelected = !isExpense,
-        onSecondClick = { onExpenseChange(false) },
-        secondModifier = Modifier,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-    )
-}
-
-@Composable
-private fun QuickEntry(
-    draft: EditorDraft,
-    amount: String,
-    categories: List<CategoryOption>,
-    date: LocalDate,
-    height: androidx.compose.ui.unit.Dp,
-    onKey: (String) -> Unit,
-    onChange: (EditorDraft) -> Unit,
-    onType: (Boolean) -> Unit,
-    details: () -> Unit,
-    modifier: Modifier,
-) {
-    val available = height - 130.dp
-    val keyHeight = (available * .108f).coerceIn(48.dp, 72.dp)
-    val readout = (available * .17f).coerceIn(76.dp, 119.dp)
-    val formatted = MoneyFormatter.formatUsd(MoneyFormatter.parseAmountToCents(amount))
-    val text = (if (draft.isExpense) "-" else "+") + formatted
-    val options = remember(categories, draft.category) {
-        CategoryCatalog.pickerOptions(categories, draft.category, expanded = false, collapsedLimit = 6).visible
-    }
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("quick_entry"), horizontalAlignment = Alignment.CenterHorizontally) {
-        TransactionTypeToggle(draft.isExpense, onType)
-        Box(Modifier.fillMaxWidth().heightIn(min = readout), contentAlignment = Alignment.Center) {
-            BasicText(text, Modifier.fillMaxWidth().testTag("amount_display"), style = MaterialTheme.typography.displayMedium.copy(color = MaterialTheme.colorScheme.onSurface, fontFeatureSettings = "tnum", textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(14.sp, 56.sp))
-        }
-        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
-            val scroll = rememberScrollState()
-            val chipBackground = MaterialTheme.colorScheme.surface
-            Row(Modifier.weight(1f).drawWithContent {
-                drawContent()
-                val fade = 32.dp.toPx().coerceAtMost(size.width / 2)
-                if (scroll.canScrollForward) {
-                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, chipBackground), size.width - fade, size.width))
-                }
-                if (scroll.canScrollBackward) {
-                    drawRect(Brush.horizontalGradient(listOf(chipBackground, Color.Transparent), 0f, fade))
-                }
-            }.horizontalScroll(scroll).selectableGroup()) {
-                options.forEach { option ->
-                    val selected = draft.category == option.label
-                    Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).selectable(selected, role = Role.RadioButton) { onChange(draft.copy(category = option.label)) }.testTag("category_chip_${option.label.toCategoryChipTagSuffix()}").padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                        Text(option.label, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
-                    }
-                }
-            }
-            TextButton(details, Modifier.heightIn(min = 48.dp).testTag("quick_details")) {
-                Text(if (date == LocalDate.now()) "Today · Details ›" else "$date · Details ›", fontSize = 13.sp)
-            }
-        }
-        AmountKeys(keyHeight, onKey, Modifier.padding(vertical = 12.dp))
-    }
-}
-
-@Composable
-private fun AmountPad(
-    amount: String,
-    isExpense: Boolean,
-    onKey: (String) -> Unit,
-) {
-    val parsedAmount = MoneyFormatter.parseAmountToCents(amount).absoluteValue
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (isExpense) "Amount paid" else "Income received", style = MaterialTheme.typography.bodyMedium)
         Text(
-            text = "${if (isExpense) "-" else "+"}${MoneyFormatter.formatUsd(parsedAmount)}",
-            style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
-            modifier = Modifier.fillMaxWidth().testTag("amount_display"),
-            textAlign = TextAlign.Center,
+            draft.providerDescription ?: draft.providerMerchant ?: "Unavailable",
+            modifier = Modifier.testTag("synced_provider_description"),
         )
-        AmountKeys(50.dp, onKey)
     }
 }
-
-@Composable
-private fun AmountKeys(keyHeight: Dp, onKey: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(".", "0", "back")).forEach { keys ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                keys.forEach { key ->
-                    KeypadButton(key, { onKey(key) }, Modifier.weight(1f).heightIn(min = keyHeight))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun KeypadButton(
-    key: String,
-    onClick: () -> Unit,
-    modifier: Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val indication = LocalIndication.current
-    Box(
-        modifier =
-            modifier
-                .heightIn(min = 48.dp)
-                .testTag("amount_key_${key.toAmountKeyTagSuffix()}")
-                .pennyPressScale(interactionSource)
-                .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.surface)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = indication,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).semantics {
-                    if (key == "back") contentDescription = "Delete last digit"
-                },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(if (key == "back") "⌫" else key, color = MaterialTheme.colorScheme.onSurface, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun Modifier.pennyPressScale(interactionSource: MutableInteractionSource): Modifier {
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scaleFactor by
-        animateFloatAsState(
-            targetValue = if (isPressed) 0.97f else 1f,
-            animationSpec = tween(durationMillis = PennyMotion.DurationShort, easing = PennyMotion.StandardEasing),
-            label = "Penny press scale",
-        )
-    return scale(scaleFactor)
-}
-
-private fun String.toAmountKeyTagSuffix(): String =
-    when (this) {
-        "." -> "decimal"
-        "back" -> "back"
-        else -> this
-    }
 
 internal fun String.toCategoryChipTagSuffix(): String = lowercase(Locale.US).filter { it.isLetterOrDigit() }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SuggestionSection(
-    title: String,
-    content: @Composable FlowRowScope.() -> Unit,
+private fun BankDetail(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
 ) {
-    SectionLabel(title)
-    Spacer(Modifier.height(8.dp))
-    FlowRow(
-        modifier = Modifier.selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        content = content,
-    )
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable
@@ -1380,20 +1077,6 @@ private fun Address.bestDisplayName(): String? {
 }
 
 internal fun localDateAtUtcStartOfDay(date: LocalDate): Long = date.atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli()
-
-private fun EditorDraft.localDateAtUtcStartOfDay(): Long = localDateAtUtcStartOfDay(occurredAtDateTime().toLocalDate())
-
-private fun parseDateTime(
-    date: String,
-    time: String,
-): LocalDateTime? =
-    try {
-        LocalDateTime.of(LocalDate.parse(date, DateFormatter), LocalTime.parse(time, TimeFormatter))
-    } catch (_: DateTimeParseException) {
-        null
-    }
-
-private val DateFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 
 internal val TimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
