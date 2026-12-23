@@ -78,7 +78,7 @@ internal fun InsightsScreen(
     modifier: Modifier = Modifier,
 ) {
     val month = state.selectedMonth
-    val today = LocalDate.now()
+    val (today, zone) = state.day
     var bucketKey by remember(state.dateRange, state.chartRangeMode) { mutableStateOf<String?>(null) }
     var bucketCategory by remember(bucketKey) { mutableStateOf<CategoryKey?>(null) }
     val buckets =
@@ -87,14 +87,13 @@ internal fun InsightsScreen(
         }
     val bucket = buckets.firstOrNull { it.key == bucketKey }
     val bucketRows =
-        remember(state.rangeTransactions, bucket) {
+        remember(state.rangeTransactions, bucket, zone) {
             if (bucket == null) {
                 emptyList()
             } else {
                 state.rangeTransactions.filter {
-                    it.reportingSpendingCategory() != null &&
-                        it.localDate() >= bucket.startInclusive &&
-                        it.localDate() < bucket.endExclusive
+                    val date = it.localDate(zone)
+                    it.reportingSpendingCategory() != null && date >= bucket.startInclusive && date < bucket.endExclusive
                 }
             }
         }
@@ -102,12 +101,12 @@ internal fun InsightsScreen(
 
     PennyScreenList(contentPadding, "insights_list", modifier) {
         item { PennyPageTitle("Insights") }
-        item { MonthSelector(month, state.availableMonths, actions.selectMonth) }
+        item { MonthSelector(month, state.availableMonths, today, actions.selectMonth) }
         monthReport(state, actions, today)
         if (state.transactions.isNotEmpty()) {
             if (state.overview.spentCents > 0 || state.overview.previous.isNotEmpty()) {
                 item { PennySectionHeader("Day by day") }
-                item { ComparisonChart(state.overview, month) }
+                item { ComparisonChart(state.overview, month, today) }
             }
             item { PennySectionHeader("Over time") }
             item { RangeSummary(state, actions.selectRange) }
@@ -126,6 +125,7 @@ internal fun InsightsScreen(
                 itemsIndexed(shownRows, key = { _, row -> "insight_${row.id}" }) { index, transaction ->
                     TransactionRow(
                         transaction = transaction,
+                        day = state.day,
                         onClick = { actions.editTransaction(transaction) },
                         first = index == 0,
                         last = index == shownRows.lastIndex,
@@ -134,6 +134,16 @@ internal fun InsightsScreen(
                         suggestion = state.overview.suggestions[transaction.id],
                     )
                 }
+            }
+            // One month already has its categories above.
+            if (bucket == null && state.chartRangeMode != ChartRangeMode.Month) {
+                categoryShares(
+                    title = "${state.dateRange.label} by category",
+                    totals = state.rangeCategories,
+                    spentCents = state.metrics.spentCents,
+                    tagPrefix = "insight_range_category",
+                    onOpen = { actions.openCategory(it, month, state.chartRangeMode) },
+                )
             }
             val pending = state.pendingReviewSummary
             if (pending.transactionCount > 0) {
@@ -158,12 +168,11 @@ private fun LazyListScope.monthReport(
 ) {
     val month = state.selectedMonth
     val overview = state.overview
-    val name = month.format(if (month.year == today.year) MonthNameFormatter else MonthYearFormatter)
     if (overview.spentCents == 0L && overview.incomeCents == 0L) {
         item {
             PennyEmptyState(
                 PennyIcons.Insights,
-                "No data for $name",
+                "No data for ${DashboardAnalytics.monthRange(month, today).label}",
                 "Add a transaction, or pick another month.",
             ) {
                 actions.addTransaction?.let { add ->
@@ -179,7 +188,7 @@ private fun LazyListScope.monthReport(
         }
         return
     }
-    item { MonthSpending(overview, month, name, today) }
+    item { MonthSpending(overview, month, today) }
     item { IncomeNetPair(overview.incomeCents, overview.netCents) }
     if (overview.hasTransfers) {
         item {
@@ -191,18 +200,29 @@ private fun LazyListScope.monthReport(
             )
         }
     }
-    val categories = overview.categories
-    if (categories.isNotEmpty()) {
-        item { PennySectionHeader("By category") }
-        itemsIndexed(categories, key = { _, total -> "category_${total.category}" }) { index, total ->
-            CategoryShareRow(
-                total = total,
-                spentCents = overview.spentCents,
-                first = index == 0,
-                last = index == categories.lastIndex,
-                onClick = { actions.openCategory(total.category, month) },
-            )
-        }
+    categoryShares("By category", overview.categories, overview.spentCents, "insight_category") {
+        actions.openCategory(it, month, null)
+    }
+}
+
+private fun LazyListScope.categoryShares(
+    title: String,
+    totals: List<CategoryTotal>,
+    spentCents: Long,
+    tagPrefix: String,
+    onOpen: (CategoryKey) -> Unit,
+) {
+    if (totals.isEmpty()) return
+    item { PennySectionHeader(title) }
+    itemsIndexed(totals, key = { _, total -> "${tagPrefix}_${total.category}" }) { index, total ->
+        CategoryShareRow(
+            total = total,
+            spentCents = spentCents,
+            first = index == 0,
+            last = index == totals.lastIndex,
+            testTag = "${tagPrefix}_${total.category.label.toCategoryChipTagSuffix()}",
+            onClick = { onOpen(total.category) },
+        )
     }
 }
 
@@ -211,6 +231,7 @@ private fun LazyListScope.monthReport(
 private fun MonthSelector(
     selected: YearMonth,
     availableMonths: List<YearMonth>,
+    today: LocalDate,
     onSelect: (YearMonth) -> Unit,
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
@@ -219,10 +240,9 @@ private fun MonthSelector(
             val recent = availableMonths.sortedDescending().take(RecentMonthCount)
             (if (selected in recent) recent else recent.take(RecentMonthCount - 1) + selected).sorted()
         }
-    val thisYear = LocalDate.now().year
     val labels =
         months.map { month ->
-            month.format(ShortMonthFormatter) + if (month.year == thisYear) "" else "\n${month.year}"
+            month.format(ShortMonthFormatter) + if (month.year == today.year) "" else "\n${month.year}"
         }
     val tags = months.map { it.chipTag() }
     Row(
@@ -311,16 +331,15 @@ private fun YearMonth.chipTag(): String = "month_chip_${year}_${monthValue.toStr
 private fun MonthSpending(
     overview: OverviewSnapshot,
     month: YearMonth,
-    name: String,
     today: LocalDate,
 ) {
     val spent = overview.spentCents
     val previous = overview.previous.lastOrNull()
-    val previousLabel = DashboardAnalytics.comparisonLabel(month, today)
-    val currentLabel =
-        if (month == YearMonth.from(today)) "${month.format(ShortMonthFormatter)} 1–${today.dayOfMonth}" else name
+    val previousLabel = DashboardAnalytics.comparedRange(month, today).label
+    val range = DashboardAnalytics.monthRange(month, today)
+    val currentLabel = if (month == YearMonth.from(today)) range.daysLabel else range.label
     Column(Modifier.padding(top = 24.dp).testTag("insights_spending")) {
-        Text("Spent in $name", style = MaterialTheme.typography.titleMedium, fontSize = 18.sp)
+        Text("Spent in ${range.label}", style = MaterialTheme.typography.titleMedium, fontSize = 18.sp)
         PennyBigAmount(spent, Modifier.fillMaxWidth().padding(top = 4.dp), maxSize = 80.dp, testTag = "insights_total_amount")
         Text(
             text =
@@ -433,6 +452,7 @@ private fun CategoryShareRow(
     spentCents: Long,
     first: Boolean,
     last: Boolean,
+    testTag: String,
     onClick: () -> Unit,
 ) {
     val uncategorized = total.category == CategoryKey.Uncategorized
@@ -454,7 +474,7 @@ private fun CategoryShareRow(
             Modifier
                 .padding(top = if (first) 0.dp else 3.dp)
                 .fillMaxWidth()
-                .testTag("insight_category_${total.category.label.toCategoryChipTagSuffix()}")
+                .testTag(testTag)
                 .clip(pennyRowShape(interactionSource, first, last))
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .clickable(interactionSource, ripple(), role = Role.Button, onClick = onClick)
@@ -487,14 +507,17 @@ private fun CategoryShareRow(
 private fun ComparisonChart(
     data: OverviewSnapshot,
     month: YearMonth,
+    today: LocalDate,
 ) {
     val current = data.spending
     val previous = data.previous
     if (current.isEmpty()) return
     val last = current.size
     val previousName = month.minusMonths(1).format(ShortMonthFormatter)
+    val count = "${data.transactionCount} ${if (data.transactionCount == 1) "transaction" else "transactions"}"
     val summary =
-        "Cumulative spending through ${month.format(ShortMonthFormatter)} $last: ${MoneyFormatter.formatUsd(current.last())}. " +
+        "$count${if (data.hasTransfers) ", transfers excluded" else ""}. " +
+            "Cumulative spending through ${month.format(ShortMonthFormatter)} $last: ${MoneyFormatter.formatUsd(current.last())}. " +
             (previous.lastOrNull()?.let { "Dashed line: $previousName ${previous.size}, ${MoneyFormatter.formatUsd(it)}." }
                 ?: "No comparison history.")
     val line = MaterialTheme.colorScheme.primary
@@ -565,7 +588,7 @@ private fun ComparisonChart(
                 Text(
                     text =
                         when {
-                            day == last && month == YearMonth.now() -> "Today"
+                            day == last && month == YearMonth.from(today) -> "Today"
                             day == 1 -> "${month.format(ShortMonthFormatter)} 1"
                             else -> "$day"
                         },
@@ -768,5 +791,3 @@ private fun SpendingBucketsChart(
 }
 
 private val ShortMonthFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
-private val MonthNameFormatter = DateTimeFormatter.ofPattern("MMMM", Locale.US)
-private val MonthYearFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)

@@ -104,6 +104,7 @@ internal fun HomeScreen(
         itemsIndexed(recent, key = { _, row -> row.id }) { index, row ->
             SwipeTransactionRow(
                 transaction = row,
+                day = state.day,
                 onEdit = { actions.editTransaction(row) },
                 onDelete = { actions.deleteTransaction(row) },
                 first = index == 0,
@@ -125,7 +126,7 @@ private fun SyncStrip(
     val updated =
         state.simpleFin.profile?.lastSuccessfulSyncAtEpochMillis?.let {
             val at = it.toLocalDateTime()
-            val format = if (at.toLocalDate() == state.budget.today) TimeFormatter else ListDateFormatter
+            val format = if (at.toLocalDate() == state.day.today) TimeFormatter else ListDateFormatter
             "Last updated ${at.format(format)}."
         } ?: "Not updated yet."
     val spacing = Modifier.padding(bottom = 8.dp)

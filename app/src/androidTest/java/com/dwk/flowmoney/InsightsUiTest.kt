@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -73,7 +74,7 @@ class InsightsUiTest {
                 transaction("pay", DAY, 5_000),
                 transaction("before", DAY.minusMonths(1), -2_000),
             )
-        setScreen(uiState = MainUiState(isLoading = false, sortedTransactions = rows, selectedMonth = YearMonth.of(2026, 7)))
+        setScreen(uiState = MainUiState(isLoading = false, day = REPORTING_DAY, sortedTransactions = rows, selectedMonth = YearMonth.of(2026, 7)))
 
         composeRule.onNodeWithText("\$7.50 less than June").assertIsDisplayed()
         composeRule.onNodeWithTag("insights_comparison_bars").assertIsDisplayed()
@@ -85,7 +86,7 @@ class InsightsUiTest {
     fun emptyMonthShowsAddActionInsteadOfFigures() {
         var addCount = 0
         setScreen(
-            uiState = MainUiState(isLoading = false, selectedMonth = YearMonth.of(2026, 7)),
+            uiState = MainUiState(isLoading = false, day = REPORTING_DAY, selectedMonth = YearMonth.of(2026, 7)),
             onAddTransaction = { addCount++ },
         )
 
@@ -137,10 +138,10 @@ class InsightsUiTest {
             categories.mapIndexed { index, category -> transaction("cat-$index", DAY, -(600 - index * 100), category) } +
                 transaction("unreviewed", DAY, -50, "Food").copy(source = "simplefin") +
                 transaction("transfer", DAY, -9000, "Food").copy(flowKind = FlowKind.TRANSFER)
-        var opened: Pair<CategoryKey, YearMonth>? = null
+        var opened: Triple<CategoryKey, YearMonth, ChartRangeMode?>? = null
         setScreen(
-            uiState = MainUiState(isLoading = false, sortedTransactions = rows, selectedMonth = YearMonth.of(2026, 7)),
-            onOpenCategory = { key, month -> opened = key to month },
+            uiState = MainUiState(isLoading = false, day = REPORTING_DAY, sortedTransactions = rows, selectedMonth = YearMonth.of(2026, 7)),
+            onOpenCategory = { key, month, range -> opened = Triple(key, month, range) },
         )
 
         composeRule.onNodeWithTag("insights_total_amount").assertContentDescriptionEquals("\$21.50")
@@ -154,7 +155,7 @@ class InsightsUiTest {
         assertTrue("amount columns must align", edges.max() - edges.min() <= 1f)
         composeRule.onNodeWithText("2%", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("insight_category_uncategorized").performClick()
-        composeRule.runOnIdle { assertEquals(CategoryKey.Uncategorized to YearMonth.of(2026, 7), opened) }
+        composeRule.runOnIdle { assertEquals(Triple(CategoryKey.Uncategorized, YearMonth.of(2026, 7), null), opened) }
     }
 
     @Test fun bucketDrilldownNarrowsByCategoryAndResetsWithTheRange() {
@@ -214,7 +215,7 @@ class InsightsUiTest {
 
         composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("spending_comparison"))
         composeRule
-            .onNodeWithContentDescription("Cumulative spending through Jul 31: \$12.50. No comparison history.")
+            .onNodeWithContentDescription("1 transaction. Cumulative spending through Jul 31: \$12.50. No comparison history.")
             .assertIsDisplayed()
         composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag(SELECTED_BUCKET))
         composeRule
@@ -341,10 +342,13 @@ class InsightsUiTest {
         composeRule.onNodeWithText("Transfers are not counted as spending or income.").assertIsDisplayed()
         composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insights_total_caption"))
         composeRule.onNodeWithText("Transfers excluded", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("spending_comparison"))
+        composeRule.onNodeWithContentDescription("2 transactions, transfers excluded. Cumulative spending", substring = true).assertIsDisplayed()
     }
 
     @Test fun activityKeepsTransfersVisibleAndOutOfTotals() {
         setScreen(uiState = reportingState(), selectedTab = DashboardTab.Activity)
+        composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("2 transactions, \$17.50 spent, 1 transfer not counted")
         composeRule.onNodeWithTag("transaction_day_spent_$DAY").assert(hasText("\$17.50 spent"))
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_tx-transfer"))
         composeRule.onNodeWithTag("transaction_content_tx-transfer")
@@ -357,7 +361,7 @@ class InsightsUiTest {
         onEdit: (Transaction) -> Unit = {},
         onAddTransaction: () -> Unit = {},
         onReview: () -> Unit = {},
-        onOpenCategory: (CategoryKey, YearMonth) -> Unit = { _, _ -> },
+        onOpenCategory: (CategoryKey, YearMonth, ChartRangeMode?) -> Unit = { _, _, _ -> },
     ) {
         composeRule.setContent {
             FlowMoneyTheme {
@@ -398,6 +402,7 @@ class InsightsUiTest {
             )
         return MainUiState(
             isLoading = false,
+            day = REPORTING_DAY,
             sortedTransactions = listOf(transaction),
             rangeTransactions = listOf(transaction),
             metrics = DashboardMetrics(spentCents = 1_250, incomeCents = 0, transactionCount = 1),
@@ -445,6 +450,7 @@ class InsightsUiTest {
             )
         return MainUiState(
             isLoading = false,
+            day = REPORTING_DAY,
             sortedTransactions = transactions,
             rangeTransactions = transactions,
             metrics = DashboardAnalytics.metrics(transactions),
@@ -471,6 +477,7 @@ class InsightsUiTest {
             }
         return MainUiState(
             isLoading = false,
+            day = REPORTING_DAY,
             sortedTransactions = transactions,
             rangeTransactions = transactions,
             metrics = DashboardMetrics(spentCents = 3_000, incomeCents = 0, transactionCount = transactions.size),
@@ -496,6 +503,9 @@ class InsightsUiTest {
 
     private companion object {
         val DAY: LocalDate = LocalDate.of(2026, 7, 10)
+
+        /** A later month of the same year, so that July is over and shown without its year. */
+        val REPORTING_DAY = ReportingDay(LocalDate.of(2026, 9, 15), java.time.ZoneId.systemDefault())
         val RANGE =
             DashboardDateRange(
                 startInclusive = LocalDate.of(2026, 7, 1),

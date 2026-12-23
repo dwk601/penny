@@ -31,20 +31,24 @@ internal sealed interface PennyRoute {
 
     data object Settings : PennyRoute
 
+    /** The category in [month], or over the [range] that ends with it. */
     data class CategoryDetail(
         val category: CategoryKey,
         val month: YearMonth,
+        val range: ChartRangeMode? = null,
     ) : PennyRoute
 
     fun encode(): String =
         when (this) {
             Review -> "review"
             Settings -> "settings"
-            is CategoryDetail ->
+            is CategoryDetail -> {
+                val period = listOfNotNull(month, range?.name).joinToString("/")
                 when (category) {
-                    CategoryKey.Uncategorized -> "category:$month"
-                    is CategoryKey.Named -> "category:$month:${category.label}"
+                    CategoryKey.Uncategorized -> "category:$period"
+                    is CategoryKey.Named -> "category:$period:${category.label}"
                 }
+            }
         }
 
     companion object {
@@ -54,8 +58,10 @@ internal sealed interface PennyRoute {
                 "review" -> Review
                 "settings" -> Settings
                 "category" -> {
-                    val month = parts.getOrNull(1)?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: return null
-                    CategoryDetail(parts.getOrNull(2)?.let(CategoryKey::Named) ?: CategoryKey.Uncategorized, month)
+                    val period = parts.getOrNull(1)?.split('/') ?: return null
+                    val month = runCatching { YearMonth.parse(period[0]) }.getOrNull() ?: return null
+                    val range = ChartRangeMode.entries.firstOrNull { it.name == period.getOrNull(1) }
+                    CategoryDetail(parts.getOrNull(2)?.let(CategoryKey::Named) ?: CategoryKey.Uncategorized, month, range)
                 }
                 else -> null
             }

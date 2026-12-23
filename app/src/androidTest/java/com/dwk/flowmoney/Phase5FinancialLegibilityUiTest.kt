@@ -40,6 +40,7 @@ class Phase5FinancialLegibilityUiTest {
             tab = DashboardTab.Home,
             state = MainUiState(
                 isLoading = false,
+                day = ReportingDay(today, ZoneId.systemDefault()),
                 sortedTransactions = listOf(spending),
                 budget = BudgetAnalytics.snapshot(
                     limits = listOf(BudgetLimitEntity(BudgetScope.OVERALL, "", 987_654_321)),
@@ -89,7 +90,7 @@ class Phase5FinancialLegibilityUiTest {
         }
         setScreen(
             tab = DashboardTab.Insights,
-            state = MainUiState(isLoading = false, sortedTransactions = rows, selectedMonth = YearMonth.from(day)),
+            state = MainUiState(isLoading = false, day = ReportingDay(day, ZoneId.systemDefault()), sortedTransactions = rows, selectedMonth = YearMonth.from(day)),
         )
 
         totals.forEach { (category, cents) ->

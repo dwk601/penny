@@ -173,6 +173,7 @@ class TransactionMapCameraUiTest {
         composeRule.setContent {
             MaterialTheme {
                 TransactionMap(
+                    day = ReportingDay.now(),
                     transactions = transactions,
                     geocoder = geocoder,
                     onEdit = {},

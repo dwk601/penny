@@ -32,11 +32,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 class TransactionRowUiTest {
     @get:Rule val composeRule = createComposeRule()
+
+    private val day = ReportingDay(LocalDate.of(2026, 9, 15), ZoneId.systemDefault())
 
     @Test
     fun compactWidthAtTwoXFontKeepsFullAmountVisibleAndRowAccessible() {
@@ -110,8 +113,32 @@ class TransactionRowUiTest {
         )
         setTransactionScreen(transaction)
         scrollToTransaction(transaction.id)
-        composeRule.onNodeWithText("Other, Jul 10, 2:15 PM", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Other, Checking, Jul 10, 2:15 PM", substring = true, useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("transaction_content_purchase-time").assert(hasContentDescription("Checking, ", substring = true))
+    }
+
+    @Test fun activityShowsTheAccountInPlaceOfAMissingCityOnOneLine() {
+        val account = "Invented Everyday Checking With A Long Descriptive Name"
+        val imported = transaction("imported", -100).copy(accountName = account, note = "")
+        val placed = imported.copy(id = "placed", merchant = "Placed", locationCity = "New York", locationState = "NY")
+        var tab by mutableStateOf(DashboardTab.Activity)
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
+                FlowMoneyTheme { TabScreen(MainUiState(isLoading = false, day = day, sortedTransactions = listOf(imported, placed)), tab) }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNode(hasText("Other, $account", substring = true) and hasAnyAncestor(hasTestTag("transaction_content_imported")), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue(layouts.single().isLineEllipsized(0))
+        composeRule.onNode(hasText("New York, NY", substring = true) and hasAnyAncestor(hasTestTag("transaction_content_placed")), useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText(account, substring = true) and hasAnyAncestor(hasTestTag("transaction_content_placed")), useUnmergedTree = true).assertDoesNotExist()
+
+        composeRule.runOnIdle { tab = DashboardTab.Home }
+        composeRule.onNodeWithTag("overview_list").performScrollToNode(hasTestTag("transaction_content_imported"))
+        composeRule.onNode(hasText(account, substring = true), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun signsAndWordsTellSpendingIncomeAndTransfersApart() {
@@ -156,7 +183,7 @@ class TransactionRowUiTest {
         ).map { it.copy(note = "") }
         composeRule.setContent {
             FlowMoneyTheme {
-                val state = MainUiState(isLoading = false, sortedTransactions = rows)
+                val state = MainUiState(isLoading = false, day = day, sortedTransactions = rows)
                 TabScreen(uiState = state.copy(overview = state.overview.copy(recent = rows)), selectedTab = DashboardTab.Home,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
             }
@@ -188,7 +215,7 @@ class TransactionRowUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
                     FlowMoneyTheme {
-                        TransactionRow(transaction = row, onClick = {}, first = true, last = true, showDate = true)
+                        TransactionRow(transaction = row, day = day, onClick = {}, first = true, last = true, showDate = true)
                     }
                 }
             }
@@ -212,18 +239,19 @@ class TransactionRowUiTest {
         var current by mutableStateOf(rows)
         composeRule.setContent {
             FlowMoneyTheme {
-                TabScreen(uiState = MainUiState(isLoading = false, sortedTransactions = current), selectedTab = DashboardTab.Activity,
+                TabScreen(uiState = MainUiState(isLoading = false, day = day, sortedTransactions = current), selectedTab = DashboardTab.Activity,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
             }
         }
+        composeRule.onNodeWithText("3 transactions, \$4.00 spent, \$2.00 income, 2 transfers not counted").assertExists()
         composeRule.onNodeWithTag("transaction_where_filter").performTextInput("merchant name")
-        composeRule.onNodeWithText("5 found, \$4.00 spent, \$2.00 income").assertExists()
+        composeRule.onNodeWithText("3 found, \$4.00 spent, \$2.00 income, 2 transfers not counted").assertExists()
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_zero-transfer"))
         composeRule.onNodeWithTag("transaction_content_zero-transfer").assertExists()
         composeRule.runOnIdle { current = listOf(rows.first()) }
         composeRule.onNodeWithText("1 found, \$1.00 spent").assertExists()
         composeRule.runOnIdle { current = listOf(rows[2]) }
-        composeRule.onNodeWithText("1 found, \$0.00 spent").assertExists()
+        composeRule.onNodeWithText("0 found, \$0.00 spent, 1 transfer not counted").assertExists()
     }
 
     @Test fun rowAbove280DpDoesNotStack() = assertAmountPlacement(screenWidth = 324, stacked = false)
@@ -260,7 +288,7 @@ class TransactionRowUiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme { TabScreen(MainUiState(isLoading = false, sortedTransactions = rows), DashboardTab.Activity) }
+                    FlowMoneyTheme { TabScreen(MainUiState(isLoading = false, day = day, sortedTransactions = rows), DashboardTab.Activity) }
                 }
             }
         }
@@ -386,7 +414,7 @@ class TransactionRowUiTest {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(fontScale)) {
                     FlowMoneyTheme {
                         TabScreen(
-                            uiState = MainUiState(isLoading = false, sortedTransactions = transactions),
+                            uiState = MainUiState(isLoading = false, day = day, sortedTransactions = transactions),
                             selectedTab = DashboardTab.Activity,
                             onChartRangeModeSelected = {},
                             onSelectedMonthChange = {},

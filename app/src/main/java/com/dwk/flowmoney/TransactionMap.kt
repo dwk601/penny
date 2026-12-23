@@ -76,6 +76,7 @@ data class MappedTransactionPlace(
 @Composable
 fun TransactionMap(
     transactions: List<Transaction>,
+    day: ReportingDay,
     geocoder: PlaceGeocoder,
     onEdit: (Transaction) -> Unit,
     modifier: Modifier = Modifier,
@@ -271,6 +272,7 @@ fun TransactionMap(
         PlaceTransactionSheet(
             title = placeLabel(place.city, place.state, place.country),
             transactions = place.transactions,
+            day = day,
             suggestions = suggestions,
             onEdit = { transaction ->
                 selectedPlace = null
@@ -284,6 +286,7 @@ fun TransactionMap(
         PlaceTransactionSheet(
             title = "Without map location",
             transactions = unmappable,
+            day = day,
             suggestions = suggestions,
             onEdit = { transaction ->
                 showUnmappable = false
@@ -299,6 +302,7 @@ fun TransactionMap(
 private fun PlaceTransactionSheet(
     title: String,
     transactions: List<Transaction>,
+    day: ReportingDay,
     suggestions: Map<String, String>,
     onEdit: (Transaction) -> Unit,
     onDismiss: () -> Unit,
@@ -307,7 +311,7 @@ private fun PlaceTransactionSheet(
     val orderedTransactions = remember(transactions) { transactions.sortedByDescending(Transaction::occurredAtEpochMillis) }
     PennyBottomSheet(onDismiss = onDismiss, title = title, scrollable = false, testTag = testTag) {
         Text(
-            "${transactions.size} ${if (transactions.size == 1) "transaction" else "transactions"}, ${flowTotals(transactions)}",
+            remember(transactions) { transactionSummary(transactions) },
             modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
@@ -316,6 +320,7 @@ private fun PlaceTransactionSheet(
             itemsIndexed(orderedTransactions, key = { _, transaction -> transaction.id }) { index, transaction ->
                 TransactionRow(
                     transaction = transaction,
+                    day = day,
                     onClick = { onEdit(transaction) },
                     first = index == 0,
                     last = index == orderedTransactions.lastIndex,

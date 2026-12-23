@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -104,6 +105,7 @@ class TransactionLocationUiTest {
         composeRule.setContent {
             MaterialTheme {
                 TransactionMap(
+                    day = REPORTING_DAY,
                     transactions = listOf(allTransactions.first()),
                     geocoder = geocoder,
                     onEdit = {},
@@ -147,6 +149,7 @@ class TransactionLocationUiTest {
             MaterialTheme {
                 if (showMap) {
                     TransactionMap(
+                        day = REPORTING_DAY,
                         transactions = listOf(allTransactions.first()),
                         geocoder = geocoder,
                         onEdit = {},
@@ -168,6 +171,7 @@ class TransactionLocationUiTest {
         composeRule.setContent {
             MaterialTheme {
                 TransactionMap(
+                    day = REPORTING_DAY,
                     transactions = allTransactions.filter { it.locationCity == null },
                     geocoder = geocoder,
                     onEdit = {},
@@ -193,7 +197,7 @@ class TransactionLocationUiTest {
         var edited: String? = null
         val geocoder = PlaceGeocoder(FlowMoneyDatabase.get(context).placeGeocodeDao())
         composeRule.setContent {
-            MaterialTheme { TransactionMap(transactions = rows, geocoder = geocoder, onEdit = { edited = it.id }, modifier = Modifier.fillMaxSize()) }
+            MaterialTheme { TransactionMap(transactions = rows, day = REPORTING_DAY, geocoder = geocoder, onEdit = { edited = it.id }, modifier = Modifier.fillMaxSize()) }
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("transactions_unmappable").performClick()
@@ -236,7 +240,7 @@ class TransactionLocationUiTest {
         setTransactionsTab()
         composeRule.onNodeWithTag("transaction_where_filter").performTextInput("Seattle")
         composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters")
-        composeRule.onNodeWithTag("transaction_filter_summary").assertExists()
+        composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("1 found, \$5.00 spent")
         assertVisible("tx-seattle")
         assertHidden("tx-portland-or", "tx-portland-me", "tx-nowhere")
         composeRule.onNodeWithTag("transaction_where_filter").performTextClearance()
@@ -245,7 +249,7 @@ class TransactionLocationUiTest {
         assertHidden("tx-portland-or", "tx-portland-me", "tx-nowhere")
         composeRule.onNodeWithTag("transaction_search_clear").performClick()
         assertVisible("tx-portland-or", "tx-portland-me", "tx-seattle", "tx-nowhere")
-        composeRule.onNodeWithTag("transaction_filter_summary").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("4 transactions, \$20.00 spent")
     }
 
     @Test fun selectingADuplicatedCityNarrowsToExactlyThatPlace() {
@@ -475,6 +479,7 @@ class TransactionLocationUiTest {
                     uiState =
                         MainUiState(
                             isLoading = false,
+                            day = REPORTING_DAY,
                             sortedTransactions = transactions,
                             rangeTransactions = transactions,
                             metrics = DashboardMetrics(0, 0, transactions.size),
@@ -540,6 +545,8 @@ class TransactionLocationUiTest {
     }
 
     private companion object {
+        val REPORTING_DAY = ReportingDay(LocalDate.of(2026, 9, 15), ZoneId.systemDefault())
+
         val allTransactions =
             listOf(
                 transaction("tx-portland-or", "Blue Bottle", "Coffee", "Portland", "OR", "US"),

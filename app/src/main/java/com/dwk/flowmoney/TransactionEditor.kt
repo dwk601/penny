@@ -748,7 +748,7 @@ private fun detailsSummary(
         draft.accountName ?: "Bank details"
     } else {
         val repeat = draft.recurringIntervalName.toRecurrenceIntervalOrNull()?.label ?: "Does not repeat"
-        "${dateTime.toLocalTime().format(TimeFormatter)}, $repeat"
+        listOfNotNull(draft.accountName?.ifBlank { null }, dateTime.toLocalTime().format(TimeFormatter), repeat).joinToString(", ")
     }
 
 @Composable

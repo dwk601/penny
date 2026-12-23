@@ -30,7 +30,7 @@ internal fun TabScreen(
     onData: () -> Unit = {},
     modifier: Modifier = Modifier,
     onReview: () -> Unit = {},
-    onOpenCategory: (CategoryKey, YearMonth) -> Unit = { _, _ -> },
+    onOpenCategory: (CategoryKey, YearMonth, ChartRangeMode?) -> Unit = { _, _, _ -> },
 ) {
     var filter by rememberSaveable(stateSaver = TransactionFilter.Saver) { mutableStateOf(TransactionFilter()) }
     if (uiState.isLoading) {
@@ -41,6 +41,7 @@ internal fun TabScreen(
         DashboardTab.Home ->
             HomeScreen(
                 HomeState(
+                    day = uiState.day,
                     overview = uiState.overview,
                     budget = uiState.budget,
                     simpleFin = uiState.simpleFin,
@@ -64,7 +65,7 @@ internal fun TabScreen(
                     uiState.simpleFin.accounts,
                     filter,
                     uiState.overview.suggestions,
-                    remember(uiState.sortedTransactions) { ActivityIndex(uiState.sortedTransactions) },
+                    remember(uiState.sortedTransactions, uiState.day) { ActivityIndex(uiState.sortedTransactions, uiState.day) },
                 ),
                 ActivityActions({ filter = it }, onEdit, onDelete, onAddTransaction, onData),
                 modifier = modifier,
@@ -73,10 +74,12 @@ internal fun TabScreen(
         DashboardTab.Insights ->
             InsightsScreen(
                 InsightsState(
+                    day = uiState.day,
                     transactions = uiState.sortedTransactions,
                     rangeTransactions = uiState.rangeTransactions,
                     metrics = uiState.metrics,
                     dailySpending = uiState.dailySpending,
+                    rangeCategories = uiState.rangeCategories,
                     dateRange = uiState.dateRange,
                     chartRangeMode = uiState.chartRangeMode,
                     selectedMonth = uiState.selectedMonth,

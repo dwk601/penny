@@ -74,6 +74,7 @@ internal fun ReviewScreen(
         onBack = actions.back,
         onSeeBudgets = actions.openBudgets,
         onHome = actions.openHome,
+        day = state.day,
     )
 }
 
@@ -93,6 +94,7 @@ internal fun ReviewPage(
     onBack: () -> Unit = {},
     onSeeBudgets: () -> Unit = {},
     onHome: () -> Unit = {},
+    day: ReportingDay = ReportingDay.now(),
 ) {
     val queue =
         remember(unreviewedTransactions) {
@@ -128,6 +130,7 @@ internal fun ReviewPage(
         if (selecting) {
             ReviewSelection(
                 queue = queue,
+                day = day,
                 history = history,
                 selectedIds = selectedIds,
                 onSelectedChange = { selectedIds = it },
@@ -157,6 +160,7 @@ internal fun ReviewPage(
                     item(key = current.id) {
                         ReviewCard(
                             transaction = current,
+                            day = day,
                             suggestion = suggestions[current.id],
                             history = history,
                             queue = queue,
@@ -225,6 +229,7 @@ private fun ReviewHeader(
 @Composable
 private fun ReviewCard(
     transaction: Transaction,
+    day: ReportingDay,
     suggestion: String?,
     history: TransactionSuggestionHistory,
     queue: List<Transaction>,
@@ -282,7 +287,7 @@ private fun ReviewCard(
                 contentDescription = transaction.spokenAmount(),
             )
             Text(
-                "${dayName(transaction.localDate())}. $kind" + (suggestion?.let { "Looks like $it." } ?: "No suggestion."),
+                "${dayName(transaction.localDate(day.zone), day.today)}. $kind" + (suggestion?.let { "Looks like $it." } ?: "No suggestion."),
                 color = content,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight(550),
@@ -380,6 +385,7 @@ private fun ReviewDone(
 @Composable
 private fun ReviewSelection(
     queue: List<Transaction>,
+    day: ReportingDay,
     history: TransactionSuggestionHistory,
     selectedIds: List<String>,
     onSelectedChange: (List<String>) -> Unit,
@@ -398,7 +404,7 @@ private fun ReviewSelection(
             confirmingOther = false
         }
     }
-    val days = remember(queue) { queue.groupBy { it.occurredAtDateTime().toLocalDate() }.toList() }
+    val days = remember(queue, day.zone) { queue.groupBy { it.localDate(day.zone) }.toList() }
 
     Column(modifier.fillMaxWidth()) {
         LazyColumn(
@@ -407,7 +413,7 @@ private fun ReviewSelection(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             days.forEach { (date, rows) ->
-                item(key = "day_$date") { PennySectionHeader(dayName(date)) }
+                item(key = "day_$date") { PennySectionHeader(dayName(date, day.today)) }
                 itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
                     val selected = row.id in selectedIds
                     ReviewSelectionRow(

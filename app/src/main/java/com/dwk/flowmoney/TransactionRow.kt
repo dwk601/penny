@@ -68,6 +68,7 @@ private const val LONG_AMOUNT_LENGTH = 11
 @Composable
 internal fun SwipeTransactionRow(
     transaction: Transaction,
+    day: ReportingDay,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     first: Boolean,
@@ -111,7 +112,7 @@ internal fun SwipeTransactionRow(
                     .fillMaxWidth()
                     .testTag("transaction_row"),
         ) {
-            TransactionRowContent(transaction, onEdit, interactionSource, onDelete, showDate, suggestion)
+            TransactionRowContent(transaction, day, onEdit, interactionSource, onDelete, showDate, suggestion)
         }
     }
 }
@@ -141,6 +142,7 @@ private fun SwipeActionBackground(dismissDirection: SwipeToDismissBoxValue) {
 @Composable
 internal fun TransactionRow(
     transaction: Transaction,
+    day: ReportingDay,
     onClick: () -> Unit,
     first: Boolean,
     last: Boolean,
@@ -150,13 +152,14 @@ internal fun TransactionRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Box(modifier.padding(top = if (first) 0.dp else 3.dp).clip(pennyRowShape(interactionSource, first, last))) {
-        TransactionRowContent(transaction, onClick, interactionSource, null, showDate, suggestion)
+        TransactionRowContent(transaction, day, onClick, interactionSource, null, showDate, suggestion)
     }
 }
 
 @Composable
 private fun TransactionRowContent(
     transaction: Transaction,
+    day: ReportingDay,
     onClick: () -> Unit,
     interactionSource: MutableInteractionSource,
     onDelete: (() -> Unit)?,
@@ -166,6 +169,7 @@ private fun TransactionRowContent(
     val needsReview = transaction.needsReview
     val large = pennyLargeText()
     val colors = MaterialTheme.colorScheme
+    val spoken = remember(transaction, suggestion, day) { transaction.rowAccessibility(suggestion) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -173,7 +177,7 @@ private fun TransactionRowContent(
             .testTag("transaction_content_${transaction.id}")
             .clickable(interactionSource, ripple(), onClickLabel = "Edit", onClick = onClick)
             .clearAndSetSemantics {
-                contentDescription = transaction.rowAccessibility(suggestion)
+                contentDescription = spoken
                 customActions =
                     listOfNotNull(
                         CustomAccessibilityAction("Edit") {
@@ -202,7 +206,7 @@ private fun TransactionRowContent(
                 maxLines = if (large) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            TransactionSubtitle(transaction, showDate, needsReview, suggestion)
+            TransactionSubtitle(transaction, day, showDate, needsReview, suggestion)
             if (large) TransactionAmount(transaction, Modifier.fillMaxWidth())
         }
         if (!large) TransactionAmount(transaction)
@@ -263,13 +267,16 @@ private fun TransactionAmount(
 @Composable
 private fun TransactionSubtitle(
     transaction: Transaction,
+    day: ReportingDay,
     showDate: Boolean,
     needsReview: Boolean,
     suggestion: String?,
 ) {
     val colors = MaterialTheme.colorScheme
-    val day = if (showDate) transaction.dayLabel() else null
-    val details = remember(transaction, day) { transaction.rowDetails(day) }
+    val details =
+        remember(transaction, showDate, day) {
+            transaction.rowDetails(if (showDate) transaction.dayLabel(day.today) else null)
+        }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (transaction.recurringInterval != null) {
             Icon(
@@ -313,7 +320,7 @@ private val DayWithYearFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy
 /** "Today", "Yesterday" or "Wed, Dec 23", with the year when it is not this one. */
 internal fun dayName(
     date: LocalDate,
-    today: LocalDate = LocalDate.now(),
+    today: LocalDate,
 ): String =
     when (date) {
         today -> "Today"
@@ -357,9 +364,9 @@ private fun Transaction.purchaseDate(): LocalDate? =
         source == "simplefin" && it != occurredAtDateTime().toLocalDate()
     }
 
-private fun Transaction.dayLabel(): String {
+private fun Transaction.dayLabel(today: LocalDate): String {
     val posted = occurredAtDateTime().toLocalDate()
-    val purchase = purchaseDate() ?: return dayName(posted)
+    val purchase = purchaseDate() ?: return dayName(posted, today)
     return "${purchase.format(ShortDateFormatter)}, posted ${posted.format(ShortDateFormatter)}"
 }
 
@@ -372,7 +379,7 @@ private fun Transaction.timeLabel(): String? {
     return if (sameDay) time else "${dateTime.format(ShortDateFormatter)}, $time"
 }
 
-/** The account tells the two ends of a transfer apart. */
+/** The account stands in for a missing place in lists without dates, and tells the two ends of a transfer apart. */
 private fun Transaction.rowDetails(day: String?): String {
     val category =
         when {
@@ -380,12 +387,13 @@ private fun Transaction.rowDetails(day: String?): String {
             needsReview || merchant.isBlank() -> null
             else -> storedCategoryLabel()
         }
+    val place = placeLabel()
     return listOfNotNull(
         day,
         category,
+        accountName?.trim()?.ifEmpty { null }.takeIf { isTransfer || (day == null && place == null) },
         if (day == null) timeLabel() else null,
-        placeLabel(),
-        accountName?.trim()?.ifEmpty { null }.takeIf { isTransfer },
+        place,
         note.trim().ifEmpty { null },
     ).joinToString(", ")
 }
