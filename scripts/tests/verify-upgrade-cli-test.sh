@@ -757,6 +757,50 @@ test_self_test_coverage() {
 	fi
 }
 
+# --- signed release gate (no device contact) ----------------------------------
+
+test_release_upgrade_gate() {
+	local repo apk="$WORK_DIR/candidate.apk" expected missing="" output
+	repo="$(cd "$TESTS_DIR/../.." && pwd)"
+	printf 'candidate\n' >"$apk"
+	local args=(--release-upgrade --serial emulator-5554 --avd-name Test --old-apk "$apk" --new-apk "$apk"
+		--new-version-name 1.2.0)
+
+	expect_status_and_text "--release-upgrade --help lists its flags" 0 '--new-version-code' \
+		--release-upgrade --help
+	expect_status_and_text "release gate requires every flag" nonzero \
+		'required: --serial, --avd-name, --old-apk, --new-apk, --new-version-name, --new-version-code, --output-dir' \
+		--release-upgrade
+	expect_status_and_text "release gate rejects a non-increasing versionCode" nonzero \
+		'candidate versionCode must exceed 124' \
+		"${args[@]}" --new-version-code 124 --output-dir "$WORK_DIR/out"
+	expect_status_and_text "release gate rejects a physical-device serial" nonzero \
+		'expected emulator-PORT serial' \
+		"${args[@]}" --serial R5CT123 --new-version-code 125 --output-dir "$WORK_DIR/out"
+	expect_status_and_text "release gate rejects output inside the repository" nonzero \
+		'output directory must be outside the repository' \
+		"${args[@]}" --new-version-code 125 --output-dir "$repo/rehearsal"
+	expect_status_and_text "release gate rejects a used output directory" nonzero \
+		'output directory is not empty' \
+		"${args[@]}" --new-version-code 125 --output-dir "$WORK_DIR"
+	expect_status_and_text "release gate rejects an unknown route table" nonzero \
+		'invalid choice' --release-upgrade --candidate-nav other
+
+	if output="$(run_script --release-upgrade --self-test)"; then
+		for expected in "changed row" "seeded budget" "wrong identity" "extra table" "changed preference" \
+			"lost credential" "changed widget"; do
+			printf '%s\n' "$output" | grep -Fq "SELF-TEST PASS: rejects $expected" || missing="$missing $expected,"
+		done
+		if [[ -z "$missing" ]]; then
+			pass "release gate negative self-tests pass"
+		else
+			fail "release gate self-test lacks:$missing"
+		fi
+	else
+		fail "release gate --self-test failed: $output"
+	fi
+}
+
 main() {
 	[[ -x "$SCRIPT_UNDER_TEST" ]] || {
 		printf '[cli-test] ERROR: not executable: %s\n' "$SCRIPT_UNDER_TEST" >&2
@@ -774,6 +818,7 @@ main() {
 	test_pre_migration_schema_success
 	test_mocked_already_installed
 	test_self_test_coverage
+	test_release_upgrade_gate
 
 	printf '[cli-test] %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 	[[ $FAIL_COUNT -eq 0 ]]
