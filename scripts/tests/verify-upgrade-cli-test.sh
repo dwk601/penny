@@ -791,6 +791,7 @@ test_release_upgrade_gate() {
 			"lost credential" "changed widget"; do
 			printf '%s\n' "$output" | grep -Fq "SELF-TEST PASS: rejects $expected" || missing="$missing $expected,"
 		done
+		printf '%s\n' "$output" | grep -Fq "SELF-TEST PASS: widget privacy, unavailable widget" || missing="$missing unavailable widget,"
 		if [[ -z "$missing" ]]; then
 			pass "release gate negative self-tests pass"
 		else

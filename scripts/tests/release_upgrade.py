@@ -35,14 +35,15 @@ BUDGET_COLUMNS = [('scope', 'TEXT', 1, None, 1), ('category', 'TEXT', 1, None, 2
 RELEASE_OLD = ('1.1.8', '124', '422f2e6f5dfd270924d987e62d2586a10e901d0483e702b71c2c5090065db454')
 # Every route the rehearsal checks. The first tab is the launch and widget-body destination;
 # widget entries are view ids. 'baseline' is the 1.1.8 archive (no widget privacy control).
+# 'loaded' is on the first tab only after Room has opened, migrated and answered its first queries.
 # From 'release' on, the default 2x2 size has no Add button, so the placed widget is widened first.
 NAV = {
     'baseline': {'tabs': ('Overview', 'Transactions', 'Insights'), 'add_button': 'Add transaction',
                  'widget_body': 'widget_amount', 'widget_add': 'widget_add_button', 'widget_privacy': None,
-                 'widen_for_add': False},
+                 'widen_for_add': False, 'loaded': 'Monthly spending'},
     'release': {'tabs': ('Home', 'Activity', 'Budgets', 'Insights'), 'add_button': 'Add transaction',
                 'widget_body': 'widget_amount', 'widget_add': 'widget_add_button',
-                'widget_privacy': 'widget_privacy_button', 'widen_for_add': True},
+                'widget_privacy': 'widget_privacy_button', 'widen_for_add': True, 'loaded': 'Set a budget'},
 }
 
 
@@ -136,8 +137,9 @@ def probe(mode, uid):
             'credential probe ' + mode + ' failed: ' + output[:200])
 
 
-def ui(find, description):
-    for _ in range(5):
+def ui(find, description, timeout=15):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         xml = adb('exec-out', 'uiautomator', 'dump', '/dev/tty')
         if '</hierarchy>' in xml:
             root = ET.fromstring(xml[:xml.index('</hierarchy>') + 12])
@@ -278,19 +280,45 @@ def tab_routes(nav):
                                 for node in root.iter('node')) else None, nav['add_button'])
 
 
-def widget_shows_money(root):
-    """None until the launcher shows the widget, then whether any amount is exposed."""
+def wait_until_loaded(nav):
+    ui(lambda root: True if any(node.get('package') == PKG and nav['loaded'] in labels(node)
+                                for node in root.iter('node')) else None, nav['loaded'], timeout=60)
+
+
+def widget_state(root, nav):
+    """('visible', amount), ('hidden', None), or None for anything else, such as an unavailable widget."""
     nodes = [node for node in root.iter('node') if node.get('package') == PKG]
-    if not nodes:
+
+    def only(name):
+        found = [node for node in nodes if node.get('resource-id') == PKG + ':id/' + name]
+        return found[0] if len(found) == 1 else None
+
+    amount, privacy = only(nav['widget_body']), only(nav['widget_privacy'])
+    if amount is None or privacy is None or privacy.get('clickable') != 'true':
         return None
-    return any(re.search(r'\$\s*\d', label or '') for node in nodes for label in labels(node))
+    text, action = amount.get('text'), privacy.get('content-desc')
+    if action == 'Hide amounts' and re.fullmatch(r'\$[\d,]+(\.\d\d)?', text):
+        return 'visible', text
+    exposed = any(re.search(r'\$\s*\d', label or '') for node in nodes for label in labels(node))
+    if (action == 'Show amounts' and text == '••••' and amount.get('content-desc') == 'Amount hidden'
+            and not exposed):
+        return 'hidden', None
+    return None
 
 
 def widget_privacy(nav):
     home()
-    require(ui(widget_shows_money, 'placed widget'), 'widget shows no amount before hiding')
+
+    def visible(root):
+        state = widget_state(root, nav)
+        return state if state and state[0] == 'visible' else None
+
+    before = ui(visible, 'widget amount with a Hide amounts action')
     tap(nav['widget_privacy'], PKG, True)
-    ui(lambda root: True if widget_shows_money(root) is False else None, 'widget without amounts')
+    ui(lambda root: True if widget_state(root, nav) == ('hidden', None) else None,
+       'masked widget amount with a Show amounts action')
+    tap(nav['widget_privacy'], PKG, True)
+    ui(lambda root: True if widget_state(root, nav) == before else None, 'the same widget amount after revealing')
 
 
 def database(tmp, name, files):
@@ -512,7 +540,7 @@ def release_upgrade(argv):
         check_fixture(before)
         replace(uid, args.new_apk, new, before['widget'])
         launch(nav)
-        time.sleep(5)  # let the migration and any startup writes finish before comparing
+        wait_until_loaded(nav)
         probe('verify', uid)
         after = snapshot(tmp, new)
         differences = release_differences(before, after, identity)
@@ -537,7 +565,7 @@ uid=preserved:{uid}
 widget_binding=preserved:id={widget_id},{widget_host}
 widget_routes={nav['tabs'][0].lower()},add_transaction
 app_routes={','.join(tab.lower() for tab in nav['tabs'])}
-widget_privacy={'amounts-hidden' if nav['widget_privacy'] else 'not-applicable'}
+widget_privacy={'hidden,revealed' if nav['widget_privacy'] else 'not-applicable'}
 simplefin_credential=decrypt-verified
 gemini_credential=decrypt-verified
 '''
@@ -601,12 +629,28 @@ def self_test():
             require(release_differences(before, after, identity), 'self-test: accepted ' + case)
             print('SELF-TEST PASS: rejects ' + case)
 
-    def hierarchy(text):
-        return ET.fromstring(f'<hierarchy><node package="{PKG}" text="{text}" content-desc=""/></hierarchy>')
+    def hierarchy(amount, spoken, action, other='', clickable='true'):
+        return ET.fromstring(f'''<hierarchy>
+            <node package="{PKG}" resource-id="{PKG}:id/widget_amount" text="{amount}" content-desc="{spoken}"/>
+            <node package="{PKG}" resource-id="{PKG}:id/widget_count" text="{other}" content-desc=""/>
+            <node package="{PKG}" resource-id="{PKG}:id/widget_privacy_button" text="" content-desc="{action}"
+                clickable="{clickable}"/>
+        </hierarchy>''')
 
-    require(widget_shows_money(hierarchy('$12.34')) is True and widget_shows_money(hierarchy('••••')) is False
-            and widget_shows_money(ET.fromstring('<hierarchy/>')) is None, 'self-test: widget privacy detector')
-    print('SELF-TEST PASS: detects exposed widget amounts')
+    masked = ('••••', 'Amount hidden')
+    states = {
+        'visible amount': (hierarchy('$12', '$12.34', 'Hide amounts'), ('visible', '$12')),
+        'masked amount': (hierarchy(*masked, 'Show amounts', 'Amounts hidden'), ('hidden', None)),
+        'unavailable widget': (hierarchy('Unavailable', 'Unavailable', 'Show amounts', 'Open Penny'), None),
+        'masked amount beside an exposed one': (hierarchy(*masked, 'Show amounts', '$1.00 a day'), None),
+        'spoken amount behind the mask': (hierarchy('••••', '$12.34', 'Show amounts'), None),
+        'mask without a reveal action': (hierarchy(*masked, 'Hide amounts'), None),
+        'mask with a dead reveal action': (hierarchy(*masked, 'Show amounts', clickable='false'), None),
+        'missing widget': (ET.fromstring('<hierarchy/>'), None),
+    }
+    for case, (root, expected) in states.items():
+        require(widget_state(root, NAV['release']) == expected, 'self-test: widget privacy, ' + case)
+        print('SELF-TEST PASS: widget privacy, ' + case)
 
 
 def main():
