@@ -245,6 +245,8 @@ class Phase4UiTest {
             val bounds = text.fetchSemanticsNode().boundsInRoot
             val layouts = mutableListOf<TextLayoutResult>()
             text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            // Only an eight-digit amount may wrap; it is never truncated.
+            if (label == "Save $12.50") assertEquals(1, layouts.single().lineCount)
             assertFalse(layouts.single().isLineEllipsized(layouts.single().lineCount - 1))
             // Centred text reports the full paragraph width, so measure the drawn lines instead.
             with(layouts.single()) {
