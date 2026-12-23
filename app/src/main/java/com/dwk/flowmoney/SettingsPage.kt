@@ -216,6 +216,8 @@ internal fun SettingsScreen(
                 TextButton(
                     onClick = {
                         ruleToDelete = null
+                        // The result is announced in a snackbar, which an open sheet would cover.
+                        sheet = null
                         actions.deleteMerchantRule(rule.normalizedProviderMerchant)
                     },
                     enabled = !isBusy,
@@ -233,7 +235,6 @@ internal fun SettingsScreen(
         PennyRichTimePickerDialog(
             initialHour = preferredSyncTime?.hour ?: LocalTime.now().hour,
             initialMinute = preferredSyncTime?.minute ?: LocalTime.now().minute,
-            is24Hour = true,
             onDismiss = { showSyncTimePicker = false },
             onConfirm = { hour, minute ->
                 showSyncTimePicker = false
@@ -671,7 +672,7 @@ private fun MerchantRulesSheet(
             rules.orEmpty().forEachIndexed { index, rule ->
                 PennyRow(
                     title = rule.normalizedProviderMerchant,
-                    supporting = rule.category + rule.merchantOverride?.let { " · Display: $it" }.orEmpty(),
+                    supporting = rule.category + rule.merchantOverride?.let { ", shown as $it" }.orEmpty(),
                     trailing = {
                         PennyIconButton(
                             PennyIcons.Delete,

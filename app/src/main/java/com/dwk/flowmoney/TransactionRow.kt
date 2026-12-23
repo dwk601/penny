@@ -367,7 +367,7 @@ private fun Transaction.dayLabel(): String {
 private fun Transaction.timeLabel(): String? {
     val timestamp = transactedAtEpochMillis ?: occurredAtEpochMillis.takeIf { source != "simplefin" }
     val dateTime = timestamp?.toLocalDateTime()?.takeIf { it.toLocalTime() != LocalTime.MIDNIGHT } ?: return null
-    val time = dateTime.format(RowTimeFormatter)
+    val time = dateTime.format(TimeFormatter)
     val sameDay = dateTime.toLocalDate() == occurredAtDateTime().toLocalDate()
     return if (sameDay) time else "${dateTime.format(ShortDateFormatter)}, $time"
 }

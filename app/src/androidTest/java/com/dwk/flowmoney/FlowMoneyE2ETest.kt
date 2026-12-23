@@ -311,7 +311,7 @@ class FlowMoneyE2ETest {
 
     private companion object {
         const val PackageName = "com.dwk.flowmoney"
-        val SyncTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        val SyncTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
         fun clearPreferences(
             context: Context,

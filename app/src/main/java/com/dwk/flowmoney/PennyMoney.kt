@@ -399,7 +399,11 @@ internal fun PennyBudgetBar(
         Column(Modifier.weight(1f)) {
             if (prominent) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(amount, style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    amount,
+                    style = MaterialTheme.typography.run { if (amount.length > 14) titleLarge else headlineMedium },
+                    fontWeight = FontWeight(740),
+                )
                 Text(amountSupporting, style = MaterialTheme.typography.bodyMedium)
             } else {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight(650))

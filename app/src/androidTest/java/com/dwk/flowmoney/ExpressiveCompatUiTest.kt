@@ -115,14 +115,13 @@ class ExpressiveCompatUiTest {
     }
 
     @Test
-    fun richTimePickerOkConfirmsExactInitial24HourTime() {
+    fun richTimePickerOkConfirmsExactInitialTime() {
         var confirmed: Pair<Int, Int>? = null
         composeRule.setContent {
             FlowMoneyTheme {
                 PennyRichTimePickerDialog(
                     initialHour = 23,
                     initialMinute = 47,
-                    is24Hour = true,
                     onDismiss = {},
                     onConfirm = { hour, minute -> confirmed = hour to minute },
                 )
@@ -143,7 +142,6 @@ class ExpressiveCompatUiTest {
                 PennyRichTimePickerDialog(
                     initialHour = 8,
                     initialMinute = 5,
-                    is24Hour = true,
                     onDismiss = { dismisses++ },
                     onConfirm = { _, _ -> confirms++ },
                 )
@@ -168,7 +166,6 @@ class ExpressiveCompatUiTest {
                     PennyRichTimePickerDialog(
                         initialHour = 8,
                         initialMinute = 5,
-                        is24Hour = true,
                         onDismiss = {
                             dismisses++
                             show = false

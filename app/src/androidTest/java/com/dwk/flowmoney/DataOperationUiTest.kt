@@ -343,7 +343,7 @@ class DataOperationUiTest {
 
         composeRule.onNodeWithTag("merchant_rules_card").performScrollTo().performClick()
         composeRule.onNodeWithText("coffee shop 42").assertIsDisplayed()
-        composeRule.onNodeWithText("Coffee · Display: Morning coffee").assertIsDisplayed()
+        composeRule.onNodeWithText("Coffee, shown as Morning coffee").assertIsDisplayed()
         composeRule.onNodeWithTag("delete_merchant_rule_0").performClick()
         composeRule.onNodeWithText("Existing transactions will not be rewritten.", substring = true).assertIsDisplayed()
         composeRule.runOnIdle { assertNull(deletedKey) }

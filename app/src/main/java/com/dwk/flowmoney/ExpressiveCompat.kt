@@ -42,12 +42,11 @@ import java.time.Clock
 internal fun PennyRichTimePickerDialog(
     initialHour: Int,
     initialMinute: Int,
-    is24Hour: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (hour: Int, minute: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pickerState = rememberTimePickerState(initialHour, initialMinute, is24Hour)
+    val pickerState = rememberTimePickerState(initialHour, initialMinute, is24Hour = false)
     RichTimePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

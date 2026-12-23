@@ -321,14 +321,14 @@ class Phase4UiTest {
         composeRule.setContent {
             FlowMoneyTheme(darkTheme = false) {
                 val primaryColor = MaterialTheme.colorScheme.primary
-                val secondaryColor = MaterialTheme.colorScheme.secondaryContainer
+                val secondaryColor = MaterialTheme.colorScheme.surfaceContainer
                 SideEffect { primary = primaryColor; secondary = secondaryColor }
                 androidx.compose.foundation.layout.Column {
                     // Sample the container color without the render-thread press overlay.
                     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalRippleConfiguration provides null) {
-                        SuggestionChip("Near me", selected = selected, isSelection = false, testTag = "near_me_fixture", onClick = { selected = !selected })
+                        PennyChip("Near me", selected = selected, testTag = "near_me_fixture", onClick = { selected = !selected })
                     }
-                    SuggestionChip(if (expanded) "Less" else "More", isSelection = false, testTag = "more_less_fixture", onClick = { expanded = !expanded })
+                    PennyChip(if (expanded) "Less" else "More", testTag = "more_less_fixture", onClick = { expanded = !expanded })
                 }
             }
         }

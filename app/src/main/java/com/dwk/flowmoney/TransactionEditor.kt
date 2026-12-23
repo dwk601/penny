@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,14 +34,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +81,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
@@ -453,7 +449,6 @@ internal fun TransactionEditor(
         PennyRichTimePickerDialog(
             initialHour = dateTime.hour,
             initialMinute = dateTime.minute,
-            is24Hour = true,
             onDismiss = { showTimePicker = false },
             onConfirm = { hour, minute ->
                 val time = LocalDateTime.of(dateTime.toLocalDate(), LocalTime.of(hour, minute))
@@ -928,67 +923,12 @@ private fun BankDetail(
 }
 
 @Composable
-internal fun SectionLabel(text: String) {
+private fun SectionLabel(text: String) {
     Text(
         text = text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelLarge,
     )
-}
-
-@Composable
-internal fun SuggestionChip(
-    label: String,
-    selected: Boolean = false,
-    testTag: String? = null,
-    isSelection: Boolean = true,
-    enabled: Boolean = true,
-    accessibilityLabel: String? = null,
-    onClick: () -> Unit,
-) {
-    val tagModifier = if (testTag == null) Modifier else Modifier.testTag(testTag)
-    if (!isSelection) {
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            shape = MaterialTheme.shapes.large,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-            ),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            modifier = tagModifier.heightIn(min = 48.dp).widthIn(max = 220.dp).then(
-                if (accessibilityLabel == null) Modifier else Modifier.semantics { contentDescription = accessibilityLabel },
-            ),
-        ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        return
-    }
-    val interactionModifier = Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-    Box(
-        modifier =
-            tagModifier
-                .heightIn(min = 48.dp)
-                .widthIn(max = 220.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer)
-                .then(interactionModifier)
-                .then(
-                    if (accessibilityLabel == null) {
-                        Modifier
-                    } else {
-                        Modifier.semantics { contentDescription = accessibilityLabel }
-                    },
-                ).padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 @Composable
@@ -1072,13 +1012,11 @@ private fun Address.bestDisplayName(): String? {
     return feature ?: street ?: localityLabel ?: getAddressLine(0)?.trim()?.takeIf { it.isNotBlank() }
 }
 
-internal val TimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-
 internal val ListDateFormatter = DateTimeFormatter.ofPattern("MMM d, h:mm a")
 
 internal val ShortDateFormatter = DateTimeFormatter.ofPattern("MMM d")
 
-internal val RowTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
+internal val TimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
 internal val AccessibilityDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 

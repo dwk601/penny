@@ -153,7 +153,7 @@ class TransactionRowUiTest {
             transaction("same", -200).copy(merchant = "Same", source = "simplefin", occurredAtEpochMillis = posted, transactedAtEpochMillis = posted - 60_000),
             transaction("missing", -300).copy(merchant = "Missing", source = "simplefin", occurredAtEpochMillis = posted),
             transaction("local", -400).copy(merchant = "Local", occurredAtEpochMillis = posted, transactedAtEpochMillis = purchase),
-        )
+        ).map { it.copy(note = "") }
         composeRule.setContent {
             FlowMoneyTheme {
                 val state = MainUiState(isLoading = false, sortedTransactions = rows)
@@ -170,11 +170,11 @@ class TransactionRowUiTest {
             assertWhole(layouts.single())
             when (row.id) {
                 "different" -> {
-                    composeRule.onNodeWithTag("transaction_content_different").assertContentDescriptionEquals("Different, spent \$1.00, needs review, Secondary row text, Purchase Jul 8, 2026, 8:00 AM, Posted Jul 10, 2026, Recurring Monthly")
+                    composeRule.onNodeWithTag("transaction_content_different").assertContentDescriptionEquals("Different, spent \$1.00, needs review, Purchase Jul 8, 2026, 8:00 AM, Posted Jul 10, 2026, Recurring Monthly")
                     composeRule.onNodeWithTag("transaction_repeat_different", useUnmergedTree = true).assertExists()
                 }
                 "same" -> composeRule.onNodeWithTag("transaction_repeat_same", useUnmergedTree = true).assertDoesNotExist()
-                "local" -> composeRule.onNodeWithTag("transaction_content_local").assertContentDescriptionEquals("Local, spent \$4.00, Other, Secondary row text, Purchase Jul 8, 2026, 8:00 AM, Posted Jul 10, 2026")
+                "local" -> composeRule.onNodeWithTag("transaction_content_local").assertContentDescriptionEquals("Local, spent \$4.00, Other, Purchase Jul 8, 2026, 8:00 AM, Posted Jul 10, 2026")
             }
         }
     }

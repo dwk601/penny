@@ -132,7 +132,7 @@ private fun SyncStrip(
     val updated =
         state.simpleFin.profile?.lastSuccessfulSyncAtEpochMillis?.let {
             val at = it.toLocalDateTime()
-            val format = if (at.toLocalDate() == state.budget.today) RowTimeFormatter else ListDateFormatter
+            val format = if (at.toLocalDate() == state.budget.today) TimeFormatter else ListDateFormatter
             "Last updated ${at.format(format)}."
         } ?: "Not updated yet."
     val spacing = Modifier.padding(bottom = 8.dp)
