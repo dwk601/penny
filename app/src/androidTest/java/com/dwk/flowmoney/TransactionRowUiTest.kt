@@ -239,7 +239,7 @@ class TransactionRowUiTest {
         val rows = listOf(transaction("wide", Int.MIN_VALUE).copy(merchant = "Wide", occurredAtEpochMillis = 172_800_000L), transaction("short", -100).copy(merchant = "Short", occurredAtEpochMillis = 86_400_000L))
         var reservedPx = 0
         var density = 0f
-        setTransactionScreen(rows, width = 300, onReservation = { width, scale -> reservedPx = width; density = scale })
+        setTransactionScreen(rows, width = 290, onReservation = { width, scale -> reservedPx = width; density = scale })
         scrollToTransaction("wide")
         val rowWidth = composeRule.onNodeWithTag("transaction_content_wide").fetchSemanticsNode().boundsInRoot.width - 28f * density
         assertTrue("fixture must exceed inline capacity: $reservedPx + 104dp > $rowWidth", reservedPx + 104f * density > rowWidth)

@@ -1,31 +1,43 @@
 package com.dwk.flowmoney
 
+import android.app.Activity
+import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -37,7 +49,50 @@ internal object PennyMotion {
     val StandardEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val StandardAccelerateEasing: Easing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
     val StandardDecelerateEasing: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
+
+    const val DurationSpring = 500
+    const val DurationSpringFast = 400
+
+    val SpringEasing: Easing =
+        piecewiseLinearEasing(
+            0f to 0f, 0.04f to 0.06f, 0.09f to 0.2f, 0.16f to 0.42f, 0.24f to 0.65f, 0.33f to 0.84f,
+            0.42f to 0.95f, 0.52f to 1.012f, 0.62f to 1.028f, 0.75f to 1.016f, 0.88f to 1.004f, 1f to 1f,
+        )
+    val SpringFastEasing: Easing =
+        piecewiseLinearEasing(
+            0f to 0f, 0.06f to 0.14f, 0.14f to 0.42f, 0.24f to 0.78f, 0.34f to 1.02f, 0.43f to 1.09f,
+            0.53f to 1.07f, 0.66f to 1.02f, 0.8f to 0.995f, 1f to 1f,
+        )
 }
+
+private fun piecewiseLinearEasing(vararg points: Pair<Float, Float>): Easing =
+    Easing { fraction ->
+        val next = points.indexOfFirst { it.first >= fraction }
+        if (next <= 0) {
+            if (fraction <= 0f) points.first().second else points.last().second
+        } else {
+            val (x0, y0) = points[next - 1]
+            val (x1, y1) = points[next]
+            y0 + (y1 - y0) * (fraction - x0) / (x1 - x0)
+        }
+    }
+
+@Composable
+internal fun rememberPennyReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+}
+
+/** Spring motion from the design's curves; snaps when the system disables animations. */
+@Composable
+internal fun <T> pennyMotionSpec(fast: Boolean = false): FiniteAnimationSpec<T> =
+    when {
+        rememberPennyReducedMotion() -> snap()
+        fast -> tween(PennyMotion.DurationSpringFast, easing = PennyMotion.SpringFastEasing)
+        else -> tween(PennyMotion.DurationSpring, easing = PennyMotion.SpringEasing)
+    }
 
 @Immutable
 internal data class FinanceColors(
@@ -47,13 +102,13 @@ internal data class FinanceColors(
 
 private val LightFinanceColors =
     FinanceColors(
-        income = Color(0xFF006C54),
-        expense = Color(0xFFB3261E),
+        income = Color(0xFF0B5A50),
+        expense = Color(0xFFA9211A),
     )
 
 private val DarkFinanceColors =
     FinanceColors(
-        income = Color(0xFF73DBB2),
+        income = Color(0xFF8BD6C6),
         expense = Color(0xFFFFB4AB),
     )
 
@@ -200,178 +255,163 @@ internal fun ColorScheme.resolveFinanceColors(): FinanceColors {
 
 private val FlowMoneyLightColorScheme =
     lightColorScheme(
-        primary = Color(0xFF006C62),
-        onPrimary = Color.White,
-        primaryContainer = Color(0xFFD8E8DC),
-        onPrimaryContainer = Color(0xFF18211B),
-        inversePrimary = Color(0xFF9CD8BC),
-        secondary = LightFinanceColors.income,
-        onSecondary = Color.White,
-        secondaryContainer = Color(0xFFC8F2E3),
-        onSecondaryContainer = Color(0xFF00382A),
-        tertiary = Color(0xFF3460A0),
-        onTertiary = Color.White,
-        tertiaryContainer = Color(0xFFFFE08A),
-        onTertiaryContainer = Color(0xFF281900),
-        background = Color(0xFFF3F5F8),
-        onBackground = Color(0xFF101613),
-        surface = Color.White,
-        onSurface = Color(0xFF14232F),
-        surfaceVariant = Color(0xFFE1E6E0),
-        onSurfaceVariant = Color(0xFF586979),
-        surfaceTint = Color(0xFF101613),
-        inverseSurface = Color(0xFF2C332E),
-        inverseOnSurface = Color(0xFFEEF3ED),
-        error = LightFinanceColors.expense,
-        onError = Color.White,
-        errorContainer = Color(0xFFFFDAD6),
-        onErrorContainer = Color(0xFF410002),
-        outline = Color(0xFF687A8C),
-        outlineVariant = Color(0xFFE1E8EE),
-        scrim = Color.Black,
+        primary = Color(0xFF0B5A50),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFA6E3D4),
+        onPrimaryContainer = Color(0xFF00302A),
+        inversePrimary = Color(0xFF8BD6C6),
+        secondary = Color(0xFF3F6359),
+        onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFC6E2DA),
+        onSecondaryContainer = Color(0xFF15332C),
+        tertiary = Color(0xFF87421D),
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFFFD9C4),
+        onTertiaryContainer = Color(0xFF4A1E07),
+        background = Color(0xFFF4F8F6),
+        onBackground = Color(0xFF141C1A),
+        surface = Color(0xFFF4F8F6),
+        onSurface = Color(0xFF141C1A),
+        surfaceVariant = Color(0xFFE0E8E5),
+        onSurfaceVariant = Color(0xFF42514D),
+        surfaceTint = Color(0xFF0B5A50),
+        inverseSurface = Color(0xFF29332F),
+        inverseOnSurface = Color(0xFFEAF2EF),
+        error = Color(0xFFA9211A),
+        onError = Color(0xFFFFFFFF),
+        errorContainer = Color(0xFFFFD9D4),
+        onErrorContainer = Color(0xFF5C0A06),
+        outline = Color(0xFF687872),
+        outlineVariant = Color(0xFFC0CCC7),
+        scrim = Color(0xFF0A100E),
         surfaceBright = Color(0xFFFFFFFF),
-        surfaceDim = Color(0xFFDDE3DD),
-        surfaceContainer = Color(0xFFE6EEF2),
-        surfaceContainerHigh = Color(0xFFE0EBEF),
-        surfaceContainerHighest = Color(0xFFD4E3EA),
-        surfaceContainerLow = Color.White,
+        surfaceDim = Color(0xFFD5DFDB),
         surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFE9F0ED),
+        surfaceContainer = Color(0xFFE0E8E5),
+        surfaceContainerHigh = Color(0xFFD5DFDB),
+        surfaceContainerHighest = Color(0xFFD5DFDB),
     )
 
 private val FlowMoneyDarkColorScheme =
     darkColorScheme(
-        primary = Color(0xFF79DFCF),
-        onPrimary = Color(0xFF003827),
-        primaryContainer = Color(0xFF1E5140),
-        onPrimaryContainer = Color(0xFFB8F5D4),
-        inversePrimary = Color(0xFF101613),
-        secondary = Color(0xFF75DDB9),
-        onSecondary = Color(0xFF003828),
-        secondaryContainer = Color(0xFF00513C),
-        onSecondaryContainer = Color(0xFF92F8D2),
-        tertiary = Color(0xFFA5C9FF),
-        onTertiary = Color(0xFF423000),
-        tertiaryContainer = Color(0xFF5F4600),
-        onTertiaryContainer = Color(0xFFFFE08A),
-        background = Color(0xFF0C161B),
-        onBackground = Color(0xFFE0E5DE),
-        surface = Color(0xFF17262C),
-        onSurface = Color(0xFFE0E5DE),
-        surfaceVariant = Color(0xFF414942),
-        onSurfaceVariant = Color(0xFFC2CBC3),
-        surfaceTint = Color(0xFF9CD8BC),
-        inverseSurface = Color(0xFFE0E5DE),
-        inverseOnSurface = Color(0xFF2C332E),
+        primary = Color(0xFF8BD6C6),
+        onPrimary = Color(0xFF003730),
+        primaryContainer = Color(0xFF12514A),
+        onPrimaryContainer = Color(0xFFC2F5E9),
+        inversePrimary = Color(0xFF0B5A50),
+        secondary = Color(0xFFADCEC4),
+        onSecondary = Color(0xFF18352E),
+        secondaryContainer = Color(0xFF2B443D),
+        onSecondaryContainer = Color(0xFFCDE9E0),
+        tertiary = Color(0xFFFFB68F),
+        onTertiary = Color(0xFF4A1E07),
+        tertiaryContainer = Color(0xFF64300F),
+        onTertiaryContainer = Color(0xFFFFDCC9),
+        background = Color(0xFF0E1513),
+        onBackground = Color(0xFFDEE7E3),
+        surface = Color(0xFF0E1513),
+        onSurface = Color(0xFFDEE7E3),
+        surfaceVariant = Color(0xFF1D2724),
+        onSurfaceVariant = Color(0xFFB3C2BC),
+        surfaceTint = Color(0xFF8BD6C6),
+        inverseSurface = Color(0xFFDEE7E3),
+        inverseOnSurface = Color(0xFF1D2724),
         error = Color(0xFFFFB4AB),
-        onError = Color(0xFF690005),
-        errorContainer = Color(0xFF93000A),
-        onErrorContainer = Color(0xFFFFDAD6),
-        outline = Color(0xFF8C958D),
-        outlineVariant = Color(0xFF414942),
-        scrim = Color.Black,
-        surfaceBright = Color(0xFF363B36),
-        surfaceDim = Color(0xFF101512),
-        surfaceContainer = Color(0xFF1E3037),
-        surfaceContainerHigh = Color(0xFF283C45),
-        surfaceContainerHighest = Color(0xFF334951),
-        surfaceContainerLow = Color(0xFF17262C),
-        surfaceContainerLowest = Color(0xFF0B0F0C),
+        onError = Color(0xFF5C0A06),
+        errorContainer = Color(0xFF7F1D18),
+        onErrorContainer = Color(0xFFFFDAD5),
+        outline = Color(0xFF84948E),
+        outlineVariant = Color(0xFF394641),
+        scrim = Color(0xFF000000),
+        surfaceBright = Color(0xFF28332F),
+        surfaceDim = Color(0xFF0E1513),
+        surfaceContainerLowest = Color(0xFF090E0D),
+        surfaceContainerLow = Color(0xFF161E1C),
+        surfaceContainer = Color(0xFF1D2724),
+        surfaceContainerHigh = Color(0xFF28332F),
+        surfaceContainerHighest = Color(0xFF28332F),
     )
 
 internal fun flowMoneyStaticColorScheme(darkTheme: Boolean): ColorScheme =
     if (darkTheme) FlowMoneyDarkColorScheme else FlowMoneyLightColorScheme
 
-private val PennyFontFamily =
+private val PennyWeights = listOf(400, 500, 550, 600, 620, 650, 700, 720, 750, 760)
+
+@OptIn(ExperimentalTextApi::class)
+private fun robotoFlex(width: Float): FontFamily =
     FontFamily(
-        Font(R.font.inter_regular, FontWeight.Normal),
-        Font(R.font.inter_medium, FontWeight.Medium),
-        Font(R.font.inter_semibold, FontWeight.SemiBold),
+        PennyWeights.map { weight ->
+            Font(
+                R.font.roboto_flex,
+                FontWeight(weight),
+                variationSettings =
+                    FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width)),
+            )
+        },
     )
 
-private val FlowMoneyTypography =
+private val PennyFontFamily = robotoFlex(width = 100f)
+
+/** The wider cut used for page titles and hero figures. */
+internal val PennyDisplayFontFamily = robotoFlex(width = 108f)
+
+private fun pennyStyle(
+    size: Int,
+    lineHeight: Int,
+    weight: Int = 400,
+    family: FontFamily = PennyFontFamily,
+) = TextStyle(
+    fontFamily = family,
+    fontWeight = FontWeight(weight),
+    fontSize = size.sp,
+    lineHeight = lineHeight.sp,
+)
+
+private val PennyTypography =
     Typography(
-        headlineLarge =
-            TextStyle(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 32.sp,
-                lineHeight = 40.sp,
-            ),
-        titleLarge =
-            TextStyle(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 22.sp,
-                lineHeight = 28.sp,
-            ),
-        titleMedium =
-            TextStyle(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 16.sp,
-                lineHeight = 24.sp,
-            ),
-        bodyLarge =
-            TextStyle(
-                fontSize = 16.sp,
-                lineHeight = 24.sp,
-            ),
-        bodyMedium =
-            TextStyle(
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            ),
-        bodySmall =
-            TextStyle(
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-            ),
-        labelLarge =
-            TextStyle(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            ),
-        labelMedium =
-            TextStyle(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-            ),
-        labelSmall =
-            TextStyle(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-            ),
+        displayLarge = pennyStyle(57, 62, 760, PennyDisplayFontFamily),
+        displayMedium = pennyStyle(45, 50, 750, PennyDisplayFontFamily),
+        displaySmall = pennyStyle(36, 40, 740, PennyDisplayFontFamily),
+        headlineLarge = pennyStyle(30, 36, 700, PennyDisplayFontFamily),
+        headlineMedium = pennyStyle(28, 34, 740),
+        headlineSmall = pennyStyle(22, 28, 700),
+        titleLarge = pennyStyle(22, 28, 700),
+        titleMedium = pennyStyle(16, 24, 650),
+        titleSmall = pennyStyle(14, 20, 650),
+        bodyLarge = pennyStyle(16, 22),
+        bodyMedium = pennyStyle(14, 20),
+        bodySmall = pennyStyle(12, 16),
+        labelLarge = pennyStyle(15, 20, 650),
+        labelMedium = pennyStyle(13, 16, 600),
+        labelSmall = pennyStyle(12, 16, 600),
     )
-
-private fun Typography.withPennyFont(): Typography =
-    copy(
-        displayLarge = displayLarge.copy(fontFamily = PennyFontFamily),
-        displayMedium = displayMedium.copy(fontFamily = PennyFontFamily),
-        displaySmall = displaySmall.copy(fontFamily = PennyFontFamily),
-        headlineLarge = headlineLarge.copy(fontFamily = PennyFontFamily),
-        headlineMedium = headlineMedium.copy(fontFamily = PennyFontFamily),
-        headlineSmall = headlineSmall.copy(fontFamily = PennyFontFamily),
-        titleLarge = titleLarge.copy(fontFamily = PennyFontFamily),
-        titleMedium = titleMedium.copy(fontFamily = PennyFontFamily),
-        titleSmall = titleSmall.copy(fontFamily = PennyFontFamily),
-        bodyLarge = bodyLarge.copy(fontFamily = PennyFontFamily),
-        bodyMedium = bodyMedium.copy(fontFamily = PennyFontFamily),
-        bodySmall = bodySmall.copy(fontFamily = PennyFontFamily),
-        labelLarge = labelLarge.copy(fontFamily = PennyFontFamily),
-        labelMedium = labelMedium.copy(fontFamily = PennyFontFamily),
-        labelSmall = labelSmall.copy(fontFamily = PennyFontFamily),
-    )
-
-private val PennyTypography = FlowMoneyTypography.withPennyFont()
 
 private val FlowMoneyShapes =
     Shapes(
-        extraSmall = RoundedCornerShape(8.dp),
+        extraSmall = RoundedCornerShape(6.dp),
         small = RoundedCornerShape(12.dp),
-        medium = RoundedCornerShape(20.dp),
-        large = RoundedCornerShape(28.dp),
-        extraLarge = RoundedCornerShape(32.dp),
+        medium = RoundedCornerShape(16.dp),
+        large = RoundedCornerShape(24.dp),
+        extraLarge = RoundedCornerShape(36.dp),
     )
+
+/** Keeps status and navigation bar icons legible when the app theme differs from the system's. */
+@Composable
+internal fun PennySystemBarAppearance(darkTheme: Boolean) {
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    SideEffect {
+        val window =
+            (view.parent as? DialogWindowProvider)?.window
+                ?: (view.context as? Activity)?.window
+                ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+}
 
 @Composable
 internal fun FlowMoneyTheme(
@@ -381,6 +421,7 @@ internal fun FlowMoneyTheme(
     val colors = flowMoneyStaticColorScheme(darkTheme)
     val financeColors = remember(colors) { colors.resolveFinanceColors() }
 
+    PennySystemBarAppearance(darkTheme)
     CompositionLocalProvider(LocalFinanceColors provides financeColors, LocalContentColor provides colors.onSurface) {
         MaterialTheme(
             colorScheme = colors,
