@@ -3,9 +3,10 @@ package com.dwk.flowmoney
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -217,17 +220,21 @@ class PennyComponentsUiTest {
     }
 
     @Test
-    fun theFullScreenSheetSlidesInAndTakesKeysOnItsWay() =
+    fun theFullScreenSheetSlidesInAndATapHitsWhatIsDrawnThere() =
         withAnimatorScale("1") {
-            val pressed = mutableListOf<PennyKey>()
+            var taps = 0
             composeRule.mainClock.autoAdvance = false
-            showSheetWithKeypad(pressed::add)
+            showSheetWithTopBar { taps++ }
             composeRule.mainClock.advanceTimeBy(64)
 
             assertFalse("the sheet starts below its place", topBarIsDrawn())
-            composeRule.onNodeWithTag("sheet_key_7").performClick()
+            val image = composeRule.onNodeWithTag("sheet").captureToImage().toPixelMap()
+            val x = image.width / 2
+            val drawnAt = (0 until image.height).filter { y -> image[x, y].let { it.red > 0.6f && it.green < 0.7f * it.red } }
+            assertTrue("the bar is on its way in", drawnAt.isNotEmpty())
+            composeRule.onNodeWithTag("sheet").performTouchInput { click(Offset(x.toFloat(), drawnAt[drawnAt.size / 2].toFloat())) }
             composeRule.mainClock.advanceTimeBy(32)
-            assertEquals(listOf<PennyKey>(PennyKey.Digit(7)), pressed)
+            assertEquals(1, taps)
 
             composeRule.mainClock.advanceTimeBy(1_000)
             assertTrue("the sheet comes to rest", topBarIsDrawn())
@@ -237,19 +244,17 @@ class PennyComponentsUiTest {
     fun theFullScreenSheetIsInPlaceAtOnceUnderReducedMotion() =
         withAnimatorScale("0") {
             composeRule.mainClock.autoAdvance = false
-            showSheetWithKeypad {}
+            showSheetWithTopBar {}
             composeRule.mainClock.advanceTimeByFrame()
 
             assertTrue(topBarIsDrawn())
         }
 
-    private fun showSheetWithKeypad(onKey: (PennyKey) -> Unit) =
+    private fun showSheetWithTopBar(onTap: () -> Unit) =
         composeRule.setContent {
             FlowMoneyTheme {
                 PennyFullScreenSheet(onDismiss = {}, testTag = "sheet") {
-                    Box(Modifier.fillMaxWidth().height(120.dp).background(Color.Red))
-                    Spacer(Modifier.weight(1f))
-                    PennyNumberPad(onKey = onKey, keyHeight = 56.dp, testTag = "sheet_key", keyTag = { "sheet_key_$it" })
+                    Box(Modifier.fillMaxWidth().height(120.dp).background(Color.Red).clickable(interactionSource = null, indication = null, onClick = onTap))
                 }
             }
         }

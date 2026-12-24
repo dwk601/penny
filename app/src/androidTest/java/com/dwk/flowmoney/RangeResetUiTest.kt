@@ -230,8 +230,7 @@ class RangeResetUiTest {
         composeRule.onNodeWithText("Could not restore March 15, 2026.").assertIsDisplayed()
         composeRule.onNodeWithText("Retry").performClick()
 
-        composeRule.waitUntil(5_000) { gateway.rows.value == listOf(resetRow, outside) }
-        assertEquals(1, gateway.tombstoneCount)
+        composeRule.waitUntil(5_000) { gateway.rows.value == listOf(resetRow, outside) && gateway.tombstoneCount == 1 }
     }
 
     @Test
