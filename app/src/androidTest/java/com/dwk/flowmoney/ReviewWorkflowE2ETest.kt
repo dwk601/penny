@@ -127,6 +127,75 @@ class ReviewWorkflowE2ETest {
     }
 
     @Test
+    fun ruleUndoRefusesOnceTheTransactionWasEditedAgain() {
+        insertUnreviewed("edited-later", "Fiction Cafe", 1_800_000_000_000L)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("tab_activity").performClick() }.isSuccess }
+            openEditor("edited-later")
+            composeRule.onNodeWithTag("category_chip_food").performClick()
+            scrollEditorTo("more_details_toggle").performClick()
+            scrollEditorTo("synced_use_future").performClick()
+            composeRule.onNodeWithTag("save_transaction_button").performClick()
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Undo").fetchSemanticsNodes().size == 1 }
+
+            openEditor("edited-later")
+            composeRule.onNodeWithTag("note_field").performTextInput("Paid back")
+            scrollEditorTo("more_details_toggle").performClick()
+            scrollEditorTo("transfer_status_control").performClick()
+            composeRule.onNodeWithTag("save_transaction_button").performClick()
+            composeRule.waitUntil(5_000) { row("edited-later").note == "Paid back" }
+            val edited = row("edited-later")
+            assertEquals(FlowKind.TRANSFER, edited.effectiveFlowKind)
+
+            composeRule.onNodeWithText("Undo").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("Could not undo review.").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(edited, row("edited-later"))
+            assertEquals("Food", rule("fiction cafe")?.category)
+        }
+    }
+
+    @Test
+    fun confirmingAReplacementNeverTouchesARuleThatWasNotShown() {
+        insertUnreviewed("renamed", "Fiction Cafe", 1_800_000_000_000L)
+        val cafe = MerchantRuleEntity("fiction cafe", "Travel", null)
+        val bookstore = MerchantRuleEntity("fiction bookstore", "Shopping", null)
+        runBlocking { listOf(cafe, bookstore).forEach { database.transactionDao().insertMerchantRule(it) } }
+
+        fun renameAtBank(merchant: String) =
+            runBlocking {
+                val renamed = row("renamed").copy(merchant = merchant)
+                database.transactionDao().upsertSyncedTransactionsIgnoringTombstones(listOf(renamed))
+            }
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openOptionalCorrections()
+            chooseOnCard("Food")
+            composeRule.onNodeWithTag("review_use_future").performScrollTo().performClick()
+            composeRule.onNodeWithTag("review_accept").performScrollTo().performClick()
+            composeRule.onNodeWithText("Rule “fiction cafe”", substring = true).assertIsDisplayed()
+
+            renameAtBank("Fiction Bookstore")
+            composeRule.onNodeWithTag("confirm_merchant_rule_overwrite").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("Rule “fiction bookstore”", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(listOf(bookstore, cafe), rules())
+            assertNull(row("renamed").reviewedAtEpochMillis)
+
+            renameAtBank("Fiction Bakery")
+            composeRule.onNodeWithTag("confirm_merchant_rule_overwrite").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("Could not save future rule.").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(listOf(bookstore, cafe), rules())
+            assertNull(row("renamed").reviewedAtEpochMillis)
+        }
+    }
+
+    @Test
     fun syncedEditorConflictSaveAndOneUndoRestoreTransactionAndRule() {
         insertUnreviewed("editor-rule", "Editor Coffee", 1_800_000_000_000L)
         val original = row("editor-rule")
@@ -426,6 +495,8 @@ class ReviewWorkflowE2ETest {
     }
 
     private fun row(id: String): TransactionEntity = runBlocking { database.transactionDao().getAll().single { it.id == id } }
+
+    private fun rules() = runBlocking { database.transactionDao().getMerchantRules() }
 
     private fun rule(key: String): MerchantRuleEntity? = runBlocking { database.transactionDao().merchantRuleForKey(key) }
 

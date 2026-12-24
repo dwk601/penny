@@ -40,6 +40,7 @@ class TransactionRangeChangedException(
 class TransactionRangeResetSnapshot internal constructor(
     transactionRows: List<TransactionEntity>,
     tombstoneRows: List<SimpleFinIgnoredTransactionEntity>,
+    internal val generation: Long,
 ) {
     internal val transactionRows: List<TransactionEntity> = transactionRows.toList()
     internal val tombstoneRows: List<SimpleFinIgnoredTransactionEntity> = tombstoneRows.toList()
@@ -57,7 +58,31 @@ class TransactionRangeResetSnapshot internal constructor(
 class DeletedTransaction internal constructor(
     internal val row: TransactionEntity,
     internal val tombstone: SimpleFinIgnoredTransactionEntity?,
+    internal val generation: Long,
 )
+
+/**
+ * Numbers this process's deletions. A deleted local row leaves no record, so without this an Undo could not
+ * tell its own deletion from a later one of the same id. No Undo outlives the process.
+ */
+private object DeletionGenerations {
+    private val latestById = mutableMapOf<String, Long>()
+    private var latest = 0L
+
+    /** Returns the generation of the deletion that removed the rows [ids]. */
+    @Synchronized
+    fun record(ids: List<String>): Long {
+        latest++
+        ids.forEach { latestById[it] = latest }
+        return latest
+    }
+
+    @Synchronized
+    fun isDeletedSince(
+        id: String,
+        generation: Long,
+    ): Boolean = (latestById[id] ?: 0L) > generation
+}
 
 /** How often a stored label is used, before labels are trimmed for display. */
 data class CategoryUse(
@@ -253,20 +278,20 @@ interface TransactionDao {
         val deletedTombstones = deleteTombstonesInRange(startInclusiveEpochMillis, endExclusiveEpochMillis)
         check(deletedTransactions == transactions.size) { "Transaction range changed during reset" }
         check(deletedTombstones == tombstones.size) { "Tombstone range changed during reset" }
-        return TransactionRangeResetSnapshot(transactions, tombstones)
+        return TransactionRangeResetSnapshot(transactions, tombstones, DeletionGenerations.record(transactions.map { it.id }))
     }
 
     /**
      * Restores a reset verbatim and returns what was restored. An id that exists again, as a row or as
-     * the record of a newer deletion, keeps its newer state.
+     * the record of a newer deletion, or that was deleted again, keeps its newer state.
      */
     @Transaction
     suspend fun restoreRange(snapshot: TransactionRangeResetSnapshot): TransactionRangeCount {
         val ids = (snapshot.transactionRows.map { it.id } + snapshot.tombstoneRows.map { it.transactionId }).distinct()
-        val newer =
-            ids.chunked(ID_BATCH_SIZE).flatMapTo(mutableSetOf()) { batch ->
-                transactionsForIds(batch).map { it.id } + ignoredTransactionIds(batch)
-            }
+        val newer = ids.filterTo(mutableSetOf()) { DeletionGenerations.isDeletedSince(it, snapshot.generation) }
+        ids.chunked(ID_BATCH_SIZE).flatMapTo(newer) { batch ->
+            transactionsForIds(batch).map { it.id } + ignoredTransactionIds(batch)
+        }
         val transactions = snapshot.transactionRows.filterNot { it.id in newer }
         val tombstones = snapshot.tombstoneRows.filterNot { it.transactionId in newer }
         // Written directly, because a transaction upsert would clear its restored tombstone.
@@ -413,14 +438,17 @@ interface TransactionDao {
         }
     }
 
-    /** Derives the key from the current provider merchant and commits the rule and origin together. */
+    /**
+     * Derives the key from the current provider merchant and commits the rule and origin together. A
+     * different rule is replaced only when it is [confirmedRule], the one the user agreed to replace.
+     */
     @Transaction
     suspend fun saveAndApplyMerchantRule(
         originatingTransactionId: String,
         category: String,
         merchantOverride: String?,
         reviewedAtEpochMillis: Long,
-        overwriteConflict: Boolean,
+        confirmedRule: MerchantRuleEntity?,
         edit: TransactionEdit? = null,
     ): MerchantRuleSaveResult {
         require(category.isNotBlank()) { "Category must not be blank" }
@@ -432,8 +460,11 @@ interface TransactionDao {
         require(key.isNotBlank()) { "Provider merchant must not be blank" }
         val proposed = MerchantRuleEntity(key, category, merchantOverride)
         val previous = merchantRuleForKey(key)
-        if (previous != null && previous != proposed && !overwriteConflict) {
+        if (previous != null && previous != proposed && previous != confirmedRule) {
             return MerchantRuleSaveResult.Conflict(previous, proposed)
+        }
+        if (confirmedRule != null && confirmedRule.normalizedProviderMerchant != key) {
+            throw TransactionEditRejectedException("Your bank changed this merchant. Save again to use its new name.")
         }
 
         if (edit != null) {
@@ -488,6 +519,7 @@ interface TransactionDao {
         val current =
             transactionsForIds(listOf(token.transactionBeforeSave.id)).singleOrNull()
                 ?: error("Originating transaction no longer exists")
+        check(current.hasSameUserStateAs(token.transactionAfterSave)) { "Transaction was edited after the rule was saved" }
         val restored =
             if (current.hasSameProviderStateAs(token.transactionAfterSave)) {
                 token.transactionBeforeSave
@@ -642,14 +674,15 @@ interface TransactionDao {
             )
         }
         deleteById(id)
-        return DeletedTransaction(row, ignoredTransaction(id))
+        return DeletedTransaction(row, ignoredTransaction(id), DeletionGenerations.record(listOf(id)))
     }
 
-    /** Restores a deletion verbatim, unless the id exists again or its tombstone changed. */
+    /** Restores a deletion verbatim, unless the id exists again, was deleted again or its tombstone changed. */
     @Transaction
     suspend fun restoreDeletedTransaction(deleted: DeletedTransaction) {
         val id = deleted.row.id
         check(transactionsForIds(listOf(id)).isEmpty()) { "Transaction exists again" }
+        check(!DeletionGenerations.isDeletedSince(id, deleted.generation)) { "Transaction was deleted again" }
         check(ignoredTransaction(id) == deleted.tombstone) { "Deleted transaction record changed" }
         upsert(deleted.row)
         if (deleted.row.source == "simplefin") deleteIgnoredTransaction(id)
@@ -690,6 +723,14 @@ private data class MerchantRuleLookup(
         }
     }
 }
+
+private fun TransactionEntity.hasSameUserStateAs(other: TransactionEntity): Boolean =
+    category == other.category &&
+        note == other.note &&
+        recurringInterval == other.recurringInterval &&
+        reviewedAtEpochMillis == other.reviewedAtEpochMillis &&
+        merchantOverride == other.merchantOverride &&
+        flowKindOverride == other.flowKindOverride
 
 private fun TransactionEntity.hasSameProviderStateAs(other: TransactionEntity): Boolean =
     occurredAtEpochMillis == other.occurredAtEpochMillis &&

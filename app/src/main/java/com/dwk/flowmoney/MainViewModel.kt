@@ -307,7 +307,7 @@ class MainViewModel(
         originatingTransactionId: String,
         category: String,
         merchantOverride: String?,
-        overwriteConflict: Boolean = false,
+        confirmedRule: MerchantRuleEntity? = null,
         edit: TransactionEdit? = null,
     ): MerchantRuleSaveResult =
         mutateTransactions {
@@ -315,7 +315,7 @@ class MainViewModel(
                 originatingTransactionId = originatingTransactionId,
                 category = category,
                 merchantOverride = merchantOverride,
-                overwriteConflict = overwriteConflict,
+                confirmedRule = confirmedRule,
                 edit = edit,
             )
         }

@@ -500,6 +500,62 @@ class TransactionDaoDataPathTest {
             }
         }
 
+    @Test fun rangeAndDeleteUndoShareOneHistoryOfRepeatedLocalDeletions() =
+        runBlocking {
+            val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            try {
+                val dao = database.transactionDao()
+                val repository = TransactionRepository(dao)
+                val zoneId = ZoneId.of("UTC")
+                val range = PennyLocalDateRange(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 2))
+                val occurredAt = range.startInclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+                suspend fun reset() = repository.resetRange(range, zoneId, repository.countRange(range, zoneId))
+                val first = entity("reused", occurredAt)
+                val second = first.copy(note = "Second import")
+                val third = first.copy(note = "Third import")
+                val untouched = entity("untouched", occurredAt + 1)
+
+                dao.upsertAll(listOf(first, untouched))
+                val olderReset = reset()
+                dao.importIgnoringConflicts(listOf(second))
+                val deleted = checkNotNull(repository.delete(second.id))
+                assertEquals(TransactionRangeCount(transactionCount = 1, tombstoneCount = 0), repository.restoreRange(olderReset))
+                assertEquals(listOf(untouched), dao.getAll())
+
+                dao.importIgnoringConflicts(listOf(third))
+                val newerReset = reset()
+                assertNotNull(runCatching { repository.restoreDeletedTransaction(deleted) }.exceptionOrNull())
+                assertEquals(emptyList<TransactionEntity>(), dao.getAll())
+                assertEquals(newerReset.count, repository.restoreRange(newerReset))
+                assertEquals(setOf(third, untouched), dao.getAll().toSet())
+            } finally {
+                database.close()
+            }
+        }
+
+    @Test fun deleteUndoStillWorksAfterAResetOfItsRecordWasUndone() =
+        runBlocking {
+            val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            try {
+                val dao = database.transactionDao()
+                val repository = TransactionRepository(dao)
+                val zoneId = ZoneId.of("UTC")
+                val range = PennyLocalDateRange(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 2))
+                val occurredAt = range.startInclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
+                val synced = entity("deleted-then-reset", occurredAt).copy(source = "simplefin", accountKey = "account-key")
+                dao.upsert(synced)
+                val deleted = checkNotNull(repository.delete(synced.id))
+                val snapshot = repository.resetRange(range, zoneId, repository.countRange(range, zoneId))
+
+                assertEquals(snapshot.count, repository.restoreRange(snapshot))
+                repository.restoreDeletedTransaction(deleted)
+                assertEquals(listOf(synced), dao.getAll())
+            } finally {
+                database.close()
+            }
+        }
+
     @Test fun realRoomRollsBackBothTablesWhenRangeResetOrRestoreFails() =
         runBlocking {
             val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
@@ -692,7 +748,7 @@ class TransactionDaoDataPathTest {
                         category = "Groceries",
                         merchantOverride = "Trader Joe's",
                         reviewedAtEpochMillis = 10L,
-                        overwriteConflict = false,
+                        confirmedRule = null,
                     ) as MerchantRuleSaveResult.Applied
 
                 // A later sync moves only the location; nothing else about the row changes.
@@ -735,7 +791,7 @@ class TransactionDaoDataPathTest {
                         category = "Groceries",
                         merchantOverride = "Trader Joe's",
                         reviewedAtEpochMillis = 10L,
-                        overwriteConflict = false,
+                        confirmedRule = null,
                     ) as MerchantRuleSaveResult.Applied
 
                 assertEquals("PORTLAND", dao.getAll().single().locationCity)

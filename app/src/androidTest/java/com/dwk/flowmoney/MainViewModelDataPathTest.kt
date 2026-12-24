@@ -64,6 +64,7 @@ class MainViewModelDataPathTest {
                                 occurredAtEpochMillis = 1,
                             ),
                         ),
+                    generation = 0,
                 )
             gateway.countResult = count
             gateway.resetResult = snapshot
@@ -428,7 +429,7 @@ class MainViewModelDataPathTest {
         override val transactions: Flow<List<Transaction>>,
     ) : TransactionGateway {
         var countResult = TransactionRangeCount(transactionCount = 0, tombstoneCount = 0)
-        var resetResult = TransactionRangeResetSnapshot(emptyList(), emptyList())
+        var resetResult = TransactionRangeResetSnapshot(emptyList(), emptyList(), generation = 0)
         val rangeCalls = mutableListOf<String>()
         val rangeRequests = mutableListOf<Pair<PennyLocalDateRange, ZoneId>>()
         var restoredSnapshot: TransactionRangeResetSnapshot? = null

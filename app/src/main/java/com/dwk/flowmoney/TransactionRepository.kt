@@ -58,7 +58,7 @@ interface TransactionGateway {
         originatingTransactionId: String,
         category: String,
         merchantOverride: String?,
-        overwriteConflict: Boolean = false,
+        confirmedRule: MerchantRuleEntity? = null,
         edit: TransactionEdit? = null,
     ): MerchantRuleSaveResult = throw UnsupportedOperationException("Merchant rules are not supported by this gateway")
 
@@ -172,7 +172,7 @@ class TransactionRepository(
         originatingTransactionId: String,
         category: String,
         merchantOverride: String?,
-        overwriteConflict: Boolean,
+        confirmedRule: MerchantRuleEntity?,
         edit: TransactionEdit?,
     ): MerchantRuleSaveResult =
         dao.saveAndApplyMerchantRule(
@@ -180,7 +180,7 @@ class TransactionRepository(
             category = category,
             merchantOverride = merchantOverride,
             reviewedAtEpochMillis = now(),
-            overwriteConflict = overwriteConflict,
+            confirmedRule = confirmedRule,
             edit = edit,
         )
 

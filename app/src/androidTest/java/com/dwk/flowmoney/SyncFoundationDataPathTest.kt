@@ -303,7 +303,7 @@ class SyncFoundationDataPathTest {
                         originatingTransactionId = origin.id,
                         category = "Travel",
                         merchantOverride = "Travel Stop",
-                        overwriteConflict = true,
+                        confirmedRule = first.rule,
                     ) as MerchantRuleSaveResult.Applied
                 assertEquals("Travel", dao.getMerchantRules().single().category)
                 repository.undoMerchantRuleSave(overwritten.undoToken)
@@ -462,7 +462,7 @@ class SyncFoundationDataPathTest {
                         originatingTransactionId = origin.id,
                         category = editorUpdate.category,
                         merchantOverride = editorUpdate.merchantOverride,
-                        overwriteConflict = true,
+                        confirmedRule = previousRule,
                         edit = TransactionEdit(origin.toTransaction(), editorUpdate),
                     ) as MerchantRuleSaveResult.Applied
                 repository.undoMerchantRuleSave(firstSave.undoToken)
@@ -474,7 +474,7 @@ class SyncFoundationDataPathTest {
                         originatingTransactionId = origin.id,
                         category = editorUpdate.category,
                         merchantOverride = editorUpdate.merchantOverride,
-                        overwriteConflict = true,
+                        confirmedRule = previousRule,
                         edit = TransactionEdit(origin.toTransaction(), editorUpdate),
                     ) as MerchantRuleSaveResult.Applied
                 val refreshed =
@@ -681,6 +681,26 @@ class SyncFoundationDataPathTest {
                 dao.deleteIgnoredTransaction(synced.id)
                 assertNotNull(runCatching { repository.restoreDeletedTransaction(deletedSynced) }.exceptionOrNull())
                 assertEquals(listOf(imported), dao.getAll())
+            }
+        }
+
+    @Test
+    fun anOlderDeleteUndoNeverRestoresARowThatWasImportedAndDeletedAgain() =
+        runBlocking {
+            withDatabase { db ->
+                val dao = db.transactionDao()
+                val repository = TransactionRepository(dao)
+                val local = syncedEntity("delete-twice", 14).copy(source = "local", accountKey = null)
+                val edited = local.copy(note = "Imported again and edited")
+                dao.upsert(local)
+                val older = requireNotNull(repository.delete(local.id))
+                dao.importIgnoringConflicts(listOf(edited))
+                val newer = requireNotNull(repository.delete(local.id))
+
+                assertNotNull(runCatching { repository.restoreDeletedTransaction(older) }.exceptionOrNull())
+                assertTrue(dao.getAll().isEmpty())
+                repository.restoreDeletedTransaction(newer)
+                assertEquals(listOf(edited), dao.getAll())
             }
         }
 

@@ -463,7 +463,7 @@ internal fun FlowMoneyApp(
         originatingTransactionId: String,
         category: String,
         merchantOverride: String?,
-        overwriteConflict: Boolean = false,
+        confirmedRule: MerchantRuleEntity? = null,
         edit: TransactionEdit? = null,
     ) {
         if (persistenceBusy || viewModel.mutationBusy.value) return
@@ -476,7 +476,7 @@ internal fun FlowMoneyApp(
                         originatingTransactionId = originatingTransactionId,
                         category = category,
                         merchantOverride = merchantOverride,
-                        overwriteConflict = overwriteConflict,
+                        confirmedRule = confirmedRule,
                         edit = edit,
                     )
                 when (result) {
@@ -1345,7 +1345,7 @@ internal fun FlowMoneyApp(
                             originatingTransactionId = conflict.originatingTransactionId,
                             category = conflict.category,
                             merchantOverride = conflict.merchantOverride,
-                            overwriteConflict = true,
+                            confirmedRule = conflict.existingRule,
                             edit = conflict.edit,
                         )
                     },

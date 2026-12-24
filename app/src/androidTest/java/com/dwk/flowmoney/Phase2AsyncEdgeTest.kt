@@ -662,7 +662,7 @@ class Phase2AsyncEdgeTest {
         override suspend fun delete(id: String): DeletedTransaction? {
             val row = rows.value.singleOrNull { it.id == id }
             onDelete(id)
-            return row?.let { DeletedTransaction(it.toEntity(), tombstone = null) }
+            return row?.let { DeletedTransaction(it.toEntity(), tombstone = null, generation = 0) }
         }
 
         override suspend fun restoreDeletedTransaction(deleted: DeletedTransaction) = onUpsert(deleted.row.toTransaction())

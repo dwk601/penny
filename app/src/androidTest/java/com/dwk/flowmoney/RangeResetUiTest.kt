@@ -485,7 +485,7 @@ class RangeResetUiTest {
             deleteCalls += 1
             val row = rows.value.singleOrNull { it.id == id }
             rows.value = rows.value.filterNot { it.id == id }
-            return row?.let { DeletedTransaction(it.toEntity(), tombstone = null) }
+            return row?.let { DeletedTransaction(it.toEntity(), tombstone = null, generation = 0) }
         }
 
         override suspend fun countRange(
@@ -524,6 +524,7 @@ class RangeResetUiTest {
                 TransactionRangeResetSnapshot(
                     transactionRows = transactions.map(Transaction::toEntity),
                     tombstoneRows = tombstones,
+                    generation = 0,
                 )
             val removedIds = transactions.mapTo(mutableSetOf()) { it.id }
             rows.value = rows.value.filterNot { it.id in removedIds }
