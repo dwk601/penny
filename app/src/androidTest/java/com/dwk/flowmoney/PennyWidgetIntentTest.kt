@@ -37,10 +37,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -50,9 +50,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class PennyWidgetIntentTest {
@@ -335,9 +338,9 @@ class PennyWidgetIntentTest {
             }
             val seen = mutableListOf<Boolean>()
             val watcher = launch(Dispatchers.Unconfined) { preferences.settings.collect { seen += it.hideWidgetAmounts } }
-            hide.send()
-            hide.send()
-            delay(1_000)
+            val handled = CountDownLatch(2)
+            repeat(2) { hide.send(context, 0, null, { _, _, _, _, _ -> handled.countDown() }, null) }
+            assertTrue(withContext(Dispatchers.IO) { handled.await(30, TimeUnit.SECONDS) })
             watcher.cancel()
             assertEquals("a repeated Hide never shows amounts", listOf(true), seen)
 
@@ -374,9 +377,94 @@ class PennyWidgetIntentTest {
                 assertTrue(preferences.settings.value.hideWidgetAmounts)
                 assertEquals(setOf(1, 3), placed.drawn.keys)
                 placed.drawn.values.forEach { frames ->
-                    assertEquals(listOf("$876.55", "Amount hidden"), frames.map(::spokenAmount))
+                    assertEquals(setOf("Amount hidden"), frames.map(::spokenAmount).toSet())
                 }
             } finally {
+                preferences.setHideWidgetAmounts(false)
+            }
+        }
+
+    @Test
+    fun hidingMasksEveryWidgetBeforeTheDatabaseAnswers() =
+        runBlocking {
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(false)
+            val placed = FakePlacedWidgets(ids = intArrayOf(1, 2))
+            try {
+                PennyWidgetProvider.refresh(context, placed) { snapshot() }
+                assertEquals(listOf("$876.55", "$876.55"), placed.lastAmounts())
+
+                val loading = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                val hiding =
+                    launch(Dispatchers.IO) {
+                        PennyWidgetProvider.setAmountsHidden(context, true, placed) {
+                            loading.complete(Unit)
+                            release.await()
+                            snapshot()
+                        }
+                    }
+                loading.await()
+                assertEquals(listOf("Amount hidden", "Amount hidden"), placed.lastAmounts())
+                assertEquals(listOf(2, 2), placed.drawn.values.map { it.size })
+
+                release.complete(Unit)
+                hiding.join()
+                assertEquals(listOf("Amount hidden", "Amount hidden"), placed.lastAmounts())
+                assertEquals(listOf(3, 3), placed.drawn.values.map { it.size })
+            } finally {
+                preferences.setHideWidgetAmounts(false)
+            }
+        }
+
+    @Test
+    fun aWidgetThatMissedItsMaskGetsItWithTheNextRefresh() =
+        runBlocking {
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(false)
+            val placed = FakePlacedWidgets(ids = intArrayOf(1, 2))
+            try {
+                PennyWidgetProvider.refresh(context, placed) { snapshot() }
+                placed.failing = 2
+                PennyWidgetProvider.setAmountsHidden(context, true, placed) { snapshot() }
+                assertEquals(listOf("Amount hidden", "$876.55"), placed.lastAmounts())
+
+                placed.failing = null
+                // A resize refreshes only its own widget.
+                placed.ids = intArrayOf(1)
+                PennyWidgetProvider.refresh(context, placed) { snapshot() }
+                assertEquals(listOf("Amount hidden", "Amount hidden"), placed.lastAmounts())
+            } finally {
+                preferences.setHideWidgetAmounts(false)
+            }
+        }
+
+    @Test
+    fun amountsStayHiddenWhenTheSettingCannotBeSaved() =
+        runBlocking {
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(false)
+            val placed = FakePlacedWidgets(ids = intArrayOf(1))
+            val folder = File(context.dataDir, "shared_prefs")
+            val stored = File(folder, "penny_preferences.xml")
+
+            fun savedAsHidden() = """name="hide_widget_amounts" value="true"""" in stored.readText()
+            try {
+                assertTrue(folder.setWritable(false))
+                PennyWidgetProvider.setAmountsHidden(context, true, placed) { snapshot() }
+                assertEquals(listOf("Amount hidden"), placed.lastAmounts())
+                assertFalse(savedAsHidden())
+
+                assertTrue(folder.setWritable(true))
+                PennyWidgetProvider.refresh(context, placed) { snapshot() }
+                assertTrue(savedAsHidden())
+
+                assertTrue(folder.setWritable(false))
+                PennyWidgetProvider.setAmountsHidden(context, false, placed) { snapshot() }
+                assertTrue(preferences.settings.value.hideWidgetAmounts)
+                assertEquals(listOf("Amount hidden"), placed.lastAmounts())
+            } finally {
+                folder.setWritable(true)
                 preferences.setHideWidgetAmounts(false)
             }
         }
@@ -392,9 +480,9 @@ class PennyWidgetIntentTest {
         assertTrue(wave.all { it.drawable == null })
     }
 
-    private class FakePlacedWidgets(
-        private val ids: IntArray,
-        private val failing: Int,
+    private inner class FakePlacedWidgets(
+        var ids: IntArray,
+        var failing: Int? = null,
     ) : PlacedWidgets {
         val drawn = sortedMapOf<Int, MutableList<RemoteViews>>()
 
@@ -413,6 +501,9 @@ class PennyWidgetIntentTest {
             check(id != failing) { "This widget cannot be drawn" }
             drawn.getOrPut(id) { mutableListOf() } += views
         }
+
+        /** What each widget says now, by id. */
+        fun lastAmounts(): List<String> = drawn.values.map { spokenAmount(it.last()) }
     }
 
     private fun spokenAmount(views: RemoteViews): String =

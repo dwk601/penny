@@ -96,8 +96,17 @@ open class PennyWidgetProvider : AppWidgetProvider() {
                 Intent.ACTION_LOCALE_CHANGED,
             )
 
-        // Privacy changes, loading and publishing share one lock, so no visible render can follow a hidden one.
-        private val renderLock = Mutex()
+        /** Keeps refreshes in order, so older figures never replace newer ones. */
+        private val refreshLock = Mutex()
+
+        /**
+         * Held to change privacy and to publish, never to load: hiding does not wait for the database, and a
+         * refresh that was already loading publishes with the setting of that moment.
+         */
+        private val publishLock = Mutex()
+
+        /** Widgets that missed their last frame; guarded by [publishLock]. */
+        private val missedIds = mutableSetOf<Int>()
 
         internal fun isRefreshBroadcast(action: String?): Boolean = action in refreshBroadcasts
 
@@ -108,38 +117,53 @@ open class PennyWidgetProvider : AppWidgetProvider() {
             widgets: PlacedWidgets,
             loader: suspend (Context) -> PennyWidgetSnapshot = { PennyWidgetSnapshot.load(it) },
         ) = withContext(Dispatchers.IO) {
-            renderLock.withLock { publish(context.applicationContext, widgets, loader) }
-        }
-
-        /** The only way to change widget privacy. Once started it finishes, even if its caller goes away. */
-        internal suspend fun setAmountsHidden(
-            context: Context,
-            hidden: Boolean,
-            widgets: PlacedWidgets = LauncherWidgets.all(context),
-        ) = withContext(NonCancellable) {
-            // Taking the lock before changing threads keeps quick changes in the order they were made.
-            renderLock.withLock {
-                withContext(Dispatchers.IO) {
-                    PennyPreferences.get(context).setHideWidgetAmounts(hidden)
-                    publish(context.applicationContext, widgets) { PennyWidgetSnapshot.load(it) }
+            refreshLock.withLock {
+                val placed = widgets.ids().isNotEmpty()
+                val snapshot = if (placed) snapshotOrNull(context.applicationContext, loader) else null
+                publishLock.withLock {
+                    PennyPreferences.get(context).retryUnsavedHide()
+                    if (placed) publish(context.applicationContext, widgets, snapshot)
                 }
             }
         }
 
-        private suspend fun publish(
+        /**
+         * The only way to change widget privacy. Once started it finishes, even if its caller goes away.
+         * Hiding masks every widget first, before anything that can fail or take long.
+         */
+        internal suspend fun setAmountsHidden(
+            context: Context,
+            hidden: Boolean,
+            widgets: PlacedWidgets = LauncherWidgets.all(context),
+            loader: suspend (Context) -> PennyWidgetSnapshot = { PennyWidgetSnapshot.load(it) },
+        ) = withContext(NonCancellable) {
+            // Taking the lock before changing threads keeps quick changes in the order they were made.
+            publishLock.withLock {
+                withContext(Dispatchers.IO) {
+                    try {
+                        if (hidden) publish(context.applicationContext, widgets, snapshot = null, hidden = true)
+                    } finally {
+                        PennyPreferences.get(context).setHideWidgetAmounts(hidden)
+                    }
+                }
+            }
+            refresh(context, widgets, loader)
+        }
+
+        private fun publish(
             context: Context,
             widgets: PlacedWidgets,
-            loader: suspend (Context) -> PennyWidgetSnapshot,
+            snapshot: PennyWidgetSnapshot?,
+            hidden: Boolean = PennyPreferences.get(context).settings.value.hideWidgetAmounts,
         ) {
-            val ids = widgets.ids()
-            if (ids.isEmpty()) return
-            val snapshot = snapshotOrNull(context, loader)
-            val settings = PennyPreferences.get(context).settings.value
-            ids.forEach { id ->
+            val settings = PennyPreferences.get(context).settings.value.copy(hideWidgetAmounts = hidden)
+            (widgets.ids().toSet() + missedIds).forEach { id ->
                 try {
                     widgets.update(id, viewsFor(context, snapshot, settings, widgets.options(id)))
+                    missedIds -= id
                 } catch (_: Exception) {
-                    // The other widgets still need this update; a later refresh retries this one.
+                    // The other widgets still need this update; the next refresh retries this one.
+                    missedIds += id
                 }
             }
         }

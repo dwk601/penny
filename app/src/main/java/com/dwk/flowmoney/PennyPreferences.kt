@@ -36,11 +36,21 @@ internal class PennyPreferences private constructor(
         state.update { it.copy(themeMode = mode) }
     }
 
-    /** Placed widgets follow only through [PennyWidgetProvider.setAmountsHidden]. Call off the main thread. */
+    @Volatile private var unsavedHide = false
+
+    /**
+     * Amounts stay hidden when the change cannot be saved. Placed widgets follow only through
+     * [PennyWidgetProvider.setAmountsHidden]. Call off the main thread.
+     */
     fun setHideWidgetAmounts(hidden: Boolean) {
-        // Written before any widget is drawn, so a killed process cannot forget that amounts are hidden.
-        preferences.edit().putBoolean(KEY_HIDE_WIDGET_AMOUNTS, hidden).commit()
-        state.update { it.copy(hideWidgetAmounts = hidden) }
+        val saved = preferences.edit().putBoolean(KEY_HIDE_WIDGET_AMOUNTS, hidden).commit()
+        unsavedHide = !saved
+        state.update { it.copy(hideWidgetAmounts = hidden || !saved) }
+    }
+
+    /** Tries again after a change that could not be saved, so that a restart does not show the amounts. */
+    fun retryUnsavedHide() {
+        if (unsavedHide) setHideWidgetAmounts(true)
     }
 
     private fun read(): PennySettings {

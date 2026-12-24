@@ -71,7 +71,7 @@ private const val WAVE_HEIGHT_DP = 20
 private const val WAVE_TRACK_ALPHA = 56
 private const val CENTS_SCALE = 0.42f
 
-/** Binds one snapshot to RemoteViews; a null snapshot renders the unavailable state. */
+/** Binds one snapshot to RemoteViews; a null snapshot renders the unavailable state, or the mask alone when amounts are hidden. */
 internal class PennyWidgetViews(
     private val context: Context,
     private val snapshot: PennyWidgetSnapshot?,
@@ -148,13 +148,13 @@ internal class PennyWidgetViews(
         val amount: CharSequence
         val description: String
         when {
-            cents == null -> {
-                amount = context.getString(R.string.widget_unavailable)
-                description = amount
-            }
             hidden -> {
                 amount = context.getString(R.string.widget_masked)
                 description = context.getString(R.string.widget_amount_hidden)
+            }
+            cents == null -> {
+                amount = context.getString(R.string.widget_unavailable)
+                description = amount
             }
             else -> {
                 amount = if (compact) wholeDollars(cents, roundUp = over) else smallCents(cents)
