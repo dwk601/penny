@@ -1,5 +1,6 @@
 package com.dwk.flowmoney
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,13 +35,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -669,8 +677,24 @@ internal fun PennyFullScreenSheet(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         PennySystemBarAppearance(darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f)
+        val reducedMotion = rememberPennyReducedMotion()
+        val spec = pennyMotionSpec<Float>()
+        var entered by rememberSaveable { mutableStateOf(reducedMotion) }
+        val entry = remember { Animatable(if (entered) 1f else 0f) }
+        LaunchedEffect(Unit) {
+            entered = true
+            entry.animateTo(1f, spec)
+        }
         Surface(modifier.pennyTag(testTag).fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp), content = content)
+            Column(
+                Modifier
+                    .graphicsLayer { alpha = (0.4f + 0.6f * entry.value).coerceAtMost(1f) }
+                    // Only the drawing moves, so a quick tap already lands where the control comes to rest.
+                    .drawWithContent { translate(top = size.height * 0.6f * (1f - entry.value)) { this@drawWithContent.drawContent() } }
+                    .safeDrawingPadding()
+                    .padding(horizontal = 16.dp),
+                content = content,
+            )
         }
     }
 }
