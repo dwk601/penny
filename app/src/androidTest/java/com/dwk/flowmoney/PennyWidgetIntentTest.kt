@@ -390,12 +390,12 @@ class PennyWidgetIntentTest {
             val preferences = PennyPreferences.get(context)
             preferences.setHideWidgetAmounts(false)
             val placed = FakePlacedWidgets(ids = intArrayOf(1, 2))
+            val release = CompletableDeferred<Unit>()
             try {
                 PennyWidgetProvider.refresh(context, placed) { snapshot() }
                 assertEquals(listOf("$876.55", "$876.55"), placed.lastAmounts())
 
                 val loading = CompletableDeferred<Unit>()
-                val release = CompletableDeferred<Unit>()
                 val hiding =
                     launch(Dispatchers.IO) {
                         PennyWidgetProvider.setAmountsHidden(context, true, placed) {
@@ -413,6 +413,7 @@ class PennyWidgetIntentTest {
                 assertEquals(listOf("Amount hidden", "Amount hidden"), placed.lastAmounts())
                 assertEquals(listOf(3, 3), placed.drawn.values.map { it.size })
             } finally {
+                release.complete(Unit)
                 preferences.setHideWidgetAmounts(false)
             }
         }
