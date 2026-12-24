@@ -28,11 +28,11 @@ internal enum class WidgetVariant(
     LineNarrow(R.layout.widget_penny_line, 110, 48),
     Line(R.layout.widget_penny_line, 220, 48),
     Small(R.layout.widget_penny_small, 110, 110),
-    MediumShort(R.layout.widget_penny_medium, 220, 130),
-    Medium(R.layout.widget_penny_medium, 220, 170),
-    LargeOneRow(R.layout.widget_penny_large, 220, 270, 1),
-    LargeTwoRows(R.layout.widget_penny_large, 220, 320, 2),
-    Large(R.layout.widget_penny_large, 220, 370, 3),
+    MediumShort(R.layout.widget_penny_medium, 220, 136),
+    Medium(R.layout.widget_penny_medium, 220, 176),
+    LargeOneRow(R.layout.widget_penny_large, 220, 276, 1),
+    LargeTwoRows(R.layout.widget_penny_large, 220, 326, 2),
+    Large(R.layout.widget_penny_large, 220, 376, 3),
     ;
 
     companion object {
