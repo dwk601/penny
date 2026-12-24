@@ -224,7 +224,7 @@ class PennyComponentsUiTest {
         withAnimatorScale("1") {
             var taps = 0
             composeRule.mainClock.autoAdvance = false
-            showSheetWithTopBar { taps++ }
+            showSheetWithTopBar(onTap = { taps++ })
             composeRule.mainClock.advanceTimeBy(64)
 
             assertFalse("the sheet starts below its place", topBarIsDrawn())
@@ -241,20 +241,51 @@ class PennyComponentsUiTest {
         }
 
     @Test
+    fun aKeyHeldWhileTheSheetSlidesInStillCounts() =
+        withAnimatorScale("1") {
+            val pressed = mutableListOf<PennyKey>()
+            composeRule.mainClock.autoAdvance = false
+            showSheetWithTopBar(onKey = pressed::add)
+            composeRule.mainClock.advanceTimeBy(64)
+
+            val key = composeRule.onNodeWithTag("sheet_key_5")
+            val atStart = key.getUnclippedBoundsInRoot()
+            key.performTouchInput { down(Offset(centerX, bottom - 4f)) }
+            composeRule.mainClock.advanceTimeBy(160)
+            key.performTouchInput { up() }
+            composeRule.mainClock.advanceTimeBy(1_000)
+
+            assertEquals(listOf<PennyKey>(PennyKey.Digit(5)), pressed)
+            assertEquals("the pad never moves", atStart, key.getUnclippedBoundsInRoot())
+        }
+
+    @Test
     fun theFullScreenSheetIsInPlaceAtOnceUnderReducedMotion() =
         withAnimatorScale("0") {
             composeRule.mainClock.autoAdvance = false
-            showSheetWithTopBar {}
+            showSheetWithTopBar()
             composeRule.mainClock.advanceTimeByFrame()
 
             assertTrue(topBarIsDrawn())
         }
 
-    private fun showSheetWithTopBar(onTap: () -> Unit) =
+    private fun showSheetWithTopBar(
+        onTap: () -> Unit = {},
+        onKey: (PennyKey) -> Unit = {},
+    ) =
         composeRule.setContent {
             FlowMoneyTheme {
                 PennyFullScreenSheet(onDismiss = {}, testTag = "sheet") {
-                    Box(Modifier.fillMaxWidth().height(120.dp).background(Color.Red).clickable(interactionSource = null, indication = null, onClick = onTap))
+                    Box(Modifier.weight(1f).fillMaxWidth().pennySheetRise()) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .background(Color.Red)
+                                .clickable(interactionSource = null, indication = null, onClick = onTap),
+                        )
+                    }
+                    PennyNumberPad(onKey = onKey, keyHeight = 56.dp, testTag = "sheet_key", keyTag = { "sheet_key_$it" })
                 }
             }
         }

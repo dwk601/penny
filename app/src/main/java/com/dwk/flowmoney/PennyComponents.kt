@@ -41,9 +41,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -662,6 +664,17 @@ internal fun PennyEmptyState(
     }
 }
 
+private val LocalSheetEntry = staticCompositionLocalOf<() -> Float> { { 1f } }
+
+/**
+ * Slides content in with its full-screen sheet. Leave it off a number pad: a key that moves away under a finger cancels the press.
+ */
+@Composable
+internal fun Modifier.pennySheetRise(): Modifier {
+    val entry = LocalSheetEntry.current
+    return clipToBounds().graphicsLayer { translationY = size.height * 0.6f * (1f - entry()) }
+}
+
 /** An edge-to-edge dialog for the editor; back and [onDismiss] are the only ways out. */
 @Composable
 internal fun PennyFullScreenSheet(
@@ -684,17 +697,15 @@ internal fun PennyFullScreenSheet(
             entry.animateTo(1f, spec)
         }
         Surface(modifier.pennyTag(testTag).fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                Modifier
-                    // A layer moves touch targets with the drawing, so a tap hits the control the user sees.
-                    .graphicsLayer {
-                        alpha = (0.4f + 0.6f * entry.value).coerceAtMost(1f)
-                        translationY = size.height * 0.6f * (1f - entry.value)
-                    }
-                    .safeDrawingPadding()
-                    .padding(horizontal = 16.dp),
-                content = content,
-            )
+            CompositionLocalProvider(LocalSheetEntry provides { entry.value }) {
+                Column(
+                    Modifier
+                        .graphicsLayer { alpha = (0.4f + 0.6f * entry.value).coerceAtMost(1f) }
+                        .safeDrawingPadding()
+                        .padding(horizontal = 16.dp),
+                    content = content,
+                )
+            }
         }
     }
 }

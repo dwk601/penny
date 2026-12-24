@@ -475,7 +475,7 @@ internal fun TransactionEditor(
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     header()
                     message()
-                    form(Modifier.weight(1f))
+                    form(Modifier.weight(1f).pennySheetRise())
                     saveButton()
                 }
             }
@@ -487,7 +487,8 @@ internal fun TransactionEditor(
                 header()
                 if (pinned) amount(Modifier.height(amountHeight))
                 message()
-                form(Modifier.weight(1f))
+                // A window too short to pin the keys has them inside the form.
+                form(Modifier.weight(1f).then(if (pinned) Modifier.pennySheetRise() else Modifier))
                 if (pinned && showKeys) keys()
                 saveButton()
             }
