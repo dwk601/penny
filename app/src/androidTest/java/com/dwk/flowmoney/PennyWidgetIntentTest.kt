@@ -96,7 +96,7 @@ class PennyWidgetIntentTest {
                         )
                     }
                     visible.filterIsInstance<TextView>().forEach { text ->
-                        val narrowLabel = variant == WidgetVariant.LineNarrow && text.id == R.id.widget_spent_label
+                        val narrowLabel = variant in NARROW_LINES && text.id == R.id.widget_spent_label
                         assertTextFits(
                             "$description ${viewDescription(configured, text)} '${text.text}'",
                             text,
@@ -120,6 +120,19 @@ class PennyWidgetIntentTest {
                     assertTrue(root.findViewById<View>(R.id.widget_amount).hasOnClickListeners())
                 }
             }
+        }
+    }
+
+    @Test
+    fun aOneLineWidgetOffersPrivacyOnceItIsWideEnough() {
+        for ((width, offered) in listOf(110 to false, 159 to false, 160 to true, 200 to true, 220 to true)) {
+            val variant = WidgetVariant.of(width, 48)
+            val root = render(snapshot())(variant).applied(variant, widthDp = width, heightDp = 48)
+            val shown = visibleDescendants(root).map { it.id }
+
+            assertEquals("$width dp", offered, R.id.widget_privacy_button in shown)
+            assertTrue("$width dp", R.id.widget_add_button in shown)
+            assertTextFits("$width dp amount", root.findViewById(R.id.widget_amount), ellipsisPermitted = false)
         }
     }
 
@@ -536,7 +549,9 @@ class PennyWidgetIntentTest {
     @Test
     fun sizesChooseTheLargestVariantThatFits() {
         assertEquals(WidgetVariant.LineNarrow, WidgetVariant.of(100, 40))
-        assertEquals(WidgetVariant.LineNarrow, WidgetVariant.of(200, 104))
+        assertEquals(WidgetVariant.LineNarrow, WidgetVariant.of(159, 104))
+        assertEquals(WidgetVariant.LineCompact, WidgetVariant.of(160, 104))
+        assertEquals(WidgetVariant.LineCompact, WidgetVariant.of(200, 104))
         assertEquals(WidgetVariant.Line, WidgetVariant.of(360, 104))
         assertEquals(WidgetVariant.Small, WidgetVariant.of(170, 224))
         assertEquals(WidgetVariant.MediumShort, WidgetVariant.of(360, 140))
@@ -1097,6 +1112,7 @@ class PennyWidgetIntentTest {
         }
 
     private companion object {
+        val NARROW_LINES = setOf(WidgetVariant.LineNarrow, WidgetVariant.LineCompact)
         val NAME_IDS = setOf(R.id.widget_row_name, R.id.widget_tile_label)
     }
 }

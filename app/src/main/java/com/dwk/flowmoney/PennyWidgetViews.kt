@@ -26,6 +26,7 @@ internal enum class WidgetVariant(
     val categoryRows: Int = 0,
 ) {
     LineNarrow(R.layout.widget_penny_line, 110, 48),
+    LineCompact(R.layout.widget_penny_line, 160, 48),
     Line(R.layout.widget_penny_line, 220, 48),
     Small(R.layout.widget_penny_small, 110, 110),
     MediumShort(R.layout.widget_penny_medium, 220, 136),
