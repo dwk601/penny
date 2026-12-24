@@ -194,13 +194,14 @@ internal fun TransactionEditor(
     val shown = draft()
     val isSynced = shown.source == "simplefin"
     val dateTime = remember(shown.occurredAtEpochMillis) { shown.occurredAtDateTime() }
+    // Kept by draft, because [transaction] can still be loading when a restored editor opens.
     // The first key typed over a stored amount replaces it.
-    var freshAmount by rememberSaveable(transaction?.id) { mutableStateOf(transaction != null) }
-    var detailsExpanded by rememberSaveable(transaction?.id) {
+    var freshAmount by rememberSaveable(shown.id) { mutableStateOf(shown.id != null) }
+    var detailsExpanded by rememberSaveable(shown.id) {
         mutableStateOf(shown.recurringIntervalName.isNotBlank())
     }
-    var advancedExpanded by rememberSaveable(transaction?.id) { mutableStateOf(false) }
-    var useForFuture by rememberSaveable(transaction?.id) { mutableStateOf(false) }
+    var advancedExpanded by rememberSaveable(shown.id) { mutableStateOf(false) }
+    var useForFuture by rememberSaveable(shown.id) { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }

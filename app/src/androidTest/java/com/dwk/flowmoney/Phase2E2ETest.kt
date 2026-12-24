@@ -252,6 +252,43 @@ class Phase2E2ETest {
     }
 
     @Test
+    fun aRestoredEditorKeepsItsAmountWhenTransactionsLoadLater() {
+        val stored = transaction("restored-editor", "Invented Bakery")
+        seed(stored)
+        composeRule.onNodeWithTag("tab_activity").performClick()
+        waitForMerchant(stored.merchant)
+        composeRule.onNodeWithTag("transaction_content_${stored.id}").performClick()
+        composeRule.onNodeWithTag("amount_key_4").performClick()
+        composeRule.onNodeWithTag("amount_key_2").performClick()
+
+        // As after process death: a new ViewModel, whose first load waits for the import held back below.
+        context()
+            .getSharedPreferences("flow_money", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .putString("transactions_csv", CsvCodec.encode(listOf(transaction("legacy", "Invented Kiosk"))))
+            .commit()
+        val database = FlowMoneyDatabase.get(context()).openHelper.writableDatabase
+        composeRule.activityRule.scenario.onActivity { it.viewModelStore.clear() }
+        database.beginTransaction()
+        try {
+            composeRule.activityRule.scenario.recreate()
+            composeRule.onNodeWithTag("app_loading_state").assertExists()
+            composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$42.00")
+        } finally {
+            database.endTransaction()
+        }
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithTag("app_loading_state").assertDoesNotExist() }.isSuccess
+        }
+
+        composeRule.onNodeWithTag("amount_key_5").performClick()
+        composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$425.00")
+        composeRule.onNodeWithTag("save_transaction_button").performClick()
+        awaitRows { all -> all.any { it.id == stored.id && it.cents == -42_500 } }
+    }
+
+    @Test
     fun dirtyCloseSupportsKeepEditingAndDiscard() {
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_1").performClick()
