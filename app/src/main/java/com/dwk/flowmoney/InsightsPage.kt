@@ -135,8 +135,9 @@ internal fun InsightsScreen(
                     )
                 }
             }
-            // One month already has its categories above.
-            if (bucket == null && state.chartRangeMode != ChartRangeMode.Month) {
+            // One month already has its categories above, unless it also holds later days of the current month.
+            val listedAbove = state.chartRangeMode == ChartRangeMode.Month && state.rangeCategories == state.overview.categories
+            if (bucket == null && !listedAbove) {
                 categoryShares(
                     title = "${state.dateRange.label} by category",
                     totals = state.rangeCategories,

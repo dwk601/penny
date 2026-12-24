@@ -250,13 +250,15 @@ class TransactionRowUiTest {
         }
         composeRule.onNodeWithText("3 transactions, \$4.00 spent, \$2.00 income, 2 transfers not counted").assertExists()
         composeRule.onNodeWithTag("transaction_where_filter").performTextInput("merchant name")
-        composeRule.onNodeWithText("3 found, \$4.00 spent, \$2.00 income, 2 transfers not counted").assertExists()
+        composeRule.onNodeWithText("5 found, \$4.00 spent, \$2.00 income, 2 transfers not counted").assertExists()
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_zero-transfer"))
         composeRule.onNodeWithTag("transaction_content_zero-transfer").assertExists()
         composeRule.runOnIdle { current = listOf(rows.first()) }
         composeRule.onNodeWithText("1 found, \$1.00 spent").assertExists()
         composeRule.runOnIdle { current = listOf(rows[2]) }
-        composeRule.onNodeWithText("0 found, \$0.00 spent, 1 transfer not counted").assertExists()
+        composeRule.onNodeWithText("1 found, 1 transfer not counted").assertExists()
+        composeRule.runOnIdle { current = listOf(rows[2], rows[4]) }
+        composeRule.onNodeWithText("2 found, 2 transfers not counted").assertExists()
     }
 
     @Test fun rowAbove280DpDoesNotStack() = assertAmountPlacement(screenWidth = 324, stacked = false)

@@ -761,7 +761,10 @@ private fun ActiveFilterChips(
     }
 }
 
-/** "2 transactions, $12.00 spent, $5.00 income, 1 transfer not counted", without the parts that are zero. */
+/**
+ * "2 transactions, $12.00 spent, $5.00 income, 1 transfer not counted", without the parts that are zero.
+ * A [filtered] list starts with every row it found, so transfers alone read "2 found, 2 transfers not counted".
+ */
 internal fun transactionSummary(
     transactions: List<Transaction>,
     filtered: Boolean = false,
@@ -774,8 +777,8 @@ internal fun transactionSummary(
     val count = metrics.transactionCount
     val transfers = transactions.size - count
     return listOfNotNull(
-        if (filtered) "${"%,d".format(Locale.US, count)} found" else counted(count, "transaction"),
-        "${MoneyFormatter.formatUsd(metrics.spentCents)} spent",
+        if (filtered) "${"%,d".format(Locale.US, transactions.size)} found" else counted(count, "transaction"),
+        "${MoneyFormatter.formatUsd(metrics.spentCents)} spent".takeUnless { filtered && count == 0 && transfers > 0 },
         "${MoneyFormatter.formatUsd(metrics.incomeCents)} income".takeIf { metrics.incomeCents > 0 },
         "${counted(transfers, "transfer")} not counted".takeIf { transfers > 0 },
     ).joinToString(", ")

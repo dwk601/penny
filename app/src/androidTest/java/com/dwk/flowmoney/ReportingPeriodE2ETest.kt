@@ -24,6 +24,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -89,6 +90,40 @@ class ReportingPeriodE2ETest {
         insight("insight_bucket_category_food").assertTextContains("Food $20.00").performClick().assertIsSelected()
         insight("insight_transaction_recent").assertExists()
         tag("insight_transaction_trip").assertDoesNotExist()
+        tag("insight_range_category_food").assertDoesNotExist()
+    }
+
+    @Test fun theCurrentMonthRangeListsItsOwnCategoriesWhenItHoldsLaterDays() {
+        val day = ReportingDay(LocalDate.of(2026, 7, 10), ZoneId.systemDefault())
+        val month = YearMonth.of(2026, 7)
+        val counted = expense("today", day.today, 1_000)
+        var rows by mutableStateOf(listOf(expense("tomorrow", day.today.plusDays(1), 700), counted))
+        var opened: Triple<CategoryKey, YearMonth, ChartRangeMode?>? = null
+        ui.setContent {
+            FlowMoneyTheme {
+                TabScreen(
+                    MainUiState(
+                        isLoading = false,
+                        day = day,
+                        sortedTransactions = rows,
+                        rangeTransactions = rows,
+                        metrics = DashboardAnalytics.metrics(rows),
+                        dateRange = DashboardAnalytics.rangeFor(ChartRangeMode.Month, month, day.today),
+                        chartRangeMode = ChartRangeMode.Month,
+                        selectedMonth = month,
+                    ),
+                    DashboardTab.Insights,
+                    onOpenCategory = { category, openedMonth, range -> opened = Triple(category, openedMonth, range) },
+                )
+            }
+        }
+
+        insight("insight_category_food").assertTextContains("$10.00")
+        insight("insight_range_category_food").assertTextContains("$17.00").performClick()
+        ui.runOnIdle { assertEquals(Triple(CategoryKey.Named("Food"), month, ChartRangeMode.Month), opened) }
+
+        ui.runOnIdle { rows = listOf(counted) }
+        insight("insight_category_food").assertTextContains("$10.00")
         tag("insight_range_category_food").assertDoesNotExist()
     }
 
