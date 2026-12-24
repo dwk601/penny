@@ -126,7 +126,7 @@ internal fun parseCategories(
             (0 until parts.length())
                 .map(parts::getJSONObject)
                 .filterNot { it.optBoolean("thought") }
-                .joinToString("") { it.optString("text") }
+                .joinToString("") { if (it.has("text")) it.typed<String>("text") else "" }
         val entries = JSONObject(text).getJSONArray("items")
         val valid =
             (0 until entries.length())
@@ -147,7 +147,7 @@ internal fun parseCategories(
     }
 }
 
-/** `getInt` and `getString` would convert 1.5 to 1 and 1 to "1". */
+/** The `get` and `opt` methods for one type would convert 1.5 to 1, and 1 or an object to a string. */
 private inline fun <reified T> JSONObject.typed(name: String): T =
     get(name) as? T ?: throw GeminiException(GeminiFailure.BAD_RESPONSE)
 

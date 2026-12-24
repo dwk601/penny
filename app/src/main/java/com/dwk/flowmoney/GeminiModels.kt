@@ -2,6 +2,7 @@ package com.dwk.flowmoney
 
 import android.content.Context
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -98,10 +99,28 @@ internal fun parseModelPage(body: String): GeminiModelPage =
     }
 
 /**
- * Held while the key or model changes, and while a categorization run commits its outcome. A run that
- * started with another key or model therefore writes nothing.
+ * Orders changes of the key or model with the runs that use them. Each change starts a new generation, so a
+ * run that began in an older one sends and writes nothing, even after switching away and back.
+ * Never hold the lock during a request.
  */
-internal val geminiConfigurationLock = Mutex()
+internal object GeminiConfiguration {
+    private val lock = Mutex()
+    private var generation = 0L
+
+    suspend fun <T> read(block: suspend (generation: Long) -> T): T = lock.withLock { block(generation) }
+
+    suspend fun <T> change(block: suspend () -> T): T =
+        lock.withLock {
+            generation++
+            block()
+        }
+
+    /** Runs [block], or returns null when the key or model changed since [generation]. */
+    suspend fun <T> ifCurrent(
+        generation: Long,
+        block: suspend () -> T,
+    ): T? = lock.withLock { if (generation == this.generation) block() else null }
+}
 
 internal data class GeminiModelSelection(
     val current: GeminiModel = DEFAULT_GEMINI_MODEL,

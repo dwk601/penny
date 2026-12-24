@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal sealed interface GeminiModelList {
@@ -150,7 +149,7 @@ internal class GeminiSettingsController(
     }
 
     private suspend fun save(model: GeminiModel) =
-        geminiConfigurationLock.withLock {
+        GeminiConfiguration.change {
             modelStore.select(model)
             statusStore.clear()
             mutableState.update {
@@ -164,7 +163,7 @@ internal class GeminiSettingsController(
 
     /** Waits for a pending key change so a request never goes out with the old key. */
     private suspend fun readKey(): String =
-        geminiConfigurationLock.withLock { withContext(Dispatchers.IO) { keyStore.read() } }
+        GeminiConfiguration.read { withContext(Dispatchers.IO) { keyStore.read() } }
             ?: throw GeminiException(GeminiFailure.INVALID_KEY)
 
     private fun changeKey(
@@ -179,7 +178,7 @@ internal class GeminiSettingsController(
             it.copy(keyError = null, models = GeminiModelList.NotLoaded, candidate = null)
         }
         scope.launch {
-            geminiConfigurationLock.withLock {
+            GeminiConfiguration.change {
                 try {
                     withContext(Dispatchers.IO) {
                         change()

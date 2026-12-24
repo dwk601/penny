@@ -178,6 +178,8 @@ class GeminiCategorizerTest {
             response("""{"items":[{"ref":2,"category":"Groceries"}]}"""),
             response("""{"items":[{"ref":1,"category":"Spaceships"}]}"""),
             response("""{"items":[{"ref":1,"category":"Groceries"},{"ref":1,"category":"Food"}]}"""),
+            """{"candidates":[{"content":{"parts":[{"text":{"items":[{"ref":1,"category":"Groceries"}]}}]}}]}""",
+            """{"candidates":[{"content":{"parts":[{"text":null},{"text":"{\"items\":[{\"ref\":1,\"category\":\"Food\"}]}"}]}}]}""",
             truncated.toString(),
             "[".repeat(100_000),
             """{"candidates":""" + "[".repeat(100_000),

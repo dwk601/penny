@@ -23,6 +23,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -280,6 +281,10 @@ class GeminiModelWorkflowE2ETest {
                     { settings: GeminiSettingsController -> settings.removeKey() } to { keyStore.read() == null },
                     { settings: GeminiSettingsController -> settings.saveKey(OTHER_API_KEY) } to { keyStore.read() == OTHER_API_KEY },
                     { settings: GeminiSettingsController -> settings.switchBack(HELIUM) } to { GeminiModelStore(context).load().current == HELIUM },
+                    { settings: GeminiSettingsController ->
+                        settings.switchBack(HELIUM)
+                        settings.switchBack(DEFAULT_GEMINI_MODEL)
+                    } to { GeminiModelStore(context).load() == GeminiModelSelection(DEFAULT_GEMINI_MODEL, previous = HELIUM) },
                 )
             try {
                 val waiting = purchase("waiting")
@@ -319,6 +324,63 @@ class GeminiModelWorkflowE2ETest {
                         assertEquals(GeminiRunStatus(), status.load())
                     }
                 }
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun aKeyRemovedBeforeTheRequestSendsNothing() =
+        runBlocking {
+            val controller = controller()
+
+            fun removeKey() {
+                compose.runOnUiThread { controller.removeKey() }
+                compose.waitUntil(10_000) { keyStore.read() == null }
+            }
+            var beforeQueueIsRead = {}
+            val db =
+                Room
+                    .inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java)
+                    .setQueryCallback({ sql, _ -> if ("category = 'Other' ORDER BY" in sql) beforeQueueIsRead() }, Runnable::run)
+                    .build()
+            val waiting = purchase("waiting")
+            val labelled = purchase("labelled").copy(category = "Groceries")
+            val status = GeminiRunStatusStore(context)
+
+            suspend fun run(now: () -> Long) =
+                GeminiAutoCategorizer(
+                    db = db,
+                    readApiKey = { keyStore.read() },
+                    requestCategories = { key, items, model -> client.categorize(key, items, model) },
+                    now = now,
+                    status = status,
+                    models = GeminiModelStore(context),
+                ).categorizeOneChunk()
+            try {
+                db.transactionDao().upsertAll(listOf(waiting, labelled))
+
+                keyStore.save(API_KEY)
+                val beforeTheBacklog =
+                    withContext(Dispatchers.IO) {
+                        run {
+                            removeKey()
+                            RUN_AT
+                        }
+                    }
+                assertEquals(0, beforeTheBacklog)
+                assertEquals(setOf(waiting, labelled), db.transactionDao().getAll().toSet())
+
+                keyStore.save(API_KEY)
+                beforeQueueIsRead = ::removeKey
+                assertEquals(0, withContext(Dispatchers.IO) { run { RUN_AT } })
+                assertEquals(
+                    setOf(waiting, labelled.copy(reviewedAtEpochMillis = RUN_AT)),
+                    db.transactionDao().getAll().toSet(),
+                )
+
+                assertEquals(0, requests.size)
+                assertEquals(GeminiRunStatus(), status.load())
             } finally {
                 db.close()
             }
@@ -413,6 +475,7 @@ class GeminiModelWorkflowE2ETest {
     }
 
     private companion object {
+        const val RUN_AT = 1_767_000_500_000L
         const val API_KEY = "test-gemini-api-key-fixture"
         const val OTHER_API_KEY = "test-gemini-api-key-replacement"
         val HELIUM = GeminiModel("gemini-helium", "Gemini Helium")

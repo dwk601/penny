@@ -3,7 +3,6 @@ package com.dwk.flowmoney
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal const val GEMINI_CATEGORIZE_CHUNK_SIZE = 25
@@ -139,14 +138,17 @@ internal class GeminiAutoCategorizer internal constructor(
     )
 
     suspend fun categorizeOneChunk(): Int {
-        val apiKey = readApiKey() ?: return 0
+        val (apiKey, modelId, generation) =
+            GeminiConfiguration.read { generation -> readApiKey()?.let { Triple(it, models.load().current.id, generation) } }
+                ?: return 0
         val at = now()
-        val modelId = models.load().current.id
         val dao = db.transactionDao()
-        val swept = dao.reviewAutoCategorizedBacklog(GEMINI_BACKLOG_REVIEW_LIMIT, at)
+        val swept =
+            GeminiConfiguration.ifCurrent(generation) { dao.reviewAutoCategorizedBacklog(GEMINI_BACKLOG_REVIEW_LIMIT, at) }
+                ?: return 0
         val rows = dao.uncategorizedSyncedTransactions(GEMINI_CATEGORIZE_CHUNK_SIZE)
         if (rows.isEmpty()) {
-            commitIfCurrent(apiKey, modelId) { status.recordSuccess(at, labeled = 0, queueEmpty = true, modelId = modelId) }
+            GeminiConfiguration.ifCurrent(generation) { status.recordSuccess(at, labeled = 0, queueEmpty = true, modelId = modelId) }
             if (swept > 0) notifyTransactionsChanged()
             return 0
         }
@@ -163,6 +165,10 @@ internal class GeminiAutoCategorizer internal constructor(
                     categories = CategoryCatalog.categoriesFor(row.cents < 0),
                 )
             }
+        if (GeminiConfiguration.ifCurrent(generation) {} == null) {
+            if (swept > 0) notifyTransactionsChanged()
+            return 0
+        }
         val labeled =
             try {
                 val byRef = requestCategories(apiKey, items, modelId)
@@ -172,7 +178,7 @@ internal class GeminiAutoCategorizer internal constructor(
                             if (ref in 1..rows.size) put(rows[ref - 1].id, category)
                         }
                     }
-                commitIfCurrent(apiKey, modelId) {
+                GeminiConfiguration.ifCurrent(generation) {
                     dao.applyAutoCategories(categoriesById, at).also {
                         status.recordSuccess(at, labeled = it, queueEmpty = false, modelId = modelId)
                     }
@@ -180,7 +186,7 @@ internal class GeminiAutoCategorizer internal constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
-                commitIfCurrent(apiKey, modelId) {
+                GeminiConfiguration.ifCurrent(generation) {
                     status.recordFailure(at, (failure as? GeminiException)?.failure, modelId)
                 }
                 if (swept > 0) notifyTransactionsChanged()
@@ -189,16 +195,6 @@ internal class GeminiAutoCategorizer internal constructor(
         if (swept > 0 || labeled > 0) notifyTransactionsChanged()
         return labeled
     }
-
-    /** Runs [commit], or returns null when the key or model changed since the run began. */
-    private suspend fun <T> commitIfCurrent(
-        apiKey: String,
-        modelId: String,
-        commit: suspend () -> T,
-    ): T? =
-        geminiConfigurationLock.withLock {
-            if (readApiKey() == apiKey && models.load().current.id == modelId) commit() else null
-        }
 
     private suspend fun notifyTransactionsChanged() {
         try {
