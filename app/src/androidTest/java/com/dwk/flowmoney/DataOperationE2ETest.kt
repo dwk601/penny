@@ -83,6 +83,18 @@ class DataOperationE2ETest {
     }
 
     @Test
+    fun theFontLicenseOpensWithItsText() {
+        openData()
+        composeRule.onNodeWithTag("settings_font_license").performScrollTo().performClick()
+
+        composeRule.onNodeWithTag("font_license_sheet").assertIsDisplayed()
+        composeRule
+            .onNodeWithText("Copyright 2017 The Roboto Flex Project Authors", substring = true)
+            .assertTextContains("SIL OPEN FONT LICENSE Version 1.1", substring = true)
+            .assertTextContains("THE FONT SOFTWARE IS PROVIDED \"AS IS\"", substring = true)
+    }
+
+    @Test
     @SdkSuppress(maxSdkVersion = HIERARCHY_ARTIFACT_MIN_API - 1)
     fun hierarchyArtifactApiFloorReturnsSanitizedUnsupportedResult() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

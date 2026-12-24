@@ -128,7 +128,7 @@ class BudgetWorkflowE2ETest {
             tag("limit_category-search").performTextInput("Trav")
             tag("limit_category-option-Travel").performClick()
             await(hasText("Travel limit"))
-            ui.waitForIdle()
+            await(isFocused() and hasAnyDescendant(hasTestTag("limit_amount")))
             instrumentation.sendStringSync("150.5")
             sheetAmount("\$150.50")
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)

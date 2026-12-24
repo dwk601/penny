@@ -39,7 +39,7 @@ class EditorRapidInputE2ETest {
             .commit()
         scenario = ActivityScenario.launch(PennyWidgetProvider.destinationIntent(context, PennyDestination.AddTransaction()))
         await("the editor") { find("Amount $0.00") }
-        SystemClock.sleep(1_000)
+        awaitStillScreen()
     }
 
     @After
@@ -55,10 +55,8 @@ class EditorRapidInputE2ETest {
             keys.forEach { tap(it, pause) }
             val shown = settled(::amount)
             if (shown != "Amount $123,456.00") wrong += "$pause ms: $shown"
-            while (amount() != "Amount $0.00") {
-                tap(delete, 20)
-                SystemClock.sleep(100)
-            }
+            repeat(keys.size) { tap(delete, 50) }
+            await("a cleared amount") { amount().takeIf { it == "Amount $0.00" } }
         }
         assertEquals("wrong amounts", emptyList<String>(), wrong)
     }
@@ -67,7 +65,7 @@ class EditorRapidInputE2ETest {
     fun rapidMerchantTypingSurvivesAnImmediateCategoryTap() {
         tap(bounds(await("merchant field") { find("Merchant (optional)") }), 50)
         await("focus", ::focusedField)
-        SystemClock.sleep(1_000)
+        awaitStillScreen()
         val tiles = listOf("Groceries", "Restaurants").map { it to bounds(await(it) { find(it) }) }
         val events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(MERCHANT.toCharArray())
         val wrong = mutableListOf<String>()
@@ -152,6 +150,9 @@ class EditorRapidInputE2ETest {
         }
         return automation.rootInActiveWindow?.let(::search)
     }
+
+    /** Bounds are only worth reading once the sheet or the keyboard has stopped moving. */
+    private fun awaitStillScreen() = automation.waitForIdle(500, 10_000)
 
     private fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
 
