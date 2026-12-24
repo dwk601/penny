@@ -10,9 +10,13 @@ data class OverviewSnapshot(
     val incomeCents: Long,
     val recent: List<Transaction>,
     val review: List<Transaction>,
+    /** Learned or provider-stored categories only; a review row without one is absent. */
     val suggestions: Map<String, String>,
-    val transactionCount: Int = 0,
     val hasTransfers: Boolean = false,
+    /** The month's spending by category through the same day as [spending], largest first. */
+    val categories: List<CategoryTotal> = emptyList(),
+    /** The month's transactions through the same day, without transfers. */
+    val transactionCount: Int = 0,
 ) {
     val spentCents get() = spending.lastOrNull() ?: 0L
     val netCents get() = incomeCents - spentCents
@@ -24,10 +28,10 @@ internal class ReportingIndex(
     val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     private class Day {
-        var count = 0
         var hasTransfers = false
         var spending = 0L
         var income = 0L
+        var transactionCount = 0
     }
 
     private val days = mutableMapOf<LocalDate, Day>()
@@ -35,7 +39,7 @@ internal class ReportingIndex(
     private val currentMonth = YearMonth.now(zone)
     private val choices: List<YearMonth>
     private val review = mutableListOf<Transaction>()
-    private val recent = rows.take(3)
+    private val recent = rows.take(4)
     private val suggestions: Map<String, String>
 
     private fun merchantKey(row: Transaction): Pair<Boolean, String>? {
@@ -57,18 +61,21 @@ internal class ReportingIndex(
                 day.hasTransfers = true
                 continue
             }
-            day.count++
-            if (row.reviewedAtEpochMillis != null) merchantKey(row)?.let { key ->
-                val category = row.category.trim().ifBlank { "Other" }
+            if (row.reviewedAtEpochMillis != null && row.category.isNotBlank()) merchantKey(row)?.let { key ->
+                val category = row.storedCategoryLabel()
                 val existing = categories.putIfAbsent(key, category)
                 if (existing != null && existing != category) categories[key] = ""
             }
+            day.transactionCount++
             if (row.cents < 0) day.spending -= row.cents.toLong() else day.income += row.cents
         }
         choices = (months + currentMonth).sortedDescending()
-        suggestions = review.associate { row ->
-            val learned = merchantKey(row)?.let(categories::get).orEmpty()
-            row.id to learned.ifBlank { row.category.trim().ifBlank { "Other" } }
+        suggestions = buildMap {
+            review.forEach { row ->
+                val learned = merchantKey(row)?.let(categories::get)?.ifEmpty { null }
+                val stored = row.storedCategoryLabel().takeIf { it != "Other" }
+                (learned ?: stored)?.let { put(row.id, it) }
+            }
         }
     }
 
@@ -92,32 +99,40 @@ internal class ReportingIndex(
     }
 
     fun overview(month: YearMonth, today: LocalDate): OverviewSnapshot {
-        val previous = month.minusMonths(1)
-        val current = month == YearMonth.from(today)
-        val last = if (current) today.dayOfMonth else month.lengthOfMonth()
-        val priorLast = if (current) minOf(last, previous.lengthOfMonth()) else previous.lengthOfMonth()
+        val counted = DashboardAnalytics.monthRange(month, today)
+        val compared = DashboardAnalytics.comparedRange(month, today)
+        var transactionCount = 0
         var income = 0L
-        var count = 0
         var transfers = false
         var spent = 0L
         var baseline = 0L
         var hasBaseline = false
-        val spending = List(last) { index ->
-            days[month.atDay(index + 1)]?.let {
-                count += it.count
+        val spending = counted.dates().map { date ->
+            days[date]?.let {
+                transactionCount += it.transactionCount
                 transfers = transfers || it.hasTransfers
                 income += it.income
                 spent += it.spending
             }
             spent
         }
-        val prior = List(priorLast) { index ->
-            days[previous.atDay(index + 1)]?.let {
+        val prior = compared.dates().map { date ->
+            days[date]?.let {
                 hasBaseline = true
                 baseline += it.spending
             }
             baseline
         }
-        return OverviewSnapshot(spending, if (hasBaseline) prior else emptyList(), income, recent, review, suggestions, count, transfers)
+        return OverviewSnapshot(
+            spending = spending,
+            previous = if (hasBaseline) prior else emptyList(),
+            incomeCents = income,
+            recent = recent,
+            review = review,
+            suggestions = suggestions,
+            hasTransfers = transfers,
+            categories = DashboardAnalytics.categoryTotals(range(counted), limit = Int.MAX_VALUE),
+            transactionCount = transactionCount,
+        )
     }
 }

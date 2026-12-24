@@ -1,5 +1,7 @@
 package com.dwk.flowmoney
 
+import androidx.compose.runtime.saveable.SaverScope
+import java.time.YearMonth
 import android.content.Context
 import android.view.KeyEvent
 import android.view.View
@@ -74,7 +76,7 @@ class ColdStartNavigationUiTest {
         composeRule.waitUntil(5_000) {
             runCatching { composeRule.onNodeWithTag("overview_review_action").assertExists() }.isSuccess
         }
-        composeRule.onNodeWithTag("tab_overview").assertIsSelected()
+        composeRule.onNodeWithTag("tab_home").assertIsSelected()
         composeRule.onNodeWithTag("tab_review").assertDoesNotExist()
         composeRule.onNodeWithTag("review_row_pending-after-restore").assertDoesNotExist()
 
@@ -107,17 +109,17 @@ class ColdStartNavigationUiTest {
         }
 
         composeRule.onNodeWithTag("app_loading_state").assertExists()
-        composeRule.onNodeWithTag("tab_transactions").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("tab_activity").performClick().assertIsSelected()
         restoration.emulateSavedInstanceStateRestore()
-        composeRule.onNodeWithTag("tab_transactions").assertIsSelected()
+        composeRule.onNodeWithTag("tab_activity").assertIsSelected()
 
         val pending = pendingTransaction()
         gateway.pending.value = listOf(pending)
         runBlocking { gateway.rows.emit(listOf(pending)) }
         composeRule.waitUntil(5_000) {
-            runCatching { composeRule.onNodeWithTag("tab_transactions").assertIsSelected() }.isSuccess
+            runCatching { composeRule.onNodeWithTag("tab_activity").assertIsSelected() }.isSuccess
         }
-        composeRule.onNodeWithTag("tab_transactions").assertIsSelected()
+        composeRule.onNodeWithTag("tab_activity").assertIsSelected()
         store.clear()
     }
 
@@ -131,7 +133,7 @@ class ColdStartNavigationUiTest {
         composeRule.setContent { FlowMoneyTheme { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) } }
         composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("overview_review_action").assertExists() }.isSuccess }
         composeRule.onNodeWithTag("overview_review_action").performClick()
-        composeRule.onNodeWithTag("tab_overview").assertIsSelected()
+        composeRule.onNodeWithTag("compact_navigation").assertDoesNotExist()
         composeRule.onNodeWithTag("review_select_action").performClick()
         composeRule.onNodeWithTag("review_list").performScrollToNode(hasTestTag("review_row_pending-after-restore"))
         composeRule.onNodeWithTag("review_row_pending-after-restore").performClick()
@@ -150,9 +152,10 @@ class ColdStartNavigationUiTest {
         pressBack()
         pressBack()
         composeRule.onNodeWithTag("overview_list").assertExists()
-        composeRule.onNodeWithTag("tab_overview").assertIsSelected()
+        composeRule.onNodeWithTag("tab_home").assertIsSelected()
         composeRule.onNodeWithTag("overview_review_action").performClick()
-        composeRule.onNodeWithTag("tab_transactions").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("screen_back").performClick()
+        composeRule.onNodeWithTag("tab_activity").performClick().assertIsSelected()
         composeRule.onNodeWithTag("transactions_list").assertExists()
     }
 
@@ -170,37 +173,58 @@ class ColdStartNavigationUiTest {
         restoration.setContent { FlowMoneyTheme { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) } }
         composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("overview_review_action").assertExists() }.isSuccess }
         composeRule.onNodeWithTag("tab_insights").performClick()
-        composeRule.onNodeWithTag("range_week").performClick().assertIsSelected()
-        val bucketTag = "insight_bucket_${java.time.LocalDate.now()}"
-        composeRule.onNodeWithTag(bucketTag).performClick().assertIsSelected()
-        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_category_other"))
-        composeRule.onNodeWithTag("insight_category_other").performClick().assertIsSelected()
-        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_categories_expand"))
-        composeRule.onNodeWithTag("insight_categories_expand").performClick()
-        composeRule.onNodeWithText("Show less").assertExists()
+        fun reveal(tag: String) = composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag(tag)).let { composeRule.onNodeWithTag(tag) }
+        (reviewed.map { it.category } + "uncategorized").forEach { reveal("insight_category_${it.lowercase()}").assertExists() }
+        reveal("range_quarter").performClick().assertIsSelected()
+        val bucketTag = "insight_bucket_${YearMonth.now()}"
+        reveal(bucketTag).performClick().assertIsSelected()
+        reveal("insight_bucket_category_uncategorized").performClick().assertIsSelected()
         composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insights_pending_review_action"))
         composeRule.onNodeWithTag("insights_pending_review_action").performClick()
-        composeRule.onNodeWithTag("tab_insights").assertIsSelected()
+        composeRule.onNodeWithTag("compact_navigation").assertDoesNotExist()
         restoration.emulateSavedInstanceStateRestore()
-        composeRule.onNodeWithTag("tab_insights").assertIsSelected()
         composeRule.onNodeWithTag("review_list").assertExists()
         pressBack()
         composeRule.onNodeWithTag("insights_list").assertExists()
         composeRule.onNodeWithTag("tab_insights").assertIsSelected()
-        composeRule.onNodeWithTag("range_week").assertIsSelected()
-        composeRule.onNodeWithTag(bucketTag).assertIsNotSelected()
-        composeRule.onNodeWithTag("insight_category_other").assertIsNotSelected()
-        composeRule.onNodeWithText("Show less").assertDoesNotExist()
+        reveal("range_quarter").assertIsSelected()
+        reveal(bucketTag).assertIsNotSelected()
+        composeRule.onNodeWithTag("insight_bucket_category_uncategorized").assertDoesNotExist()
     }
 
-    @Test fun legacyAndInvalidReviewOriginsRestoreToOverview() {
-        val legacy = DashboardNavigationStateSaver.restore(listOf("Review", true, false, false))!!
-        val invalid = DashboardNavigationStateSaver.restore(listOf("Review", true, false, false, "Review"))!!
-        val unknown = DashboardNavigationStateSaver.restore(listOf("Review", true, false, false, "unknown"))!!
-        assertEquals(DashboardTab.Overview, legacy.reviewOriginTab)
-        assertEquals(DashboardTab.Overview, invalid.reviewOriginTab)
-        assertEquals(DashboardTab.Overview, unknown.reviewOriginTab)
-        assertEquals(DashboardTab.Transactions, DashboardNavigationStateSaver.restore(listOf("Review", true, false, false, "Transactions"))!!.reviewOriginTab)
+    @Test fun navigationStateRoundTripsAndDropsUnknownRoutes() {
+        val state =
+            DashboardNavigationState(selectedTab = DashboardTab.Budgets)
+                .push(PennyRoute.CategoryDetail(CategoryKey.Named("Dining: out"), YearMonth.of(2026, 7)))
+                .push(PennyRoute.CategoryDetail(CategoryKey.Named("Food/Drink: in"), YearMonth.of(2026, 7), ChartRangeMode.Quarter))
+                .push(PennyRoute.CategoryDetail(CategoryKey.Uncategorized, YearMonth.of(2026, 7)))
+                .push(PennyRoute.Review)
+        val saved = with(DashboardNavigationStateSaver) { SaverScope { true }.save(state) }!!
+        assertEquals(state.stack, DashboardNavigationStateSaver.restore(saved)!!.stack)
+        val invalid = DashboardNavigationStateSaver.restore(listOf("unknown", true, false, false, listOf("unknown", "category:never")))!!
+        assertEquals(DashboardTab.Home, invalid.selectedTab)
+        assertEquals(emptyList<PennyRoute>(), invalid.stack)
+    }
+
+    @Test fun backWalksFromPushedScreenToTabToHome() {
+        val gateway = StartupSyncGateway()
+        val viewModel = MainViewModel(gateway, SimpleFinSyncRepository(context), MutableStateFlow(emptyList()))
+        viewModel.reportInitializationComplete()
+        composeRule.setContent { FlowMoneyTheme { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) } }
+        composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("open_settings").assertExists() }.isSuccess }
+        composeRule.onNodeWithTag("tab_budgets").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("budget_overall").performClick()
+        composeRule.onNodeWithTag("limit_sheet").assertExists()
+        pressBack()
+        composeRule.onNodeWithTag("limit_sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("budgets_list").assertExists()
+        pressBack()
+        composeRule.onNodeWithTag("tab_home").assertIsSelected()
+        composeRule.onNodeWithTag("open_settings").performClick()
+        composeRule.onNodeWithTag("settings_screen").assertExists()
+        composeRule.onNodeWithTag("compact_navigation").assertDoesNotExist()
+        pressBack()
+        composeRule.onNodeWithTag("overview_list").assertExists()
     }
 
     @Test fun modalLayersTakeBackBeforeReviewNavigation() {
@@ -218,18 +242,20 @@ class ColdStartNavigationUiTest {
             FlowMoneyTheme { FlowMoneyApp(viewModel, coldStartSimpleFinSync = { null }, transactionWidgetRefresh = {}) }
         }
         composeRule.waitUntil(5_000) { runCatching { composeRule.onNodeWithTag("overview_review_action").assertExists() }.isSuccess }
-        composeRule.onNodeWithTag("overview_review_action").performClick()
-        composeRule.onNodeWithTag("top_bar_data").performClick()
-        composeRule.onNodeWithTag("data_sheet_modal").assertExists()
+        composeRule.onNodeWithTag("open_settings").performClick()
+        composeRule.onNodeWithTag("settings_screen").assertExists()
         pressBack()
-        composeRule.onNodeWithTag("data_sheet_modal").assertDoesNotExist()
-        composeRule.onNodeWithTag("review_list").assertExists()
+        composeRule.onNodeWithTag("settings_screen").assertDoesNotExist()
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
-        composeRule.onNodeWithTag("more_details_toggle").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
         composeRule.onNodeWithTag("date_picker_button").performClick()
+        composeRule.onNodeWithTag("calendar_sheet").assertIsDisplayed()
+        pressBack()
+        composeRule.onNodeWithTag("calendar_sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
+        composeRule.onNodeWithTag("more_details_toggle").performClick()
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("time_picker_button"))
+        composeRule.onNodeWithTag("time_picker_button").performClick()
         composeRule.onNodeWithText("OK").assertIsDisplayed()
         pressBack()
         composeRule.onNodeWithTag("editor_sheet").assertExists()
@@ -251,6 +277,7 @@ class ColdStartNavigationUiTest {
         composeRule.onNodeWithText("Discard changes?").assertDoesNotExist()
         pressBack()
         composeRule.onNodeWithText("Discard").performClick()
+        composeRule.onNodeWithTag("overview_review_action").performClick()
         composeRule.onNodeWithTag("review_list").assertExists()
         pressBack()
         composeRule.onNodeWithTag("overview_list").assertExists()
@@ -276,7 +303,7 @@ class ColdStartNavigationUiTest {
 
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int = transactions.size
 
-        override suspend fun delete(id: String) = Unit
+        override suspend fun delete(id: String): DeletedTransaction? = null
     }
 
     private class LoadingGateway : TransactionGateway {
@@ -294,7 +321,7 @@ class ColdStartNavigationUiTest {
 
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int = transactions.size
 
-        override suspend fun delete(id: String) = Unit
+        override suspend fun delete(id: String): DeletedTransaction? = null
     }
 
     private fun pendingTransaction() =

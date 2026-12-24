@@ -81,22 +81,22 @@ object TransactionSuggestions {
         limit: Int = 5,
     ): List<String> {
         val normalizedQuery = query.normalizedKey()
-        val normalizedCategory = category.normalizedKey()
+        val categoryLabel = category.toCategoryLabel()
         val filtered = history.bySign(isExpense)
             .filter { it.merchant.isNotBlank() }
             .filter { transaction ->
                 normalizedQuery.isBlank() ||
                     transaction.merchant.normalizedKey().contains(normalizedQuery)
             }
-        val categoryMatches = if (normalizedCategory.isBlank()) {
+        val categoryMatches = if (category.isBlank()) {
             filtered
         } else {
-            filtered.filter { it.category.normalizedKey() == normalizedCategory }
+            filtered.filter { it.storedCategoryLabel() == categoryLabel }
         }
-        val otherMatches = if (normalizedCategory.isBlank()) {
+        val otherMatches = if (category.isBlank()) {
             emptyList()
         } else {
-            filtered.filterNot { it.category.normalizedKey() == normalizedCategory }
+            filtered.filterNot { it.storedCategoryLabel() == categoryLabel }
         }
 
         return (categoryMatches + otherMatches)

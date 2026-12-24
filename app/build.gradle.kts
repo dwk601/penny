@@ -13,8 +13,8 @@ android {
         applicationId = "com.dwk.flowmoney"
         minSdk = 26
         targetSdk = 36
-        versionCode = 124
-        versionName = "1.1.8"
+        versionCode = 125
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("en")
     }

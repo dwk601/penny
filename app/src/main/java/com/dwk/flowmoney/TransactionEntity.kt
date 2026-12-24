@@ -89,4 +89,4 @@ fun TransactionEntity.toTransaction(): Transaction =
         transactedAtEpochMillis = transactedAtEpochMillis,
     )
 
-private fun String.toRecurrenceIntervalOrNull(): RecurrenceInterval? = RecurrenceInterval.entries.firstOrNull { it.name == this }
+internal fun String.toRecurrenceIntervalOrNull(): RecurrenceInterval? = RecurrenceInterval.entries.firstOrNull { it.name == this }

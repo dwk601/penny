@@ -7,10 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -19,7 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.test.core.app.ApplicationProvider
@@ -105,6 +105,7 @@ class TransactionLocationUiTest {
         composeRule.setContent {
             MaterialTheme {
                 TransactionMap(
+                    day = REPORTING_DAY,
                     transactions = listOf(allTransactions.first()),
                     geocoder = geocoder,
                     onEdit = {},
@@ -148,6 +149,7 @@ class TransactionLocationUiTest {
             MaterialTheme {
                 if (showMap) {
                     TransactionMap(
+                        day = REPORTING_DAY,
                         transactions = listOf(allTransactions.first()),
                         geocoder = geocoder,
                         onEdit = {},
@@ -169,6 +171,7 @@ class TransactionLocationUiTest {
         composeRule.setContent {
             MaterialTheme {
                 TransactionMap(
+                    day = REPORTING_DAY,
                     transactions = allTransactions.filter { it.locationCity == null },
                     geocoder = geocoder,
                     onEdit = {},
@@ -194,21 +197,19 @@ class TransactionLocationUiTest {
         var edited: String? = null
         val geocoder = PlaceGeocoder(FlowMoneyDatabase.get(context).placeGeocodeDao())
         composeRule.setContent {
-            MaterialTheme { TransactionMap(transactions = rows, geocoder = geocoder, onEdit = { edited = it.id }, modifier = Modifier.fillMaxSize()) }
+            MaterialTheme { TransactionMap(transactions = rows, day = REPORTING_DAY, geocoder = geocoder, onEdit = { edited = it.id }, modifier = Modifier.fillMaxSize()) }
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("transactions_unmappable").performClick()
         composeRule.onNodeWithTag("transaction_unmappable_sheet").assertExists()
-        composeRule.onNodeWithText("Other · NY", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("transaction_map_divider_sheet-0", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Review: choose category", substring = true, useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("transaction_content_sheet-0").assertExists()
-        composeRule.onNode(hasText("Jul 8 · posted Jul 10") and hasAnyAncestor(hasTestTag("transaction_content_sheet-0")), useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText("Jul 8, posted Jul 10", substring = true) and hasAnyAncestor(hasTestTag("transaction_content_sheet-0")), useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("transaction_repeat_sheet-0", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("-\$123.00", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("\$123.00", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("transaction_map_rows").performScrollToNode(hasTestTag("transaction_content_sheet-11"))
-        composeRule.onNodeWithTag("transaction_map_divider_sheet-11", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNode(hasText("Other · Checking") and hasAnyAncestor(hasTestTag("transaction_content_sheet-11")), useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("-\$123.11", useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText("Fri, Jul 10, Other") and hasAnyAncestor(hasTestTag("transaction_content_sheet-11")), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("\$123.11", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("transaction_content_sheet-11").performClick()
         composeRule.runOnIdle { org.junit.Assert.assertEquals("sheet-11", edited) }
         composeRule.onNodeWithTag("transaction_unmappable_sheet").assertDoesNotExist()
@@ -218,7 +219,7 @@ class TransactionLocationUiTest {
         setTransactionsTab()
         expandFilters()
 
-        scrollTo("transaction_city_filter_group")
+        scrollTo("transaction_city_filter_all")
         composeRule.onNodeWithTag("transaction_city_filter_all").assertIsSelected()
         // Repeated city names are disambiguated by state and country in both label and tag.
         composeRule.onNodeWithTag("transaction_city_filter_portlandorus").assertExists()
@@ -230,7 +231,7 @@ class TransactionLocationUiTest {
             composeRule.onNodeWithTag("transaction_state_filter_$state").assertExists()
         }
 
-        scrollTo("transaction_country_filter_group")
+        scrollTo("transaction_country_filter_us")
         composeRule.onNodeWithTag("transaction_country_filter_us").assertExists()
         composeRule.onNodeWithTag("transaction_country_filter_ca").assertDoesNotExist()
     }
@@ -239,18 +240,16 @@ class TransactionLocationUiTest {
         setTransactionsTab()
         composeRule.onNodeWithTag("transaction_where_filter").performTextInput("Seattle")
         composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals("Filters")
-        composeRule.onNodeWithTag("transaction_filter_summary").assertExists()
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").assertExists()
+        composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("1 found, \$5.00 spent")
         assertVisible("tx-seattle")
         assertHidden("tx-portland-or", "tx-portland-me", "tx-nowhere")
-        scrollTo("transaction_where_filter")
         composeRule.onNodeWithTag("transaction_where_filter").performTextClearance()
         composeRule.onNodeWithTag("transaction_where_filter").performTextInput("WA")
         assertVisible("tx-seattle")
         assertHidden("tx-portland-or", "tx-portland-me", "tx-nowhere")
-        scrollTo("transaction_filter_clear_compact")
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").performClick()
+        composeRule.onNodeWithTag("transaction_search_clear").performClick()
         assertVisible("tx-portland-or", "tx-portland-me", "tx-seattle", "tx-nowhere")
+        composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("4 transactions, \$20.00 spent")
     }
 
     @Test fun selectingADuplicatedCityNarrowsToExactlyThatPlace() {
@@ -265,8 +264,7 @@ class TransactionLocationUiTest {
         assertHidden("tx-portland-me", "tx-seattle", "tx-nowhere")
 
         // Dropping the state widens back to both cities named Portland.
-        scrollTo("transaction_state_filter_group")
-        composeRule.onNodeWithTag("transaction_state_filter_all").performClick()
+        choose("transaction_state_filter_all")
         composeRule.waitForIdle()
 
         assertVisible("tx-portland-or", "tx-portland-me")
@@ -278,20 +276,18 @@ class TransactionLocationUiTest {
         expandFilters()
 
         // Oregon is active, then the user picks Seattle, which is in Washington.
-        scrollTo("transaction_state_filter_group")
-        composeRule.onNodeWithTag("transaction_state_filter_or").performClick()
+        choose("transaction_state_filter_or")
         composeRule.waitForIdle()
         assertVisible("tx-portland-or")
         assertHidden("tx-seattle")
 
-        scrollTo("transaction_city_filter_group")
-        composeRule.onNodeWithTag("transaction_city_filter_seattle").performClick()
+        choose("transaction_city_filter_seattle")
         composeRule.waitForIdle()
 
         assertVisible("tx-seattle")
         assertHidden("tx-portland-or", "tx-portland-me", "tx-nowhere")
         composeRule.onNodeWithTag("transaction_city_filter_seattle").assertIsSelected()
-        scrollTo("transaction_state_filter_group")
+        scrollTo("transaction_state_filter_all")
         composeRule.onNodeWithTag("transaction_state_filter_all").assertIsSelected()
         composeRule.onNodeWithTag("transaction_state_filter_or").assertIsNotSelected()
     }
@@ -301,23 +297,20 @@ class TransactionLocationUiTest {
         setTransactionsTab()
         expandFilters()
 
-        scrollTo("transaction_state_filter_group")
-        composeRule.onNodeWithTag("transaction_state_filter_or").performClick()
-        scrollTo("transaction_country_filter_group")
-        composeRule.onNodeWithTag("transaction_country_filter_us").performClick()
+        choose("transaction_state_filter_or")
+        choose("transaction_country_filter_us")
         composeRule.waitForIdle()
         assertVisible("tx-portland-or")
         assertHidden("tx-toronto")
 
-        scrollTo("transaction_city_filter_group")
-        composeRule.onNodeWithTag("transaction_city_filter_toronto").performClick()
+        choose("transaction_city_filter_toronto")
         composeRule.waitForIdle()
 
         assertVisible("tx-toronto")
         assertHidden("tx-portland-or", "tx-portland-me", "tx-seattle", "tx-nowhere")
-        scrollTo("transaction_state_filter_group")
+        scrollTo("transaction_state_filter_all")
         composeRule.onNodeWithTag("transaction_state_filter_all").assertIsSelected()
-        scrollTo("transaction_country_filter_group")
+        scrollTo("transaction_country_filter_all")
         composeRule.onNodeWithTag("transaction_country_filter_all").assertIsSelected()
     }
 
@@ -326,21 +319,18 @@ class TransactionLocationUiTest {
         setTransactionsTab()
         expandFilters()
 
-        scrollTo("transaction_state_filter_group")
-        composeRule.onNodeWithTag("transaction_state_filter_wa").performClick()
-        scrollTo("transaction_country_filter_group")
-        composeRule.onNodeWithTag("transaction_country_filter_us").performClick()
+        choose("transaction_state_filter_wa")
+        choose("transaction_country_filter_us")
         composeRule.waitForIdle()
 
-        scrollTo("transaction_city_filter_group")
-        composeRule.onNodeWithTag("transaction_city_filter_seattle").performClick()
+        choose("transaction_city_filter_seattle")
         composeRule.waitForIdle()
 
         assertVisible("tx-seattle")
         assertHidden("tx-portland-or", "tx-portland-me", "tx-toronto", "tx-nowhere")
-        scrollTo("transaction_state_filter_group")
+        scrollTo("transaction_state_filter_wa")
         composeRule.onNodeWithTag("transaction_state_filter_wa").assertIsSelected()
-        scrollTo("transaction_country_filter_group")
+        scrollTo("transaction_country_filter_us")
         composeRule.onNodeWithTag("transaction_country_filter_us").assertIsSelected()
     }
 
@@ -349,23 +339,20 @@ class TransactionLocationUiTest {
         setTransactionsTab()
         expandFilters()
 
-        scrollTo("transaction_state_filter_group")
-        composeRule.onNodeWithTag("transaction_state_filter_on").performClick()
-        scrollTo("transaction_country_filter_group")
-        composeRule.onNodeWithTag("transaction_country_filter_ca").performClick()
+        choose("transaction_state_filter_on")
+        choose("transaction_country_filter_ca")
         composeRule.waitForIdle()
         assertVisible("tx-toronto")
 
         // A duplicated city name still pins state and country to that exact place.
-        scrollTo("transaction_city_filter_group")
-        composeRule.onNodeWithTag("transaction_city_filter_portlandmeus").performClick()
+        choose("transaction_city_filter_portlandmeus")
         composeRule.waitForIdle()
 
         assertVisible("tx-portland-me")
         assertHidden("tx-portland-or", "tx-seattle", "tx-toronto", "tx-nowhere")
-        scrollTo("transaction_state_filter_group")
+        scrollTo("transaction_state_filter_me")
         composeRule.onNodeWithTag("transaction_state_filter_me").assertIsSelected()
-        scrollTo("transaction_country_filter_group")
+        scrollTo("transaction_country_filter_us")
         composeRule.onNodeWithTag("transaction_country_filter_us").assertIsSelected()
     }
 
@@ -373,10 +360,8 @@ class TransactionLocationUiTest {
         setTransactionsTab()
         expandFilters()
 
-        scrollTo("transaction_country_filter_group")
-        composeRule.onNodeWithTag("transaction_country_filter_us").performClick()
-        scrollTo("transaction_city_filter_group")
-        composeRule.onNodeWithTag("transaction_city_filter_seattle").performClick()
+        choose("transaction_country_filter_us")
+        choose("transaction_city_filter_seattle")
         composeRule.waitForIdle()
         assertVisible("tx-seattle")
 
@@ -385,7 +370,7 @@ class TransactionLocationUiTest {
 
         assertVisible("tx-portland-or", "tx-portland-me", "tx-seattle")
         assertHidden("tx-nowhere")
-        scrollTo("transaction_country_filter_group")
+        scrollTo("transaction_country_filter_us")
         composeRule.onNodeWithTag("transaction_country_filter_us").assertIsSelected()
     }
 
@@ -393,16 +378,13 @@ class TransactionLocationUiTest {
         setTransactionsTab()
         expandFilters()
 
-        scrollTo("transaction_state_filter_group")
-        composeRule.onNodeWithTag("transaction_state_filter_wa").performClick()
+        choose("transaction_state_filter_wa")
         composeRule.waitForIdle()
         assertVisible("tx-seattle")
         assertHidden("tx-portland-or", "tx-portland-me", "tx-nowhere")
 
-        scrollTo("transaction_state_filter_group")
-        composeRule.onNodeWithTag("transaction_state_filter_all").performClick()
-        scrollTo("transaction_country_filter_group")
-        composeRule.onNodeWithTag("transaction_country_filter_us").performClick()
+        choose("transaction_state_filter_all")
+        choose("transaction_country_filter_us")
         composeRule.waitForIdle()
 
         assertVisible("tx-portland-or", "tx-portland-me", "tx-seattle")
@@ -412,19 +394,18 @@ class TransactionLocationUiTest {
     @Test fun locationFiltersSurviveTheSwitchToTheMapView() {
         setTransactionsTab()
         expandFilters()
-        scrollTo("transaction_city_filter_group")
-        composeRule.onNodeWithTag("transaction_city_filter_seattle").performClick()
-        composeRule.waitForIdle()
+        choose("transaction_city_filter_seattle")
+        closeFilters()
 
-        scrollTo("transaction_view_map")
         composeRule.onNodeWithTag("transaction_view_map").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("transaction_view_map").assertIsSelected()
-        composeRule.onNodeWithTag("transactions_list").performScrollToIndex(2)
         composeRule.onNodeWithTag("transactions_map").assertExists()
         // Everything on the map now has a place, so there is nothing to report as unmappable.
         composeRule.onNodeWithTag("transactions_unmappable").assertDoesNotExist()
+        composeRule.onNodeWithTag("remove_filter_city").assertExists()
+        expandFilters()
         scrollTo("transaction_city_filter_seattle")
         composeRule.onNodeWithTag("transaction_city_filter_seattle").assertIsSelected()
     }
@@ -432,9 +413,7 @@ class TransactionLocationUiTest {
     @Test fun optionsThatDisappearFromTheDataClearTheSelectionInsteadOfEmptyingTheList() {
         setTransactionsTab()
         expandFilters()
-        scrollTo("transaction_city_filter_group")
-        composeRule.onNodeWithTag("transaction_city_filter_seattle").performClick()
-        composeRule.waitForIdle()
+        choose("transaction_city_filter_seattle")
         assertVisible("tx-seattle")
         assertHidden("tx-portland-or")
 
@@ -443,36 +422,31 @@ class TransactionLocationUiTest {
 
         composeRule.onNodeWithTag("transaction_city_filter_seattle").assertDoesNotExist()
         composeRule.onNodeWithTag("transaction_city_filter_all").assertIsSelected()
+        closeFilters()
         assertVisible("tx-portland-or", "tx-portland-me", "tx-nowhere")
     }
 
     @Test fun clearResetsEveryLocationFilterAtOnce() {
         setTransactionsTab()
         expandFilters()
-        scrollTo("transaction_city_filter_group")
-        composeRule.onNodeWithTag("transaction_city_filter_portlandorus").performClick()
-        scrollTo("transaction_country_filter_group")
-        composeRule.onNodeWithTag("transaction_country_filter_us").performClick()
-        composeRule.waitForIdle()
+        choose("transaction_city_filter_portlandorus")
+        choose("transaction_country_filter_us")
         assertVisible("tx-portland-or")
         assertHidden("tx-nowhere")
 
-        scrollTo("transaction_filter_clear_compact")
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").assertExists().performClick()
+        composeRule.onNodeWithTag("transaction_filter_clear").performClick()
         composeRule.waitForIdle()
 
         assertVisible("tx-portland-or", "tx-portland-me", "tx-seattle", "tx-nowhere")
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").assertDoesNotExist()
-        // Clear collapses the panel, so the filter groups are gone with it.
-        composeRule.onNodeWithTag("transaction_city_filter_group").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_city_filter_all").assertIsSelected()
+        closeFilters()
+        composeRule.onNodeWithTag("transaction_active_filters").assertDoesNotExist()
     }
 
     @Test fun everyCombinationOfPlaceFiltersCountsAsOneGroup() {
         setTransactionsTab()
         expandFilters()
-        fun choose(tag: String) { scrollTo(tag); composeRule.onNodeWithTag(tag).performClick() }
         fun count(expected: String) {
-            scrollTo("transaction_filter_toggle")
             composeRule.onNodeWithTag("transaction_filter_toggle").assertContentDescriptionEquals(expected)
         }
         choose("transaction_city_filter_seattle"); count("Filters, 1 active")
@@ -487,26 +461,25 @@ class TransactionLocationUiTest {
         choose("transaction_state_filter_all"); count("Filters")
     }
 
-    @Test fun compactClearAllResetsLocationFiltersAndCollapses() {
+    @Test fun removingActiveChipsRestoresTheList() {
         setTransactionsTab()
         expandFilters()
-        scrollTo("transaction_city_filter_group")
-        composeRule.onNodeWithTag("transaction_city_filter_portlandorus").performClick()
+        choose("transaction_city_filter_portlandorus")
+        closeFilters()
         assertVisible("tx-portland-or")
-        scrollTo("transaction_filter_clear_compact")
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").performClick()
+        listOf("city", "state", "country").forEach { composeRule.onNodeWithTag("remove_filter_$it").performClick() }
         assertVisible("tx-portland-or", "tx-portland-me", "tx-seattle", "tx-nowhere")
-        composeRule.onNodeWithTag("transaction_filter_clear_compact").assertDoesNotExist()
-        composeRule.onNodeWithTag("transaction_city_filter_group").assertDoesNotExist()
+        composeRule.onNodeWithTag("transaction_active_filters").assertDoesNotExist()
     }
 
     private fun setTransactionsTab() {
         composeRule.setContent {
             MaterialTheme {
-                FlowMoneyScreen(
+                TabScreen(
                     uiState =
                         MainUiState(
                             isLoading = false,
+                            day = REPORTING_DAY,
                             sortedTransactions = transactions,
                             rangeTransactions = transactions,
                             metrics = DashboardMetrics(0, 0, transactions.size),
@@ -519,7 +492,7 @@ class TransactionLocationUiTest {
                             selectedMonth = YearMonth.of(2026, 7),
                             availableMonths = listOf(YearMonth.of(2026, 7)),
                         ),
-                    selectedTab = DashboardTab.Transactions,
+                    selectedTab = DashboardTab.Activity,
                     onChartRangeModeSelected = {},
                     onSelectedMonthChange = {},
                     onEdit = {},
@@ -539,14 +512,31 @@ class TransactionLocationUiTest {
         composeRule.waitForIdle()
     }
 
+    private fun closeFilters() {
+        composeRule.onNodeWithTag("transaction_filter_show").performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun choose(tag: String) {
+        scrollTo(tag)
+        composeRule.onNodeWithTag(tag).performClick()
+        composeRule.waitForIdle()
+    }
+
+    /** Scrolls to a row in the list, or to a choice in the filter sheet. */
     private fun scrollTo(tag: String) {
-        composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag(tag))
+        if (tag.startsWith("transaction_content_")) {
+            composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag(tag))
+        } else {
+            composeRule.onNodeWithTag(tag).performScrollTo()
+        }
     }
 
     private fun assertVisible(vararg ids: String) {
         ids.forEach { id ->
             scrollTo("transaction_content_$id")
-            composeRule.onNodeWithTag("transaction_content_$id").assertIsDisplayed()
+            // Rows stay composed behind an open filter sheet.
+            composeRule.onNodeWithTag("transaction_content_$id").assertExists()
         }
     }
 
@@ -555,6 +545,8 @@ class TransactionLocationUiTest {
     }
 
     private companion object {
+        val REPORTING_DAY = ReportingDay(LocalDate.of(2026, 9, 15), ZoneId.systemDefault())
+
         val allTransactions =
             listOf(
                 transaction("tx-portland-or", "Blue Bottle", "Coffee", "Portland", "OR", "US"),

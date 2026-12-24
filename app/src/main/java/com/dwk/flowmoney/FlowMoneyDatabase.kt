@@ -16,14 +16,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SimpleFinIdentityStateEntity::class,
         MerchantRuleEntity::class,
         PlaceGeocodeEntity::class,
+        BudgetLimitEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class FlowMoneyDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
 
     abstract fun simpleFinDao(): SimpleFinDao
+
+    abstract fun budgetDao(): BudgetDao
 
     abstract fun placeGeocodeDao(): PlaceGeocodeDao
 
@@ -53,6 +56,7 @@ abstract class FlowMoneyDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
+                        MIGRATION_12_13,
                     ).build()
                     .also { instance = it }
             }
@@ -231,6 +235,19 @@ abstract class FlowMoneyDatabase : RoomDatabase() {
             object : Migration(11, 12) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE transactions ADD COLUMN transactedAtEpochMillis INTEGER")
+                }
+            }
+
+        internal val MIGRATION_12_13: Migration =
+            object : Migration(12, 13) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS budget_limits (" +
+                            "scope TEXT NOT NULL, " +
+                            "category TEXT NOT NULL, " +
+                            "limitCents INTEGER NOT NULL, " +
+                            "PRIMARY KEY(scope, category))",
+                    )
                 }
             }
 

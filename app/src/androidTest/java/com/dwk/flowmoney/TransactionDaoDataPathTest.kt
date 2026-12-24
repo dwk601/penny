@@ -8,9 +8,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,9 +62,9 @@ class TransactionDaoDataPathTest {
             }
         }
 
-    @Test fun widgetSummaryReadsOnlyCurrentMonthRows() =
+    @Test fun widgetSpendingStartsAtLocalMonthStartAndIgnoresIncome() =
         runBlocking {
-            val zoneId = ZoneId.of("UTC")
+            val zoneId = ZoneId.of("Asia/Kolkata")
             val today = LocalDate.of(2026, 6, 15)
             val start =
                 today
@@ -72,40 +72,22 @@ class TransactionDaoDataPathTest {
                     .atStartOfDay(zoneId)
                     .toInstant()
                     .toEpochMilli()
-            val end =
-                today
-                    .withDayOfMonth(1)
-                    .plusMonths(1)
-                    .atStartOfDay(zoneId)
-                    .toInstant()
-                    .toEpochMilli()
+            val tomorrow = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
             FlowMoneyDatabase.get(context).transactionDao().upsertAll(
                 listOf(
                     entity("old", start - 1, cents = -90_000, category = "Old"),
                     entity("start-boundary", start, cents = -123_456, category = "Food"),
                     entity("current-month", start + 1, cents = 200, category = "Income"),
-                    entity("end-boundary", end, cents = -80_000, category = "Future"),
+                    entity("future", tomorrow, cents = -80_000, category = "Future"),
                 ),
             )
 
-            val summary = PennyWidgetProvider.loadSummary(context, today, zoneId)
+            val snapshot = PennyWidgetSnapshot.load(context, today, zoneId)
 
-            assertEquals(
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$1,234.56",
-                    count = "2 txns",
-                    topCategory = "Food \$1,234.56",
-                    compactAmount = "\$1.2K",
-                ),
-                summary,
-            )
-            assertEquals("\$1.2K", summary.compactAmount)
-            assertFalse(summary.toString().contains("start-boundary"))
-            assertFalse(summary.toString().contains("current-month"))
+            assertEquals(123_456, snapshot.budget.overall.spentCents)
         }
 
-    @Test fun widgetSummaryUsesLocalMonthBoundariesInOffsetZone() =
+    @Test fun widgetSpendingUsesLocalDayBoundariesInOffsetZone() =
         runBlocking {
             val zoneId = ZoneId.of("America/Los_Angeles")
             val today = LocalDate.of(2026, 6, 15)
@@ -115,34 +97,22 @@ class TransactionDaoDataPathTest {
                     .atStartOfDay(zoneId)
                     .toInstant()
                     .toEpochMilli()
-            val end =
-                today
-                    .withDayOfMonth(1)
-                    .plusMonths(1)
-                    .atStartOfDay(zoneId)
-                    .toInstant()
-                    .toEpochMilli()
+            val tomorrow = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
             FlowMoneyDatabase.get(context).transactionDao().upsertAll(
                 listOf(
                     entity("before-local-start", start - 1, cents = -90_000, category = "Wrong start"),
                     entity("at-local-start", start, cents = -500, category = "Food"),
-                    entity("before-local-end", end - 1, cents = -700, category = "Travel"),
-                    entity("at-local-end", end, cents = -80_000, category = "Wrong end"),
+                    entity("end-of-today", tomorrow - 1, cents = -700, category = "Travel"),
+                    entity("tomorrow", tomorrow, cents = -80_000, category = "Wrong end"),
                 ),
             )
 
-            val summary = PennyWidgetProvider.loadSummary(context, today, zoneId)
+            val snapshot = PennyWidgetSnapshot.load(context, today, zoneId)
 
+            assertEquals(1_200, snapshot.budget.overall.spentCents)
             assertEquals(
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$12.00",
-                    count = "2 txns",
-                    topCategory = "Travel \$7.00",
-                    topCategories = listOf("Travel \$7.00", "Food \$5.00"),
-                    compactAmount = "\$12.00",
-                ),
-                summary,
+                listOf("Food" to 500L, "Travel" to 700L),
+                snapshot.budget.categories.map { it.category to it.progress.spentCents },
             )
         }
 
@@ -496,6 +466,96 @@ class TransactionDaoDataPathTest {
             }
         }
 
+    @Test fun rangeRestoreKeepsWhatCameBackSinceTheResetAndRestoresTheRest() =
+        runBlocking {
+            val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            try {
+                val dao = database.transactionDao()
+                val repository = TransactionRepository(dao)
+                val zoneId = ZoneId.of("UTC")
+                val range = PennyLocalDateRange(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 2))
+                val occurredAt = range.startInclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+                fun row(id: String) = entity(id, occurredAt).copy(category = "Before reset", source = "simplefin", accountKey = "account-key")
+
+                fun deletion(id: String) =
+                    SimpleFinIgnoredTransactionEntity(transactionId = id, ignoredAtEpochMillis = 1, occurredAtEpochMillis = occurredAt)
+                val gone = row("still-gone")
+                dao.upsertAll(listOf(gone, row("synced-again"), row("deleted-again")))
+                listOf("deleted-before", "synced-after-deletion").forEach { database.simpleFinDao().insertIgnored(deletion(it)) }
+                val snapshot = repository.resetRange(range, zoneId, repository.countRange(range, zoneId))
+                val syncedAgain = row("synced-again").copy(category = "After reset")
+                val syncedAfterDeletion = row("synced-after-deletion").copy(category = "After reset")
+                dao.upsertAll(listOf(syncedAgain, syncedAfterDeletion, row("deleted-again")))
+                dao.deleteWithSimpleFinTombstone("deleted-again")
+                val newerDeletion = checkNotNull(dao.ignoredTransaction("deleted-again"))
+
+                assertEquals(TransactionRangeCount(transactionCount = 1, tombstoneCount = 1), repository.restoreRange(snapshot))
+
+                assertEquals(setOf(gone, syncedAgain, syncedAfterDeletion), dao.getAll().toSet())
+                assertEquals(setOf(newerDeletion, deletion("deleted-before")), database.simpleFinIdentityDao().tombstones().toSet())
+                assertEquals(TransactionRangeCount(transactionCount = 0, tombstoneCount = 0), repository.restoreRange(snapshot))
+            } finally {
+                database.close()
+            }
+        }
+
+    @Test fun rangeAndDeleteUndoShareOneHistoryOfRepeatedLocalDeletions() =
+        runBlocking {
+            val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            try {
+                val dao = database.transactionDao()
+                val repository = TransactionRepository(dao)
+                val zoneId = ZoneId.of("UTC")
+                val range = PennyLocalDateRange(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 2))
+                val occurredAt = range.startInclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+                suspend fun reset() = repository.resetRange(range, zoneId, repository.countRange(range, zoneId))
+                val first = entity("reused", occurredAt)
+                val second = first.copy(note = "Second import")
+                val third = first.copy(note = "Third import")
+                val untouched = entity("untouched", occurredAt + 1)
+
+                dao.upsertAll(listOf(first, untouched))
+                val olderReset = reset()
+                dao.importIgnoringConflicts(listOf(second))
+                val deleted = checkNotNull(repository.delete(second.id))
+                assertEquals(TransactionRangeCount(transactionCount = 1, tombstoneCount = 0), repository.restoreRange(olderReset))
+                assertEquals(listOf(untouched), dao.getAll())
+
+                dao.importIgnoringConflicts(listOf(third))
+                val newerReset = reset()
+                assertNotNull(runCatching { repository.restoreDeletedTransaction(deleted) }.exceptionOrNull())
+                assertEquals(emptyList<TransactionEntity>(), dao.getAll())
+                assertEquals(newerReset.count, repository.restoreRange(newerReset))
+                assertEquals(setOf(third, untouched), dao.getAll().toSet())
+            } finally {
+                database.close()
+            }
+        }
+
+    @Test fun deleteUndoStillWorksAfterAResetOfItsRecordWasUndone() =
+        runBlocking {
+            val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            try {
+                val dao = database.transactionDao()
+                val repository = TransactionRepository(dao)
+                val zoneId = ZoneId.of("UTC")
+                val range = PennyLocalDateRange(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 2))
+                val occurredAt = range.startInclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
+                val synced = entity("deleted-then-reset", occurredAt).copy(source = "simplefin", accountKey = "account-key")
+                dao.upsert(synced)
+                val deleted = checkNotNull(repository.delete(synced.id))
+                val snapshot = repository.resetRange(range, zoneId, repository.countRange(range, zoneId))
+
+                assertEquals(snapshot.count, repository.restoreRange(snapshot))
+                repository.restoreDeletedTransaction(deleted)
+                assertEquals(listOf(synced), dao.getAll())
+            } finally {
+                database.close()
+            }
+        }
+
     @Test fun realRoomRollsBackBothTablesWhenRangeResetOrRestoreFails() =
         runBlocking {
             val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
@@ -688,7 +748,7 @@ class TransactionDaoDataPathTest {
                         category = "Groceries",
                         merchantOverride = "Trader Joe's",
                         reviewedAtEpochMillis = 10L,
-                        overwriteConflict = false,
+                        confirmedRule = null,
                     ) as MerchantRuleSaveResult.Applied
 
                 // A later sync moves only the location; nothing else about the row changes.
@@ -731,7 +791,7 @@ class TransactionDaoDataPathTest {
                         category = "Groceries",
                         merchantOverride = "Trader Joe's",
                         reviewedAtEpochMillis = 10L,
-                        overwriteConflict = false,
+                        confirmedRule = null,
                     ) as MerchantRuleSaveResult.Applied
 
                 assertEquals("PORTLAND", dao.getAll().single().locationCity)
@@ -781,6 +841,52 @@ class TransactionDaoDataPathTest {
                     dao.providerOwnedForId("unlocated"),
                 )
                 assertNull(dao.providerOwnedForId("missing"))
+            } finally {
+                database.close()
+            }
+        }
+
+    @Test fun acceptSuggestionsRejectsTheWholeBatchWhenAnyRowNoLongerFits() =
+        runBlocking {
+            val database = Room.inMemoryDatabaseBuilder(context, FlowMoneyDatabase::class.java).build()
+            try {
+                val dao = database.transactionDao()
+                val repository = TransactionRepository(dao, now = { 500L })
+                val fresh = syncedUncategorized("fresh", 3_000)
+                val changing = syncedUncategorized("changing", 2_000)
+                dao.upsertAll(listOf(fresh, changing))
+                val seen =
+                    mapOf(
+                        "fresh" to SeenSuggestion("Coffee", fresh.cents),
+                        "changing" to SeenSuggestion("Groceries", changing.cents),
+                    )
+
+                suspend fun assertRejected() {
+                    val before = dao.getAll()
+                    assertTrue(
+                        runCatching { repository.acceptSuggestions(seen) }.exceptionOrNull() is SuggestionsChangedException,
+                    )
+                    assertEquals(before, dao.getAll())
+                }
+
+                dao.deleteById("changing")
+                assertRejected()
+                dao.upsert(changing.copy(category = "Travel", reviewedAtEpochMillis = 1))
+                assertRejected()
+                dao.upsert(changing)
+                dao.upsertSyncedTransactionsIgnoringTombstones(listOf(changing.copy(cents = 100)))
+                assertRejected()
+
+                dao.upsertSyncedTransactionsIgnoringTombstones(listOf(changing.copy(cents = -250)))
+                val before = dao.getAll()
+                val undo = repository.acceptSuggestions(seen)
+                assertEquals(
+                    mapOf("fresh" to "Coffee", "changing" to "Groceries"),
+                    dao.getAll().associate { it.id to it.category },
+                )
+                assertTrue(dao.getAll().all { it.reviewedAtEpochMillis == 500L })
+                repository.restoreReview(undo)
+                assertEquals(before, dao.getAll())
             } finally {
                 database.close()
             }

@@ -1463,6 +1463,7 @@ class SimpleFinLifecycleTest {
                         FlowMoneyDatabase.MIGRATION_9_10,
                         FlowMoneyDatabase.MIGRATION_10_11,
                         FlowMoneyDatabase.MIGRATION_11_12,
+                        FlowMoneyDatabase.MIGRATION_12_13,
                     ).build()
             try {
                 assertNull(migrated.simpleFinDao().getProfile())
@@ -1542,6 +1543,7 @@ class SimpleFinLifecycleTest {
                         FlowMoneyDatabase.MIGRATION_9_10,
                         FlowMoneyDatabase.MIGRATION_10_11,
                         FlowMoneyDatabase.MIGRATION_11_12,
+                        FlowMoneyDatabase.MIGRATION_12_13,
                     ).build()
             try {
                 val transaction = migrated.transactionDao().getAll().single()
@@ -1594,6 +1596,7 @@ class SimpleFinLifecycleTest {
                         FlowMoneyDatabase.MIGRATION_9_10,
                         FlowMoneyDatabase.MIGRATION_10_11,
                         FlowMoneyDatabase.MIGRATION_11_12,
+                        FlowMoneyDatabase.MIGRATION_12_13,
                     ).build()
             try {
                 val profile = migrated.simpleFinDao().getProfile()!!
@@ -1714,7 +1717,7 @@ class SimpleFinLifecycleTest {
 
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>) = transactions.size
 
-        override suspend fun delete(id: String) = Unit
+        override suspend fun delete(id: String): DeletedTransaction? = null
     }
 
     private fun account(

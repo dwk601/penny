@@ -13,14 +13,16 @@ internal data class GeminiRunStatus(
     val lastLabeled: Int = 0,
     val lastQueueEmpty: Boolean = false,
     val lastFailed: Boolean = false,
+    val failure: GeminiFailure? = null,
+    val modelId: String? = null,
 )
 
 internal interface GeminiRunStatusStore {
     fun load(): GeminiRunStatus
 
-    fun recordSuccess(atEpochMillis: Long, labeled: Int, queueEmpty: Boolean)
+    fun recordSuccess(atEpochMillis: Long, labeled: Int, queueEmpty: Boolean, modelId: String)
 
-    fun recordFailure(atEpochMillis: Long)
+    fun recordFailure(atEpochMillis: Long, failure: GeminiFailure?, modelId: String)
 
     fun clear()
 
@@ -29,21 +31,24 @@ internal interface GeminiRunStatusStore {
 
         override fun load(): GeminiRunStatus = current
 
-        override fun recordSuccess(atEpochMillis: Long, labeled: Int, queueEmpty: Boolean) {
+        override fun recordSuccess(atEpochMillis: Long, labeled: Int, queueEmpty: Boolean, modelId: String) {
             current =
                 GeminiRunStatus(
                     lastRunAtEpochMillis = atEpochMillis,
                     lastLabeled = labeled,
                     lastQueueEmpty = queueEmpty,
                     lastFailed = false,
+                    modelId = modelId,
                 )
         }
 
-        override fun recordFailure(atEpochMillis: Long) {
+        override fun recordFailure(atEpochMillis: Long, failure: GeminiFailure?, modelId: String) {
             current =
                 GeminiRunStatus(
                     lastRunAtEpochMillis = atEpochMillis,
                     lastFailed = true,
+                    failure = failure,
+                    modelId = modelId,
                 )
         }
 
@@ -69,26 +74,33 @@ private class SharedPreferencesGeminiRunStatusStore(
             lastLabeled = prefs.getInt(KEY_LAST_LABELED, 0),
             lastQueueEmpty = prefs.getBoolean(KEY_LAST_QUEUE_EMPTY, false),
             lastFailed = prefs.getBoolean(KEY_LAST_FAILED, false),
+            failure = prefs.getString(KEY_LAST_FAILURE_KIND, null)
+                ?.let { code -> GeminiFailure.entries.firstOrNull { it.code == code } },
+            modelId = prefs.getString(KEY_LAST_MODEL, null),
         )
     }
 
-    override fun recordSuccess(atEpochMillis: Long, labeled: Int, queueEmpty: Boolean) {
+    override fun recordSuccess(atEpochMillis: Long, labeled: Int, queueEmpty: Boolean, modelId: String) {
         prefs
             .edit()
             .putLong(KEY_LAST_RUN_AT, atEpochMillis)
             .putInt(KEY_LAST_LABELED, labeled)
             .putBoolean(KEY_LAST_QUEUE_EMPTY, queueEmpty)
             .putBoolean(KEY_LAST_FAILED, false)
+            .remove(KEY_LAST_FAILURE_KIND)
+            .putString(KEY_LAST_MODEL, modelId)
             .apply()
     }
 
-    override fun recordFailure(atEpochMillis: Long) {
+    override fun recordFailure(atEpochMillis: Long, failure: GeminiFailure?, modelId: String) {
         prefs
             .edit()
             .putLong(KEY_LAST_RUN_AT, atEpochMillis)
             .putInt(KEY_LAST_LABELED, 0)
             .putBoolean(KEY_LAST_QUEUE_EMPTY, false)
             .putBoolean(KEY_LAST_FAILED, true)
+            .putString(KEY_LAST_FAILURE_KIND, failure?.code)
+            .putString(KEY_LAST_MODEL, modelId)
             .apply()
     }
 
@@ -102,31 +114,42 @@ private class SharedPreferencesGeminiRunStatusStore(
         const val KEY_LAST_LABELED = "lastLabeled"
         const val KEY_LAST_QUEUE_EMPTY = "lastQueueEmpty"
         const val KEY_LAST_FAILED = "lastFailed"
+        const val KEY_LAST_FAILURE_KIND = "lastFailureKind"
+        const val KEY_LAST_MODEL = "lastModel"
     }
 }
 
 internal class GeminiAutoCategorizer internal constructor(
     private val db: FlowMoneyDatabase,
     private val readApiKey: suspend () -> String?,
-    private val requestCategories: suspend (String, List<GeminiCategorizationItem>) -> Map<Int, String>,
+    private val requestCategories: suspend (String, List<GeminiCategorizationItem>, String) -> Map<Int, String>,
     private val now: () -> Long = System::currentTimeMillis,
     private val status: GeminiRunStatusStore,
+    private val models: GeminiModelStore = GeminiModelStore.InMemory(),
+    private val onTransactionsChanged: suspend () -> Unit = {},
 ) {
     constructor(context: Context) : this(
         db = FlowMoneyDatabase.get(context),
         readApiKey = { withContext(Dispatchers.IO) { GeminiApiKeyStore(context.applicationContext).read() } },
         requestCategories = GeminiClient()::categorize,
         status = GeminiRunStatusStore(context),
+        models = GeminiModelStore(context),
+        onTransactionsChanged = { PennyWidgetProvider.refreshAll(context.applicationContext) },
     )
 
     suspend fun categorizeOneChunk(): Int {
-        val apiKey = readApiKey() ?: return 0
+        val (apiKey, modelId, generation) =
+            GeminiConfiguration.read { generation -> readApiKey()?.let { Triple(it, models.load().current.id, generation) } }
+                ?: return 0
         val at = now()
         val dao = db.transactionDao()
-        dao.reviewAutoCategorizedBacklog(GEMINI_BACKLOG_REVIEW_LIMIT, at)
+        val swept =
+            GeminiConfiguration.ifCurrent(generation) { dao.reviewAutoCategorizedBacklog(GEMINI_BACKLOG_REVIEW_LIMIT, at) }
+                ?: return 0
         val rows = dao.uncategorizedSyncedTransactions(GEMINI_CATEGORIZE_CHUNK_SIZE)
         if (rows.isEmpty()) {
-            status.recordSuccess(at, labeled = 0, queueEmpty = true)
+            GeminiConfiguration.ifCurrent(generation) { status.recordSuccess(at, labeled = 0, queueEmpty = true, modelId = modelId) }
+            if (swept > 0) notifyTransactionsChanged()
             return 0
         }
         val items =
@@ -142,23 +165,44 @@ internal class GeminiAutoCategorizer internal constructor(
                     categories = CategoryCatalog.categoriesFor(row.cents < 0),
                 )
             }
+        if (GeminiConfiguration.ifCurrent(generation) {} == null) {
+            if (swept > 0) notifyTransactionsChanged()
+            return 0
+        }
         val labeled =
             try {
-                val byRef = requestCategories(apiKey, items)
+                val byRef = requestCategories(apiKey, items, modelId)
                 val categoriesById =
                     buildMap {
                         for ((ref, category) in byRef) {
                             if (ref in 1..rows.size) put(rows[ref - 1].id, category)
                         }
                     }
-                dao.applyAutoCategories(categoriesById, at)
+                GeminiConfiguration.ifCurrent(generation) {
+                    dao.applyAutoCategories(categoriesById, at).also {
+                        status.recordSuccess(at, labeled = it, queueEmpty = false, modelId = modelId)
+                    }
+                } ?: 0
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
-                status.recordFailure(at)
+                GeminiConfiguration.ifCurrent(generation) {
+                    status.recordFailure(at, (failure as? GeminiException)?.failure, modelId)
+                }
+                if (swept > 0) notifyTransactionsChanged()
                 throw failure
             }
-        status.recordSuccess(at, labeled = labeled, queueEmpty = false)
+        if (swept > 0 || labeled > 0) notifyTransactionsChanged()
         return labeled
+    }
+
+    private suspend fun notifyTransactionsChanged() {
+        try {
+            onTransactionsChanged()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            // The labels are already committed; a later widget refresh can recover.
+        }
     }
 }

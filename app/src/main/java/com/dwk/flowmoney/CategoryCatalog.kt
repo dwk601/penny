@@ -1,7 +1,5 @@
 package com.dwk.flowmoney
 
-import java.util.Locale
-
 data class CategoryOption(
     val label: String,
     val usageCount: Int,
@@ -9,11 +7,6 @@ data class CategoryOption(
 ) {
     val isUsed: Boolean = usageCount > 0
 }
-
-data class CategoryPickerOptions(
-    val visible: List<CategoryOption>,
-    val hiddenCount: Int,
-)
 
 object CategoryCatalog {
     val expenseCategories = listOf(
@@ -78,25 +71,27 @@ object CategoryCatalog {
         isExpense: Boolean,
     ): List<CategoryOption> {
         val baseCategories = categoriesFor(isExpense)
-        val baseOrder = baseCategories
-            .mapIndexed { index, category -> category.normalizedCategoryKey() to index }
-            .toMap()
-        val labelsByKey = linkedMapOf<String, String>()
-        baseCategories.forEach { category -> labelsByKey[category.normalizedCategoryKey()] = category }
+        val baseOrder = baseCategories.withIndex().associate { (index, category) -> category to index }
+        val labels = LinkedHashSet(baseCategories)
 
-        val usageByKey = mutableMapOf<String, CategoryUsage>()
+        val usageByLabel = mutableMapOf<String, CategoryUsage>()
         transactions
             .asSequence()
             .filter { transaction -> if (isExpense) transaction.cents < 0 else transaction.cents > 0 }
             .forEach { transaction ->
-                val label = transaction.category.trim().ifBlank { "Other" }
-                val key = label.normalizedCategoryKey()
-                labelsByKey.putIfAbsent(key, label)
-                usageByKey.getOrPut(key) { CategoryUsage() }.record(transaction.occurredAtEpochMillis)
+                val label = transaction.storedCategoryLabel()
+                labels.add(label)
+                if (
+                    transaction.category.isNotBlank() &&
+                    transaction.effectiveFlowKind == FlowKind.NORMAL &&
+                    !transaction.isUnreviewed
+                ) {
+                    usageByLabel.getOrPut(label) { CategoryUsage() }.record(transaction.occurredAtEpochMillis)
+                }
             }
 
-        return labelsByKey.map { (key, label) ->
-            val usage = usageByKey[key]
+        return labels.map { label ->
+            val usage = usageByLabel[label]
             CategoryOption(
                 label = label,
                 usageCount = usage?.count ?: 0,
@@ -106,47 +101,8 @@ object CategoryCatalog {
             compareByDescending<CategoryOption> { it.isUsed }
                 .thenByDescending { it.usageCount }
                 .thenByDescending { it.lastUsedEpochMillis ?: Long.MIN_VALUE }
-                .thenBy { baseOrder[it.label.normalizedCategoryKey()] ?: Int.MAX_VALUE }
+                .thenBy { baseOrder[it.label] ?: Int.MAX_VALUE }
                 .thenBy { it.label },
-        )
-    }
-
-    fun pickerOptions(
-        transactions: List<Transaction>,
-        isExpense: Boolean,
-        selectedCategory: String,
-        expanded: Boolean,
-        collapsedLimit: Int = 8,
-    ): CategoryPickerOptions {
-        return pickerOptions(
-            ranked = rankedCategories(transactions = transactions, isExpense = isExpense),
-            selectedCategory = selectedCategory,
-            expanded = expanded,
-            collapsedLimit = collapsedLimit,
-        )
-    }
-
-    fun pickerOptions(
-        ranked: List<CategoryOption>,
-        selectedCategory: String,
-        expanded: Boolean,
-        collapsedLimit: Int = 8,
-    ): CategoryPickerOptions {
-        if (expanded || ranked.size <= collapsedLimit) {
-            return CategoryPickerOptions(visible = ranked, hiddenCount = 0)
-        }
-
-        val visible = ranked.take(collapsedLimit).toMutableList()
-        val selected = ranked.firstOrNull {
-            it.label.normalizedCategoryKey() == selectedCategory.normalizedCategoryKey()
-        }
-        if (selected != null && visible.none { it.label.normalizedCategoryKey() == selected.label.normalizedCategoryKey() }) {
-            visible[visible.lastIndex] = selected
-        }
-
-        return CategoryPickerOptions(
-            visible = visible,
-            hiddenCount = ranked.size - visible.size,
         )
     }
 
@@ -161,8 +117,4 @@ object CategoryCatalog {
             }
         }
     }
-}
-
-private fun String.normalizedCategoryKey(): String {
-    return trim().lowercase(Locale.US)
 }

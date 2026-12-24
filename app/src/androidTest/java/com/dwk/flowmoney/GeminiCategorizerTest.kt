@@ -129,7 +129,7 @@ class GeminiCategorizerTest {
 
     @Test
     fun parseCategoriesDropsInventedLabelsCrossFlowLabelsUnknownRefsAndOther() {
-        val items = listOf(item(ref = 1, isExpense = true), item(ref = 2, isExpense = true))
+        val items = (1..4).map { item(ref = it, isExpense = true) }
 
         val parsed =
             parseCategories(
@@ -138,28 +138,97 @@ class GeminiCategorizerTest {
                     {"items":[
                       {"ref":1,"category":"Spaceships"},
                       {"ref":2,"category":"Salary"},
-                      {"ref":3,"category":"Food"},
-                      {"ref":1,"category":"Other"}
+                      {"ref":9,"category":"Food"},
+                      {"ref":1,"category":"Food"},
+                      {"ref":3,"category":"Other"},
+                      {"ref":4,"category":"Coffee"}
                     ]}
                     """.trimIndent(),
                 ),
                 items,
             )
 
-        // An invented label, an income label on an expense row, an out-of-range ref, and "Other" are all dropped.
-        assertEquals(emptyMap<Int, String>(), parsed)
+        // A repeated ref, an income label on an expense row, an unknown ref, and "Other" are all dropped.
+        assertEquals(mapOf(4 to "Coffee"), parsed)
+        assertEquals(
+            emptyMap<Int, String>(),
+            parseCategories(response("""{"items":[{"ref":3,"category":"Other"}]}"""), items),
+        )
     }
 
     @Test
-    fun parseCategoriesReturnsEmptyForMalformedOrIncompleteResponses() {
+    fun parseCategoriesFailsOnMalformedBlockedOrTruncatedResponses() {
+        val items = listOf(item(ref = 1, isExpense = true))
+        val truncated =
+            JSONObject(response("""{"items":[{"ref":1,"category":"Groceries"}]}""")).apply {
+                getJSONArray("candidates").getJSONObject(0).put("finishReason", "MAX_TOKENS")
+            }
+        listOf(
+            "not json at all",
+            "",
+            """{"promptFeedback":{"blockReason":"SAFETY"}}""",
+            """{"candidates":[]}""",
+            response("{\"items\":\"nope\"}"),
+            response("still not json"),
+            response("""{"items":[]}"""),
+            response("""{"items":[{"ref":1.5,"category":"Groceries"}]}"""),
+            response("""{"items":[{"ref":1.0,"category":"Groceries"}]}"""),
+            response("""{"items":[{"ref":"1","category":"Groceries"}]}"""),
+            response("""{"items":[{"ref":1,"category":7}]}"""),
+            response("""{"items":[{"ref":2,"category":"Groceries"}]}"""),
+            response("""{"items":[{"ref":1,"category":"Spaceships"}]}"""),
+            response("""{"items":[{"ref":1,"category":"Groceries"},{"ref":1,"category":"Food"}]}"""),
+            """{"candidates":[{"content":{"parts":[{"text":{"items":[{"ref":1,"category":"Groceries"}]}}]}}]}""",
+            """{"candidates":[{"content":{"parts":[{"text":null},{"text":"{\"items\":[{\"ref\":1,\"category\":\"Food\"}]}"}]}}]}""",
+            truncated.toString(),
+            "[".repeat(100_000),
+            """{"candidates":""" + "[".repeat(100_000),
+            response("""{"items":""" + "[".repeat(100_000)),
+        ).forEach { body ->
+            val failure = assertThrows(body, GeminiException::class.java) { parseCategories(body, items) }
+            assertEquals(body, GeminiFailure.BAD_RESPONSE, failure.failure)
+        }
+    }
+
+    @Test
+    fun deeplyNestedAnswersFailLikeAnyOtherUnusableAnswer() {
+        fun failure(
+            status: Int,
+            body: String,
+            call: suspend (GeminiClient) -> Unit,
+        ): GeminiFailure =
+            assertThrows(GeminiException::class.java) {
+                runBlocking { call(GeminiClient { url -> FakeConnection(url, status, body) }) }
+            }.failure
+        val nested = """{"models":""" + "[".repeat(100_000)
+
+        assertEquals(GeminiFailure.BAD_RESPONSE, failure(200, nested) { it.listModels(API_KEY) })
+        assertEquals(GeminiFailure.BAD_RESPONSE, failure(200, nested) { it.probe(API_KEY, "gemini-3.8-flash") })
+        assertEquals(GeminiFailure.UNSUPPORTED, failure(400, "[".repeat(50_000)) { it.listModels(API_KEY) })
+    }
+
+    @Test
+    fun theDefaultModelSendsTheSameBytesAsVersion118() {
+        val items = listOf(item(ref = 1, isExpense = true).copy(categories = listOf("Groceries", "Other")))
+        val expected =
+            """{"contents":[{"parts":[{"text":"you are labelling US bank\/credit-card statement lines; the description often carries a store number and CITY STATE; choose exactly one label from the provided list for each item; do not invent labels.\n{\"items\":[{\"ref\":1,\"merchant\":\"TRADER JOES #123\",\"description\":\"TRADER JOES #123 PORTLAND OR\",\"amountDollars\":\"-31.11\",\"accountName\":\"Checking\",\"city\":\"PORTLAND\",\"state\":\"OR\",\"categories\":[\"Groceries\",\"Other\"]}]}"}]}],"generationConfig":{"temperature":0,"responseMimeType":"application\/json","responseSchema":{"type":"OBJECT","properties":{"items":{"type":"ARRAY","items":{"type":"OBJECT","properties":{"ref":{"type":"INTEGER"},"category":{"type":"STRING"}},"required":["ref","category"]}}},"required":["items"]}}}"""
+
+        assertEquals(expected, buildRequestBody(items))
+    }
+
+    @Test
+    fun otherModelsSendTheDocumentedResponseFormatAndLimitHighThinking() {
         val items = listOf(item(ref = 1, isExpense = true))
 
-        assertEquals(emptyMap<Int, String>(), parseCategories("not json at all", items))
-        assertEquals(emptyMap<Int, String>(), parseCategories("", items))
-        assertEquals(emptyMap<Int, String>(), parseCategories("""{"promptFeedback":{"blockReason":"SAFETY"}}""", items))
-        assertEquals(emptyMap<Int, String>(), parseCategories("""{"candidates":[]}""", items))
-        assertEquals(emptyMap<Int, String>(), parseCategories(response("{\"items\":\"nope\"}"), items))
-        assertEquals(emptyMap<Int, String>(), parseCategories(response("still not json"), items))
+        val other = JSONObject(buildRequestBody(items, "gemini-3.8-flash")).getJSONObject("generationConfig")
+        val newer = JSONObject(buildRequestBody(items, "gemini-4-neon")).getJSONObject("generationConfig")
+
+        val format = other.getJSONObject("responseFormat").getJSONObject("text")
+        assertEquals("APPLICATION_JSON", format.getString("mimeType"))
+        assertEquals("object", format.getJSONObject("schema").getString("type"))
+        listOf("temperature", "responseMimeType", "responseSchema", "maxOutputTokens", "thinkingConfig")
+            .forEach { assertFalse(it, other.has(it)) }
+        assertEquals("low", newer.getJSONObject("thinkingConfig").getString("thinkingLevel"))
     }
 
     @Test
@@ -209,6 +278,7 @@ class GeminiCategorizerTest {
         val captured = checkNotNull(connection)
         assertNotNull(failure.message)
         assertFalse(checkNotNull(failure.message).contains(API_KEY))
+        assertEquals(GeminiFailure.QUOTA, (failure as GeminiException).failure)
         assertFalse(captured.bodyWasRead)
         assertTrue(captured.disconnected)
     }

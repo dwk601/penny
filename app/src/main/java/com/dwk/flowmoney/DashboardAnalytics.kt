@@ -17,11 +17,24 @@ enum class ChartRangeMode(
     HalfYear("6 months", 6),
 }
 
+/** The local date and time zone that figures and labels are computed for. */
+data class ReportingDay(
+    val today: LocalDate,
+    val zone: ZoneId,
+) {
+    companion object {
+        fun now(): ReportingDay = ZoneId.systemDefault().let { ReportingDay(LocalDate.now(it), it) }
+    }
+}
+
 data class DashboardDateRange(
     val startInclusive: LocalDate,
     val endExclusive: LocalDate,
     val label: String,
-)
+) {
+    /** "Jul 1–23", or "May 1 – Jul 31" across months. */
+    val daysLabel: String get() = daysLabel(startInclusive, endExclusive.minusDays(1))
+}
 
 /**
  * Selected-range reporting totals.
@@ -53,16 +66,27 @@ data class SpendBucket(
     val cents: Long,
 )
 
+/** Reporting identity of a category; [Uncategorized] never collides with a stored label. */
+sealed interface CategoryKey {
+    val label: String
+
+    data class Named(override val label: String) : CategoryKey
+
+    data object Uncategorized : CategoryKey {
+        override val label = "Uncategorized"
+    }
+}
+
 data class CategoryTotal(
-    val category: String,
+    val category: CategoryKey,
     val cents: Long,
 )
 
 /**
  * Optional correction workload for selected-range, unreviewed normal expenses.
  *
- * These transactions are already included in dashboard spending and grouped under Other in
- * category totals; review is not required for reporting. [transactionCount] counts negative
+ * These transactions are already included in dashboard spending and grouped under
+ * [CategoryKey.Uncategorized] in category totals; review is not required for reporting. [transactionCount] counts negative
  * transactions where [Transaction.isUnreviewed] is true and [Transaction.effectiveFlowKind] is
  * [FlowKind.NORMAL]. [spentCents] is their positive spending total. Income, zero-value
  * transactions, and effective transfers do not contribute to either value.
@@ -97,6 +121,41 @@ object DashboardAnalytics {
                 )
             }
         }
+
+    /** The days of [month] that count: through today in the current month, every day of any other. */
+    fun monthRange(
+        month: YearMonth,
+        today: LocalDate,
+    ): DashboardDateRange =
+        DashboardDateRange(
+            startInclusive = month.atDay(1),
+            endExclusive = if (month == YearMonth.from(today)) today.plusDays(1) else month.plusMonths(1).atDay(1),
+            label = monthLabel(month, today),
+        )
+
+    /** What [monthRange] is compared with: the same elapsed days of the month before, or all of it. */
+    fun comparedRange(
+        month: YearMonth,
+        today: LocalDate,
+    ): DashboardDateRange {
+        val previous = month.minusMonths(1)
+        val length = previous.lengthOfMonth()
+        val current = month == YearMonth.from(today)
+        val first = previous.atDay(1)
+        val last = previous.atDay(if (current) minOf(today.dayOfMonth, length) else length)
+        val label = if (current) daysLabel(first, last) + yearLabel(previous, today) else monthLabel(previous, today)
+        return DashboardDateRange(first, last.plusDays(1), label)
+    }
+
+    private fun monthLabel(
+        month: YearMonth,
+        today: LocalDate,
+    ): String = month.month.displayName() + yearLabel(month, today)
+
+    private fun yearLabel(
+        month: YearMonth,
+        today: LocalDate,
+    ): String = if (month.year == today.year) "" else " ${month.year}"
 
     fun metrics(transactions: List<Transaction>): DashboardMetrics {
         var spent = 0L
@@ -154,15 +213,9 @@ object DashboardAnalytics {
                 dailySpending.chunked(7).map { chunk ->
                     val start = chunk.first().date
                     val endInclusive = chunk.last().date
-                    val label =
-                        if (chunk.size == 1) {
-                            start.format(MonthDayLabelFormatter)
-                        } else {
-                            "${start.format(MonthDayLabelFormatter)}–${endInclusive.dayOfMonth}"
-                        }
                     SpendBucket(
                         key = start.toString(),
-                        label = label,
+                        label = daysLabel(start, endInclusive),
                         startInclusive = start,
                         endExclusive = minOf(endInclusive.plusDays(1), range.endExclusive),
                         cents = chunk.sumOf { it.cents },
@@ -183,18 +236,14 @@ object DashboardAnalytics {
             }
         }
 
-        return generateSequence(range.startInclusive) { date ->
-            date.plusDays(1).takeIf { it.isBefore(range.endExclusive) }
-        }.map { date ->
-            DailySpend(date = date, cents = spendingByDay[date] ?: 0L)
-        }.toList()
+        return range.dates().map { date -> DailySpend(date = date, cents = spendingByDay[date] ?: 0L) }
     }
 
     fun categoryTotals(
         transactions: List<Transaction>,
         limit: Int = 4,
     ): List<CategoryTotal> {
-        val totals = mutableMapOf<String, Long>()
+        val totals = mutableMapOf<CategoryKey, Long>()
         transactions.forEach { transaction ->
             transaction.reportingSpendingCategory()?.let { category ->
                 totals[category] = (totals[category] ?: 0L) - transaction.cents.toLong()
@@ -227,9 +276,34 @@ object DashboardAnalytics {
 
 }
 
-internal fun Transaction.reportingSpendingCategory(): String? {
+internal fun Transaction.reportingSpendingCategory(): CategoryKey? {
     if (effectiveFlowKind != FlowKind.NORMAL || cents >= 0) return null
-    return if (isUnreviewed) "Other" else category.trim().ifBlank { "Other" }
+    return if (isUnreviewed) CategoryKey.Uncategorized else CategoryKey.Named(storedCategoryLabel())
+}
+
+internal fun Transaction.storedCategoryLabel(): String = category.toCategoryLabel()
+
+/** The one label used by totals, filters and limits. Case and spelling stay distinct. */
+internal fun String.toCategoryLabel(): String = trim().ifEmpty { "Other" }
+
+/** The instants from the start of [startInclusive] to the start of [endExclusive]. */
+internal fun epochMillisBetween(
+    startInclusive: LocalDate,
+    endExclusive: LocalDate,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): LongRange =
+    startInclusive.atStartOfDay(zoneId).toInstant().toEpochMilli() until
+        endExclusive.atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+internal fun DashboardDateRange.dates(): List<LocalDate> =
+    generateSequence(startInclusive) { date -> date.plusDays(1).takeIf { it < endExclusive } }.toList()
+
+internal fun List<Transaction>.within(
+    range: DashboardDateRange,
+    zoneId: ZoneId,
+): List<Transaction> {
+    val instants = epochMillisBetween(range.startInclusive, range.endExclusive, zoneId)
+    return filter { it.occurredAtEpochMillis in instants }
 }
 
 internal fun Transaction.localDate(zoneId: ZoneId = ZoneId.systemDefault()): LocalDate =
@@ -240,5 +314,17 @@ internal fun Transaction.localDate(zoneId: ZoneId = ZoneId.systemDefault()): Loc
 
 private val WeekBucketLabelFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.US)
 private val MonthDayLabelFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+
+private fun daysLabel(
+    first: LocalDate,
+    last: LocalDate,
+): String {
+    val start = first.format(MonthDayLabelFormatter)
+    return when {
+        first == last -> start
+        YearMonth.from(first) == YearMonth.from(last) -> "$start–${last.dayOfMonth}"
+        else -> "$start – ${last.format(MonthDayLabelFormatter)}"
+    }
+}
 
 private fun java.time.Month.displayName(): String = getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)

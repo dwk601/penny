@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -17,35 +19,44 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicLong
 
 data class MainUiState(
     val isLoading: Boolean = true,
+    val day: ReportingDay = ReportingDay.now(),
     val sortedTransactions: List<Transaction> = emptyList(),
     val rangeTransactions: List<Transaction> = emptyList(),
     val metrics: DashboardMetrics = DashboardMetrics(spentCents = 0, incomeCents = 0, transactionCount = 0),
-    val dateRange: DashboardDateRange = DashboardAnalytics.rangeFor(ChartRangeMode.Week, YearMonth.now()),
+    val dateRange: DashboardDateRange = DashboardAnalytics.rangeFor(ChartRangeMode.Week, YearMonth.from(day.today), day.today),
     val chartRangeMode: ChartRangeMode = ChartRangeMode.Week,
-    val selectedMonth: YearMonth = YearMonth.now(),
-    val availableMonths: List<YearMonth> = listOf(YearMonth.now()),
+    val selectedMonth: YearMonth = YearMonth.from(day.today),
+    val availableMonths: List<YearMonth> = listOf(YearMonth.from(day.today)),
     val dailySpending: List<DailySpend> = emptyList(),
-    val categoryTotals: List<CategoryTotal> = emptyList(),
+    /** Spending by category over [dateRange], largest first. */
+    val rangeCategories: List<CategoryTotal> = DashboardAnalytics.categoryTotals(rangeTransactions, limit = Int.MAX_VALUE),
     val suggestionHistory: TransactionSuggestionHistory = TransactionSuggestionHistory.Empty,
-    val overview: OverviewSnapshot = ReportingIndex(sortedTransactions).overview(selectedMonth, LocalDate.now()),
+    val overview: OverviewSnapshot = ReportingIndex(sortedTransactions, day.zone).overview(selectedMonth, day.today),
+    val budget: BudgetSnapshot =
+        BudgetAnalytics.snapshot(emptyList(), sortedTransactions, sortedTransactions.lastOrNull()?.occurredAtEpochMillis, day.today, day.zone),
     val simpleFin: SimpleFinUiState = SimpleFinUiState(),
     /** UI contract: optional correction workload already included in selected-range reporting. */
     val pendingReviewSummary: UnreviewedSpendingSummary = UnreviewedSpendingSummary(spentCents = 0, transactionCount = 0),
@@ -72,6 +83,8 @@ data class PendingRangeResetState(
     val zoneId: ZoneId,
     val count: TransactionRangeCount,
     val status: PendingRangeResetStatus,
+    /** Reset items that Undo left alone because newer ones had taken their place. */
+    val keptNewerCount: Long = 0,
 )
 
 enum class PendingRangeResetRestoreResult {
@@ -93,6 +106,8 @@ class MainViewModel(
     private val simpleFinAccounts: Flow<List<SimpleFinAccountEntity>>,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val budgetDao: BudgetDao? = null,
+    private val refreshWidgets: suspend () -> Unit = {},
 ) : ViewModel() {
     private val initializationReady = MutableStateFlow(false)
     private val initializationErrors = Channel<String>(Channel.BUFFERED)
@@ -103,7 +118,23 @@ class MainViewModel(
     private val nextRangeResetId = AtomicLong()
     private val mutablePendingRangeReset = MutableStateFlow<PendingRangeResetState?>(null)
     private var pendingRangeResetRecord: PendingRangeResetRecord? = null
-    private val selectedMonth = MutableStateFlow(YearMonth.now())
+    /** Null follows the current month across date changes. */
+    private val selectedMonth = MutableStateFlow<YearMonth?>(null)
+    private val dateRefresh = MutableStateFlow(0)
+    /** The only undoable change per budget target; guarded by [mutationMutex]. */
+    private val latestLimitChanges = mutableMapOf<String, BudgetUndoToken>()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val calendar =
+        dateRefresh
+            .transformLatest {
+                while (true) {
+                    val now = ZonedDateTime.now()
+                    emit(ReportingDay(now.toLocalDate(), now.zone))
+                    val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                    delay(Duration.between(now, midnight).toMillis() + 1)
+                }
+            }.distinctUntilChanged()
     private val pendingConnectionRecovery =
         viewModelScope.async(ioDispatcher) {
             simpleFinRepository.recoverPendingConnection()
@@ -117,28 +148,53 @@ class MainViewModel(
                     index = ReportingIndex(transactions),
                 )
             }.flowOn(defaultDispatcher)
-    private val dashboardState =
-        combine(transactionSnapshots, chartRangeMode, selectedMonth) { snapshot, mode, requestedMonth ->
-            val today = LocalDate.now()
-            val sorted = snapshot.sortedTransactions
-            val index = snapshot.index.takeIf { it.zone == ZoneId.systemDefault() } ?: ReportingIndex(sorted)
+    private val datedSnapshots =
+        combine(transactionSnapshots, calendar) { snapshot, day ->
+            if (snapshot.index.zone == day.zone) {
+                snapshot to day
+            } else {
+                snapshot.copy(index = ReportingIndex(snapshot.sortedTransactions, day.zone)) to day
+            }
+        }
+    private val budgetedSnapshots =
+        combine(datedSnapshots, budgetDao?.observeLimits() ?: flowOf(emptyList())) { (snapshot, day), limits ->
+            BudgetedSnapshot(
+                transactions = snapshot,
+                day = day,
+                budget =
+                    BudgetAnalytics.snapshot(
+                        limits = limits,
+                        transactions = snapshot.index.range(BudgetAnalytics.dateRange(day.today)),
+                        earliestEpochMillis = snapshot.sortedTransactions.lastOrNull()?.occurredAtEpochMillis,
+                        today = day.today,
+                        zoneId = day.zone,
+                    ),
+            )
+        }
+    private val financialState =
+        combine(budgetedSnapshots, chartRangeMode, selectedMonth) { (snapshot, day, budget), mode, requestedMonth ->
+            val today = day.today
+            val index = snapshot.index
             val availableMonths = index.availableMonths(today)
-            val month = requestedMonth.takeIf { it in availableMonths } ?: availableMonths.first()
+            val wantedMonth = requestedMonth ?: YearMonth.from(today)
+            val month = wantedMonth.takeIf { it in availableMonths } ?: availableMonths.first()
             val range = DashboardAnalytics.rangeFor(mode = mode, selectedMonth = month, today = today)
             val ranged = index.range(range)
-            DashboardUiState(
-                sortedTransactions = sorted,
+            MainUiState(
+                isLoading = false,
+                day = day,
+                sortedTransactions = snapshot.sortedTransactions,
                 rangeTransactions = ranged,
                 metrics = DashboardAnalytics.metrics(ranged),
                 dateRange = range,
                 chartRangeMode = mode,
                 selectedMonth = month,
                 availableMonths = availableMonths,
-                dailySpending = DashboardAnalytics.dailySpending(ranged, range),
-                categoryTotals = DashboardAnalytics.categoryTotals(ranged, limit = Int.MAX_VALUE),
-                pendingReviewSummary = DashboardAnalytics.unreviewedSpendingSummary(ranged),
+                dailySpending = DashboardAnalytics.dailySpending(ranged, range, day.zone),
                 suggestionHistory = snapshot.suggestionHistory,
                 overview = index.overview(month, today),
+                budget = budget,
+                pendingReviewSummary = DashboardAnalytics.unreviewedSpendingSummary(ranged),
             )
         }.flowOn(defaultDispatcher)
     private val simpleFinState =
@@ -166,23 +222,8 @@ class MainViewModel(
         flow {
             initializationReady.first { it }
             emitAll(
-                combine(dashboardState, simpleFinState) { dashboard, simpleFin ->
-                    MainUiState(
-                        isLoading = false,
-                        sortedTransactions = dashboard.sortedTransactions,
-                        rangeTransactions = dashboard.rangeTransactions,
-                        metrics = dashboard.metrics,
-                        dateRange = dashboard.dateRange,
-                        chartRangeMode = dashboard.chartRangeMode,
-                        selectedMonth = dashboard.selectedMonth,
-                        availableMonths = dashboard.availableMonths,
-                        dailySpending = dashboard.dailySpending,
-                        categoryTotals = dashboard.categoryTotals,
-                        suggestionHistory = dashboard.suggestionHistory,
-                        overview = dashboard.overview,
-                        pendingReviewSummary = dashboard.pendingReviewSummary,
-                        simpleFin = simpleFin,
-                    )
+                combine(financialState, simpleFinState) { financial, simpleFin ->
+                    financial.copy(simpleFin = simpleFin)
                 },
             )
         }.flowOn(defaultDispatcher)
@@ -202,19 +243,42 @@ class MainViewModel(
     }
 
     fun setSelectedMonth(month: YearMonth) {
-        selectedMonth.value = month
+        selectedMonth.value = month.takeIf { it != YearMonth.now() }
+    }
+
+    /** Call when the app becomes visible and when the clock, date or time zone changes. */
+    fun refreshDate() {
+        dateRefresh.value++
+    }
+
+    suspend fun setLimit(
+        target: BudgetTarget,
+        limitCents: Long,
+    ): BudgetUndoToken = writeLimit(target, limitCents)
+
+    suspend fun removeLimit(target: BudgetTarget): BudgetUndoToken = writeLimit(target, null)
+
+    /** Throws [IllegalStateException] unless [token] is this ViewModel's latest change to its limit. */
+    suspend fun undoLimit(token: BudgetUndoToken) {
+        changeBudget {
+            check(latestLimitChanges[token.target.category] === token) { "Budget limit changed since it was saved" }
+            restoreLimit(token)
+            latestLimitChanges.remove(token.target.category)
+        }
     }
 
     suspend fun upsert(transaction: Transaction) {
         mutateTransactions { repository.upsert(transaction) }
     }
 
-    suspend fun delete(id: String) {
-        mutateTransactions { repository.delete(id) }
+    suspend fun saveEdit(edit: TransactionEdit) {
+        mutateTransactions { repository.saveEdit(edit) }
     }
 
-    suspend fun restoreDeletedTransaction(transaction: Transaction) {
-        mutateTransactions { repository.restoreDeletedTransaction(transaction) }
+    suspend fun delete(id: String): DeletedTransaction? = mutateTransactions { repository.delete(id) }
+
+    suspend fun restoreDeletedTransaction(deleted: DeletedTransaction) {
+        mutateTransactions { repository.restoreDeletedTransaction(deleted) }
     }
 
     suspend fun getUnreviewedTransactions(): List<Transaction> = repository.getUnreviewedTransactions()
@@ -225,6 +289,10 @@ class MainViewModel(
     ): ReviewUndoToken = mutateTransactions { repository.categorizeAndReview(ids, category) }
 
     suspend fun acceptAsOther(ids: List<String>): ReviewUndoToken = mutateTransactions { repository.acceptAsOther(ids) }
+
+    /** Throws [SuggestionsChangedException] and applies nothing if any row no longer fits its suggestion. */
+    suspend fun acceptSuggestions(suggestionsById: Map<String, SeenSuggestion>): ReviewUndoToken =
+        mutateTransactions { repository.acceptSuggestions(suggestionsById) }
 
     suspend fun restoreReview(token: ReviewUndoToken) {
         mutateTransactions { repository.restoreReview(token) }
@@ -239,16 +307,16 @@ class MainViewModel(
         originatingTransactionId: String,
         category: String,
         merchantOverride: String?,
-        overwriteConflict: Boolean = false,
-        editorTransaction: Transaction? = null,
+        confirmedRule: MerchantRuleEntity? = null,
+        edit: TransactionEdit? = null,
     ): MerchantRuleSaveResult =
         mutateTransactions {
             repository.saveAndApplyMerchantRule(
                 originatingTransactionId = originatingTransactionId,
                 category = category,
                 merchantOverride = merchantOverride,
-                overwriteConflict = overwriteConflict,
-                editorTransaction = editorTransaction,
+                confirmedRule = confirmedRule,
+                edit = edit,
             )
         }
 
@@ -360,13 +428,15 @@ class MainViewModel(
                         viewModelScope
                             .async(ioDispatcher, start = CoroutineStart.LAZY) {
                                 try {
-                                    check(repository.restoreRange(record.snapshot) == record.snapshot.count) {
-                                        "Range restore count did not match its snapshot"
-                                    }
+                                    val restored = repository.restoreRange(record.snapshot)
                                     synchronized(pendingRangeResetLock) {
                                         pendingRangeResetRecord
                                             ?.takeIf { it === record }
-                                            ?.let { updatePendingRangeResetStatusLocked(it, PendingRangeResetStatus.Restored) }
+                                            ?.let {
+                                                it.state =
+                                                    it.state.copy(keptNewerCount = record.snapshot.affectedCount - restored.affectedCount)
+                                                updatePendingRangeResetStatusLocked(it, PendingRangeResetStatus.Restored)
+                                            }
                                     }
                                     PendingRangeResetRestoreResult.Restored
                                 } catch (cancelled: CancellationException) {
@@ -535,6 +605,27 @@ class MainViewModel(
         }
     }
 
+    private suspend fun writeLimit(
+        target: BudgetTarget,
+        limitCents: Long?,
+    ): BudgetUndoToken =
+        changeBudget { changeLimit(target, limitCents).also { latestLimitChanges[target.category] = it } }
+
+    private suspend fun <T> changeBudget(block: suspend BudgetDao.() -> T): T {
+        val dao = checkNotNull(budgetDao) { "Budgets are not available" }
+        return mutateTransactions {
+            withContext(NonCancellable) {
+                val result = dao.block()
+                try {
+                    refreshWidgets()
+                } catch (_: Exception) {
+                    // The limit is already committed; a later widget update retries.
+                }
+                result
+            }
+        }
+    }
+
     private suspend fun <T> mutateTransactions(block: suspend () -> T): T {
         if (!mutationMutex.tryLock()) throw TransactionMutationBusyException()
         mutableMutationBusy.value = true
@@ -558,11 +649,19 @@ class MainViewModel(
         private val repository: TransactionGateway,
         private val simpleFinRepository: SimpleFinSyncRepository,
         private val simpleFinAccounts: Flow<List<SimpleFinAccountEntity>>,
+        private val budgetDao: BudgetDao? = null,
+        private val refreshWidgets: suspend () -> Unit = {},
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(MainViewModel::class.java)) {
-                return MainViewModel(repository, simpleFinRepository, simpleFinAccounts) as T
+                return MainViewModel(
+                    repository,
+                    simpleFinRepository,
+                    simpleFinAccounts,
+                    budgetDao = budgetDao,
+                    refreshWidgets = refreshWidgets,
+                ) as T
             }
             error("Unknown ViewModel: ${modelClass.name}")
         }
@@ -584,17 +683,8 @@ private data class TransactionSnapshot(
     val suggestionHistory: TransactionSuggestionHistory,
 )
 
-private data class DashboardUiState(
-    val overview: OverviewSnapshot,
-    val sortedTransactions: List<Transaction>,
-    val rangeTransactions: List<Transaction>,
-    val metrics: DashboardMetrics,
-    val dateRange: DashboardDateRange,
-    val chartRangeMode: ChartRangeMode,
-    val selectedMonth: YearMonth,
-    val availableMonths: List<YearMonth>,
-    val dailySpending: List<DailySpend>,
-    val categoryTotals: List<CategoryTotal>,
-    val pendingReviewSummary: UnreviewedSpendingSummary,
-    val suggestionHistory: TransactionSuggestionHistory,
+private data class BudgetedSnapshot(
+    val transactions: TransactionSnapshot,
+    val day: ReportingDay,
+    val budget: BudgetSnapshot,
 )

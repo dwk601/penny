@@ -20,13 +20,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -51,57 +53,61 @@ class InsightsUiTest {
 
         composeRule.onNodeWithTag("app_loading_state").assertIsDisplayed()
         composeRule.onNodeWithText("Loading your spending").assertIsDisplayed()
-        composeRule.onNodeWithText("No spending in this range").assertDoesNotExist()
         composeRule.onNodeWithTag("spending_timeline_chart").assertDoesNotExist()
     }
 
     @Test
-    fun historicalRangeIsShownOnceWithoutClaimingThisMonth() {
+    fun historicalMonthIsNamedWithoutClaimingThisMonth() {
         setScreen(uiState = reportingState())
 
-        composeRule.onNodeWithText("Spent").assertIsDisplayed()
-        composeRule.onNodeWithText("Spent this month").assertDoesNotExist()
-        composeRule.onNodeWithText("Spent this week").assertDoesNotExist()
-        composeRule.onAllNodesWithText("July 2026", substring = true).assertCountEquals(1)
-        composeRule.onNodeWithTag("insights_total_caption").assertIsDisplayed()
+        composeRule.onNodeWithText("Spent in July").assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_total_amount").assertContentDescriptionEquals("\$17.50")
+        composeRule.onNodeWithText("No earlier month to compare").assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_comparison_bars").assertDoesNotExist()
     }
 
     @Test
-    fun zeroInsightsShowAddActionInsteadOfCharts() {
+    fun monthComparisonSetsSpendingIncomeAndNetAgainstTheWholePriorMonth() {
+        val rows =
+            listOf(
+                transaction("now", DAY, -1_250),
+                transaction("pay", DAY, 5_000),
+                transaction("before", DAY.minusMonths(1), -2_000),
+            )
+        setScreen(uiState = MainUiState(isLoading = false, day = REPORTING_DAY, sortedTransactions = rows, selectedMonth = YearMonth.of(2026, 7)))
+
+        composeRule.onNodeWithText("\$7.50 less than June").assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_comparison_bars").assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_income").assert(hasText("\$50.00"))
+        composeRule.onNodeWithTag("insights_net").assert(hasText("+\$37.50"))
+    }
+
+    @Test
+    fun emptyMonthShowsAddActionInsteadOfFigures() {
         var addCount = 0
         setScreen(
-            uiState =
-                MainUiState(
-                    isLoading = false,
-                    dailySpending = listOf(DailySpend(DAY, 0)),
-                    dateRange = RANGE,
-                ),
+            uiState = MainUiState(isLoading = false, day = REPORTING_DAY, selectedMonth = YearMonth.of(2026, 7)),
             onAddTransaction = { addCount++ },
         )
 
-        composeRule.onNodeWithText("No spending in this range").assertIsDisplayed()
+        composeRule.onNodeWithText("No data for July").assertIsDisplayed()
         composeRule.onNodeWithTag("insights_empty_add").performClick()
         composeRule.onNodeWithTag("spending_timeline_chart").assertDoesNotExist()
-        composeRule.onNodeWithTag("category_breakdown_chart").assertDoesNotExist()
-        composeRule.onNodeWithText("Peak \$0.01").assertDoesNotExist()
+        composeRule.onNodeWithTag("insights_total_amount").assertDoesNotExist()
         assertEquals(1, addCount)
     }
 
     @Test
-    fun optionalCorrectionsShowIncludedSpendAndLinkToReview() {
+    fun uncategorizedSpendingInTheRangeLinksToReview() {
         var reviewClicks = 0
         setScreen(
-            uiState =
-                MainUiState(
-                    isLoading = false,
-                    pendingReviewSummary = UnreviewedSpendingSummary(spentCents = 1_250, transactionCount = 2),
-                    dateRange = RANGE,
-                ),
+            uiState = reportingState().copy(pendingReviewSummary = UnreviewedSpendingSummary(spentCents = 1_250, transactionCount = 2)),
             onReview = { reviewClicks++ },
         )
 
-        composeRule.onAllNodesWithText("2 optional corrections · \$12.50 · included under Other").assertCountEquals(1)
-        composeRule.onNodeWithTag("insights_pending_review_note").assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insights_pending_review_action"))
+        composeRule.onNodeWithText("\$12.50 has no category").assertIsDisplayed()
+        composeRule.onNodeWithText("2 in this range, counted as Uncategorized.").assertIsDisplayed()
         composeRule.onNodeWithTag("insights_pending_review_action").performClick()
         composeRule.runOnIdle { assertEquals(1, reviewClicks) }
     }
@@ -114,8 +120,8 @@ class InsightsUiTest {
             val scope = rememberCoroutineScope()
             show = { scope.launch { host.showSnackbar("Deleted", actionLabel = "Undo", duration = SnackbarDuration.Indefinite) } }
             FlowMoneyTheme {
-                AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Insights, snackbarHostState = host, onTabSelected = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize()) { padding ->
-                    FlowMoneyScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize().padding(padding))
+                AdaptiveFlowMoneyShell(selectedTab = DashboardTab.Insights, snackbarHostState = host, onTabSelected = {}, onAddTransaction = {}, modifier = Modifier.fillMaxSize()) { padding ->
+                    TabScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {}, modifier = Modifier.fillMaxSize().padding(padding))
                 }
             }
         }
@@ -126,88 +132,95 @@ class InsightsUiTest {
         assertTrue("last action $action covered by snackbar $snack", action.bottom <= snack.top + 1f)
     }
 
-    @Test fun singularOptionalCorrectionIsOneCompleteNote() {
-        setScreen(uiState = MainUiState(isLoading = false, pendingReviewSummary = UnreviewedSpendingSummary(1_250, 1), dateRange = RANGE))
-        composeRule.onAllNodesWithText("1 optional correction · \$12.50 · included under Other").assertCountEquals(1)
-    }
-
-    @Test fun categoryAndBucketOnlyHeadingsAreExact() {
-        setScreen(uiState = populatedState())
-        composeRule.onNodeWithTag("insight_category_food").performClick()
-        composeRule.onNodeWithText("Food spending").assertIsDisplayed()
-        composeRule.onNodeWithTag("insight_category_food").performClick()
-        composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
-        composeRule.onNodeWithText("Jul 8–14").assertIsDisplayed()
-    }
-
-    @Test fun allCategoriesReconcileExpandDrillDownAndReset() {
-        val time = DAY.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    @Test fun everyCategoryReconcilesAndOpensItsDetail() {
         val categories = listOf("Food", "Housing", "Travel", "Other", "Bills", "Coffee")
-        val rows = categories.mapIndexed { index, category ->
-            Transaction("cat-$index", time, "Merchant $index", category, "", -(600 - index * 100), source = if (index == 3 || index == 5) "simplefin" else "manual",
-                transactedAtEpochMillis = if (index == 5) time - 2 * 86_400_000L else null,
-                reviewedAtEpochMillis = if (index == 5) 1L else null,
-                recurringInterval = if (index == 5) RecurrenceInterval.Monthly else null)
-        } +
-            Transaction("transfer", time, "Transfer", "Food", "", -9000, flowKind = FlowKind.TRANSFER)
-        val totals = DashboardAnalytics.categoryTotals(rows, limit = Int.MAX_VALUE)
-        assertEquals(2100L, totals.sumOf { it.cents })
-        var state by mutableStateOf(populatedState().copy(sortedTransactions = rows, rangeTransactions = rows, categoryTotals = totals, metrics = DashboardMetrics(2100, 0, rows.size), dailySpending = monthDailySpending(DAY to 2100L)))
+        val rows =
+            categories.mapIndexed { index, category -> transaction("cat-$index", DAY, -(600 - index * 100), category) } +
+                transaction("unreviewed", DAY, -50, "Food").copy(source = "simplefin") +
+                transaction("transfer", DAY, -9000, "Food").copy(flowKind = FlowKind.TRANSFER)
+        var opened: Triple<CategoryKey, YearMonth, ChartRangeMode?>? = null
+        setScreen(
+            uiState = MainUiState(isLoading = false, day = REPORTING_DAY, sortedTransactions = rows, selectedMonth = YearMonth.of(2026, 7)),
+            onOpenCategory = { key, month, range -> opened = Triple(key, month, range) },
+        )
+
+        composeRule.onNodeWithTag("insights_total_amount").assertContentDescriptionEquals("\$21.50")
+        composeRule.onNodeWithText("Transfers are not counted as spending or income.").assertExists()
+        val amounts = categories.mapIndexed { index, category -> category.lowercase() to "\$${6 - index}.00" } + ("uncategorized" to "\$0.50")
+        val edges = amounts.map { (tag, amount) ->
+            composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_category_$tag"))
+            composeRule.onNode(hasText(amount) and hasAnyAncestor(hasTestTag("insight_category_$tag")), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot.right
+        }
+        assertTrue("amount columns must align", edges.max() - edges.min() <= 1f)
+        composeRule.onNodeWithText("2%", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("insight_category_uncategorized").performClick()
+        composeRule.runOnIdle { assertEquals(Triple(CategoryKey.Uncategorized, YearMonth.of(2026, 7), null), opened) }
+    }
+
+    @Test fun bucketDrilldownNarrowsByCategoryAndResetsWithTheRange() {
+        val rows =
+            listOf(
+                transaction("lunch", DAY, -1_250),
+                transaction("trip", DAY, -500, "Travel").copy(
+                    source = "simplefin",
+                    reviewedAtEpochMillis = 1,
+                    transactedAtEpochMillis = millis(DAY) - 2 * 86_400_000L,
+                    recurringInterval = RecurrenceInterval.Monthly,
+                ),
+            )
+        var state by mutableStateOf(populatedState().copy(sortedTransactions = rows, rangeTransactions = rows, dailySpending = monthDailySpending(DAY to 1_750L)))
         composeRule.setContent {
-            FlowMoneyTheme {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    FlowMoneyScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
-                }
-            }
+            FlowMoneyTheme { TabScreen(uiState = state, selectedTab = DashboardTab.Insights) }
         }
         val list = composeRule.onNodeWithTag("insights_list")
-        list.performScrollToNode(hasTestTag("insight_categories_expand"))
-        composeRule.onNodeWithText("2 more categories · \$3.00").assertIsDisplayed()
-        composeRule.onNodeWithTag("insight_category_bills").assertDoesNotExist()
-        composeRule.onNodeWithTag("insight_categories_expand").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed")).performClick()
-        composeRule.onNodeWithTag("insight_categories_expand").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
-        composeRule.onNodeWithTag("insight_category_food").performClick()
-        list.performScrollToNode(hasTestTag("insight_categories_expand"))
-        composeRule.onNodeWithText("Show less").performClick()
-        list.performScrollToNode(hasTestTag("insight_category_food"))
-        composeRule.onNodeWithTag("insight_category_food").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected"))
-        list.performScrollToNode(hasTestTag("insight_categories_expand"))
-        composeRule.onNodeWithTag("insight_categories_expand").performClick()
-        list.performScrollToNode(hasTestTag("insight_category_coffee"))
-        composeRule.onNodeWithTag("insight_category_coffee").performClick()
-        list.performScrollToNode(hasTestTag("insight_transaction_cat-5"))
-        composeRule.onNodeWithText("Coffee spending").assertIsDisplayed()
-        composeRule.onNodeWithTag("insight_transaction_cat-5").assertIsDisplayed()
-        composeRule.onNode(hasText("Jul 8 · posted Jul 10") and hasAnyAncestor(hasTestTag("insight_transaction_cat-5")), useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("transaction_repeat_cat-5", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("insight_transaction_transfer").assertDoesNotExist()
-        list.performScrollToNode(hasTestTag("insight_categories_expand"))
-        composeRule.onNodeWithText("Show less").performClick()
-        composeRule.onNodeWithTag("insight_transaction_cat-5").assertDoesNotExist()
-        composeRule.onNodeWithTag("insight_categories_expand").performClick()
         list.performScrollToNode(hasTestTag(SELECTED_BUCKET))
         composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
-        list.performScrollToNode(hasTestTag("insight_categories_expand"))
-        composeRule.onNodeWithText("2 more categories · \$3.00").assertIsDisplayed()
-        composeRule.onNodeWithTag("insight_categories_expand").performClick()
+        list.performScrollToNode(hasTestTag("insight_transaction_trip"))
+        composeRule.onNode(hasText("Jul 8, posted Jul 10", substring = true) and hasAnyAncestor(hasTestTag("insight_transaction_trip")), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("transaction_repeat_trip", useUnmergedTree = true).assertExists()
+        list.performScrollToNode(hasTestTag("insight_bucket_category_travel"))
+        composeRule.onNodeWithTag("insight_bucket_category_travel").performClick().assertIsSelected()
+        composeRule.onNodeWithText("Jul 8–14, Travel").assertExists()
+        composeRule.onNodeWithTag("insight_transaction_lunch").assertDoesNotExist()
+        list.performScrollToNode(hasTestTag("insight_transaction_trip"))
+        composeRule.onNodeWithTag("insight_transaction_trip").assertIsDisplayed()
         composeRule.runOnIdle { state = state.copy(dateRange = RANGE.copy(label = "Changed range")) }
-        list.performScrollToNode(hasTestTag("insight_categories_expand"))
-        composeRule.onNodeWithText("2 more categories · \$3.00").assertIsDisplayed()
-        composeRule.runOnIdle { state = state.copy(categoryTotals = totals.take(5), rangeTransactions = rows.filterNot { it.id == "cat-5" }, metrics = DashboardMetrics(2000, 0, 5), dailySpending = monthDailySpending(DAY to 2000L)) }
-        list.performScrollToNode(hasTestTag(SELECTED_BUCKET))
-        composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
-        list.performScrollToNode(hasTestTag("insight_categories_expand"))
-        composeRule.onNodeWithText("1 more category · \$2.00").assertIsDisplayed()
+        composeRule.onNodeWithTag("insight_transaction_trip").assertDoesNotExist()
+    }
+
+    @Test fun pastMonthsAreReachableFromChipsAndTheMonthSheet() {
+        val selected = mutableListOf<YearMonth>()
+        val months = (1..7).map { YearMonth.of(2026, it) } + YearMonth.of(2024, 3)
+        composeRule.setContent {
+            FlowMoneyTheme {
+                TabScreen(
+                    uiState = populatedState().copy(availableMonths = months),
+                    selectedTab = DashboardTab.Insights,
+                    onSelectedMonthChange = { selected += it },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("month_chip_2026_07").assertIsSelected()
+        composeRule.onNodeWithTag("month_chip_2026_02").assertDoesNotExist()
+        composeRule.onNodeWithTag("month_chip_2026_06").performClick()
+        composeRule.onNodeWithTag("insights_choose_month").performClick()
+        composeRule.onNodeWithTag("sheet_month_chip_2024_03").performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf(YearMonth.of(2026, 6), YearMonth.of(2024, 3)), selected) }
     }
 
     @Test
     fun insightTextOptionsExposeSelectionAndChartSummary() {
         setScreen(uiState = populatedState())
 
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("spending_comparison"))
         composeRule
-            .onNodeWithContentDescription(
-                "Spending timeline for July 2026. Total \$12.50. Peak \$12.50.",
-            ).assertIsDisplayed()
+            .onNodeWithContentDescription("1 transaction. Cumulative spending through Jul 31: \$12.50. No comparison history.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag(SELECTED_BUCKET))
+        composeRule
+            .onNodeWithContentDescription("Spending timeline for July 2026. Total \$12.50. Peak \$12.50.")
+            .assertExists()
         composeRule
             .onNodeWithTag(SELECTED_BUCKET)
             .performClick()
@@ -215,26 +228,6 @@ class InsightsUiTest {
         composeRule
             .onNodeWithTag(OTHER_BUCKET)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Not selected"))
-        composeRule
-            .onNodeWithTag("insight_category_food")
-            .performClick()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected"))
-        composeRule.onNodeWithText("Food spending · Jul 8–14").assertIsDisplayed()
-    }
-
-    @Test fun collapsedCategoriesKeepOtherAndAlignAmountsWithSubOnePercent() {
-        val totals = listOf(CategoryTotal("Food", 50000), CategoryTotal("Housing", 30000), CategoryTotal("Travel", 15000), CategoryTotal("Bills", 4000), CategoryTotal("Other", 600), CategoryTotal("Coffee", 500))
-        setScreen(populatedState().copy(categoryTotals = totals, metrics = DashboardMetrics(100100, 0, totals.size), dailySpending = monthDailySpending(DAY to 100100L), pendingReviewSummary = UnreviewedSpendingSummary(600, 1)))
-        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_category_other"))
-        composeRule.onNodeWithTag("insight_category_other").assertExists()
-        composeRule.onNodeWithTag("insight_category_bills").assertDoesNotExist()
-        composeRule.onNodeWithText("<1%", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("2 more categories · \$45.00").assertExists()
-        val summary = composeRule.onNodeWithTag("category_breakdown_chart").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
-        assertTrue(summary.contains("Other \$6.00") && summary.contains("2 more") && !summary.contains("Bills"))
-        val food = composeRule.onNode(hasText("\$500.00") and hasAnyAncestor(hasTestTag("insight_category_food")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val other = composeRule.onNode(hasText("\$6.00") and hasAnyAncestor(hasTestTag("insight_category_other")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("amount columns must align", kotlin.math.abs(food.right - other.right) <= 1f)
     }
 
     @Test fun chartBarContrastAgainstLightBackground() = assertChartContrast(false)
@@ -243,20 +236,21 @@ class InsightsUiTest {
     private fun assertChartContrast(dark: Boolean) {
         var background = Color.Unspecified
         var outline = Color.Unspecified
-        var expense = Color.Unspecified
+        var primary = Color.Unspecified
         val state = populatedState().copy(metrics = DashboardMetrics(1950, 0, 2), dailySpending = monthDailySpending(DAY to 1250L, LocalDate.of(2026, 7, 20) to 700L))
         composeRule.setContent {
             FlowMoneyTheme(darkTheme = dark) {
                 background = MaterialTheme.colorScheme.background
                 outline = MaterialTheme.colorScheme.outline
-                expense = LocalFinanceColors.current.expense
+                primary = MaterialTheme.colorScheme.primary
                 Surface(color = background) {
-                    FlowMoneyScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
+                    TabScreen(uiState = state, selectedTab = DashboardTab.Insights, onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
                 }
             }
         }
         assertTrue("outline token contrast", financeContrastRatio(outline, background) >= 3f)
-        assertTrue("expense token contrast", financeContrastRatio(expense, background) >= 3f)
+        assertTrue("primary token contrast", financeContrastRatio(primary, background) >= 3f)
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("spending_timeline_chart"))
         composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
         val chart = composeRule.onNodeWithTag("spending_timeline_chart")
         val chartBounds = chart.fetchSemanticsNode().boundsInRoot
@@ -277,6 +271,7 @@ class InsightsUiTest {
     fun tappingABarSelectsThatBucket() {
         setScreen(uiState = populatedState())
 
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag(OTHER_BUCKET))
         composeRule.onNodeWithTag(OTHER_BUCKET).performClick()
 
         composeRule
@@ -290,21 +285,14 @@ class InsightsUiTest {
     @Test
     fun verticalSwipeOverTimelineScrollsInsightsWithoutScrubbingSelection() {
         setScreen(uiState = scrollingState())
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag(SELECTED_BUCKET))
         composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
-        val categoryTopBeforeSwipe =
-            composeRule
-                .onNodeWithTag("category_breakdown_chart")
-                .fetchSemanticsNode()
-                .boundsInRoot.top
+        val chart = composeRule.onNodeWithTag("spending_timeline_chart")
+        val topBeforeSwipe = chart.fetchSemanticsNode().boundsInRoot.top
 
-        composeRule.onNodeWithTag("spending_timeline_chart").performTouchInput { swipeUp() }
+        chart.performTouchInput { swipeUp() }
 
-        val categoryTopAfterSwipe =
-            composeRule
-                .onNodeWithTag("category_breakdown_chart")
-                .fetchSemanticsNode()
-                .boundsInRoot.top
-        assertTrue("Insights list should scroll from a swipe over the chart", categoryTopAfterSwipe < categoryTopBeforeSwipe)
+        assertTrue("Insights list should scroll from a swipe over the chart", chart.fetchSemanticsNode().boundsInRoot.top < topBeforeSwipe)
         composeRule
             .onNodeWithTag(SELECTED_BUCKET)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected"))
@@ -321,71 +309,50 @@ class InsightsUiTest {
             onEdit = { edited = it },
         )
 
-        composeRule.onNodeWithTag("insight_category_food").performClick()
-        composeRule
-            .onNodeWithTag("insight_transaction_tx-food")
-            .performScrollTo()
-            .performClick()
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag(SELECTED_BUCKET))
+        composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insight_transaction_tx-food"))
+        composeRule.onNodeWithTag("insight_transaction_tx-food").performClick()
 
         assertEquals("tx-food", edited?.id)
     }
 
     @Test
-    fun drillDownExcludesSameDayTransfersAndGroupsUnreviewedNormalSpendingUnderOther() {
+    fun drillDownExcludesSameDayTransfersAndGroupsUnreviewedNormalSpendingAsUncategorized() {
         setScreen(uiState = reportingState())
+        val list = composeRule.onNodeWithTag("insights_list")
 
+        list.performScrollToNode(hasTestTag(SELECTED_BUCKET))
         composeRule.onNodeWithTag(SELECTED_BUCKET).performClick()
-        composeRule
-            .onNodeWithTag("insights_list")
-            .performScrollToNode(hasTestTag("insight_transaction_tx-food"))
-        composeRule.onNodeWithTag("insight_transaction_tx-food").assertIsDisplayed()
-        composeRule
-            .onNodeWithTag("insights_list")
-            .performScrollToNode(hasTestTag("insight_transaction_tx-unreviewed"))
-        composeRule.onNodeWithTag("insight_transaction_tx-unreviewed").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("insight_transaction_tx-food"))
+        list.performScrollToNode(hasTestTag("insight_transaction_tx-unreviewed"))
         composeRule.onNodeWithTag("insight_transaction_tx-transfer").assertDoesNotExist()
 
-        composeRule
-            .onNodeWithTag("insights_list")
-            .performScrollToNode(hasTestTag("insight_category_other"))
-        composeRule.onNodeWithTag("insight_category_other").performClick()
-        composeRule.onNodeWithText("Other spending · Jul 8–14").assertIsDisplayed()
-        composeRule
-            .onNodeWithTag("insights_list")
-            .performScrollToNode(hasTestTag("insight_transaction_tx-unreviewed"))
-        composeRule.onNodeWithTag("insight_transaction_tx-unreviewed").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("insight_bucket_category_uncategorized"))
+        composeRule.onNodeWithTag("insight_bucket_category_uncategorized").performClick()
+        composeRule.onNodeWithText("Jul 8–14, Uncategorized").assertExists()
+        list.performScrollToNode(hasTestTag("insight_transaction_tx-unreviewed"))
         composeRule.onNodeWithTag("insight_transaction_tx-food").assertDoesNotExist()
         composeRule.onNodeWithTag("insight_transaction_tx-transfer").assertDoesNotExist()
     }
 
-    @Test
-    fun overviewRangeCountExcludesTransfers() {
-        setScreen(
-            uiState = reportingState(),
-            selectedTab = DashboardTab.Overview,
-        )
-
-        composeRule.onNodeWithContentDescription("2 transactions · Transfers excluded", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("\$17.50").assertIsDisplayed()
-        composeRule.onNodeWithTag("transaction_content_tx-transfer").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test fun emptyRangeExplainsMissingLatestSpending() {
-        val state = reportingState()
-        val month = state.selectedMonth.minusMonths(1)
-        setScreen(uiState = state.copy(selectedMonth = month, overview = ReportingIndex(state.sortedTransactions).overview(month, DAY)), selectedTab = DashboardTab.Overview)
-        composeRule.onNodeWithText("No spending in this period").assertIsDisplayed()
-        composeRule.onNodeWithText("Latest spending").assertDoesNotExist()
-    }
-
     @Test fun insightsDisclosesExcludedTransfers() {
         setScreen(uiState = reportingState())
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insights_transfer_note"))
+        composeRule.onNodeWithText("Transfers are not counted as spending or income.").assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("insights_total_caption"))
         composeRule.onNodeWithText("Transfers excluded", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_list").performScrollToNode(hasTestTag("spending_comparison"))
+        composeRule.onNodeWithContentDescription("2 transactions, transfers excluded. Cumulative spending", substring = true).assertIsDisplayed()
     }
 
-    @Test fun transactionsDisclosesExcludedTransfers() {
-        setScreen(uiState = reportingState(), selectedTab = DashboardTab.Transactions)
-        composeRule.onNodeWithText("Transfers excluded", substring = true).assertIsDisplayed()
+    @Test fun activityKeepsTransfersVisibleAndOutOfTotals() {
+        setScreen(uiState = reportingState(), selectedTab = DashboardTab.Activity)
+        composeRule.onNodeWithTag("transaction_filter_summary").assertTextEquals("2 transactions, \$17.50 spent, 1 transfer not counted")
+        composeRule.onNodeWithTag("transaction_day_spent_$DAY").assert(hasText("\$17.50 spent"))
+        composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_tx-transfer"))
+        composeRule.onNodeWithTag("transaction_content_tx-transfer")
+            .assert(hasContentDescription("Account transfer, transfer out \$20.00", substring = true))
     }
 
     private fun setScreen(
@@ -394,11 +361,12 @@ class InsightsUiTest {
         onEdit: (Transaction) -> Unit = {},
         onAddTransaction: () -> Unit = {},
         onReview: () -> Unit = {},
+        onOpenCategory: (CategoryKey, YearMonth, ChartRangeMode?) -> Unit = { _, _, _ -> },
     ) {
         composeRule.setContent {
             FlowMoneyTheme {
               Surface(color = MaterialTheme.colorScheme.background) {
-                FlowMoneyScreen(
+                TabScreen(
                     uiState = uiState,
                     selectedTab = selectedTab,
                     onChartRangeModeSelected = {},
@@ -410,11 +378,17 @@ class InsightsUiTest {
                     onData = {},
                     modifier = Modifier.fillMaxSize(),
                     onReview = onReview,
+                    onOpenCategory = onOpenCategory,
                 )
               }
             }
         }
     }
+
+    private fun millis(date: LocalDate): Long = date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun transaction(id: String, date: LocalDate, cents: Int, category: String = "Food") =
+        Transaction(id = id, occurredAtEpochMillis = millis(date), merchant = id, category = category, note = "", cents = cents)
 
     private fun populatedState(): MainUiState {
         val transaction =
@@ -428,6 +402,7 @@ class InsightsUiTest {
             )
         return MainUiState(
             isLoading = false,
+            day = REPORTING_DAY,
             sortedTransactions = listOf(transaction),
             rangeTransactions = listOf(transaction),
             metrics = DashboardMetrics(spentCents = 1_250, incomeCents = 0, transactionCount = 1),
@@ -436,7 +411,6 @@ class InsightsUiTest {
             selectedMonth = YearMonth.of(2026, 7),
             availableMonths = listOf(YearMonth.of(2026, 7)),
             dailySpending = monthDailySpending(DAY to 1_250L),
-            categoryTotals = listOf(CategoryTotal("Food", 1_250)),
         )
     }
 
@@ -476,6 +450,7 @@ class InsightsUiTest {
             )
         return MainUiState(
             isLoading = false,
+            day = REPORTING_DAY,
             sortedTransactions = transactions,
             rangeTransactions = transactions,
             metrics = DashboardAnalytics.metrics(transactions),
@@ -484,7 +459,6 @@ class InsightsUiTest {
             selectedMonth = YearMonth.of(2026, 7),
             availableMonths = listOf(YearMonth.of(2026, 7)),
             dailySpending = monthDailySpending(DAY to 1_750L),
-            categoryTotals = DashboardAnalytics.categoryTotals(transactions),
             pendingReviewSummary = DashboardAnalytics.unreviewedSpendingSummary(transactions),
         )
     }
@@ -503,6 +477,7 @@ class InsightsUiTest {
             }
         return MainUiState(
             isLoading = false,
+            day = REPORTING_DAY,
             sortedTransactions = transactions,
             rangeTransactions = transactions,
             metrics = DashboardMetrics(spentCents = 3_000, incomeCents = 0, transactionCount = transactions.size),
@@ -511,7 +486,6 @@ class InsightsUiTest {
             selectedMonth = YearMonth.of(2026, 7),
             availableMonths = listOf(YearMonth.of(2026, 7)),
             dailySpending = monthDailySpending(DAY to 3_000L),
-            categoryTotals = listOf(CategoryTotal("Food", 3_000)),
         )
     }
 
@@ -529,6 +503,9 @@ class InsightsUiTest {
 
     private companion object {
         val DAY: LocalDate = LocalDate.of(2026, 7, 10)
+
+        /** A later month of the same year, so that July is over and shown without its year. */
+        val REPORTING_DAY = ReportingDay(LocalDate.of(2026, 9, 15), java.time.ZoneId.systemDefault())
         val RANGE =
             DashboardDateRange(
                 startInclusive = LocalDate.of(2026, 7, 1),

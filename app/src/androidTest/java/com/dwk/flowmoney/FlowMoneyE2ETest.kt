@@ -4,9 +4,9 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -14,9 +14,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -94,26 +95,25 @@ class FlowMoneyE2ETest {
         val widgetComponent = ComponentName(context, PennyWidgetProvider::class.java)
         assertNotNull("Penny widget component should resolve", context.packageManager.getReceiverInfo(widgetComponent, 0))
 
-        composeRule.onNodeWithText("Penny").assertIsDisplayed()
+        composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_setup_token").assertDoesNotExist()
         composeRule.onNodeWithTag("simplefin_reconnect_message").assertDoesNotExist()
         composeRule.onNodeWithTag("tab_insights").performClick()
-        composeRule.onNodeWithText("No spending in this range").assertIsDisplayed()
+        composeRule.onNodeWithText("No data for", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("insights_total_amount").assertDoesNotExist()
         composeRule.onNodeWithTag("spending_timeline_chart").assertDoesNotExist()
     }
 
     @Test
     fun simpleFinFlowReachesSetupTokenEntryWithoutCredentials() {
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
 
-        val localData = composeRule.onNodeWithTag("local_data_card").assertIsDisplayed().fetchSemanticsNode()
-        val csvImport = composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed().fetchSemanticsNode()
-        val csvExport = composeRule.onNodeWithTag("csv_export_button").assertIsDisplayed().fetchSemanticsNode()
-        val setup = composeRule.onNodeWithTag("simplefin_setup_card").assertIsDisplayed().fetchSemanticsNode()
-        assertTrue(localData.boundsInRoot.top < setup.boundsInRoot.top)
-        assertTrue(csvImport.boundsInRoot.top < setup.boundsInRoot.top)
-        assertTrue(csvExport.boundsInRoot.top < setup.boundsInRoot.top)
+        val setup = composeRule.onNodeWithTag("simplefin_setup_card").fetchSemanticsNode()
+        val localData = composeRule.onNodeWithTag("local_data_card").fetchSemanticsNode()
+        assertTrue(setup.positionInRoot.y < localData.positionInRoot.y)
         composeRule.onNodeWithTag("simplefin_setup_token").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_import_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_export_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("bank_sync_card").assertDoesNotExist()
         composeRule.onNodeWithTag("connected_accounts_card").assertDoesNotExist()
     }
@@ -124,18 +124,16 @@ class FlowMoneyE2ETest {
         seedSimpleFinProfile(isPaused = false, accountName = accountName)
         composeRule.activityRule.scenario.recreate()
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule.onNodeWithTag("bank_sync_card").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_sync_button").assertIsDisplayed()
-        // The connected card is tall enough that the cards below it are not composed yet, so walk
-        // the lazy list rather than scrolling within an already-composed subtree.
-        composeRule.onNodeWithTag("data_sheet_list").performScrollToNode(hasTestTag("connected_accounts_card"))
-        composeRule.onNodeWithTag("connected_accounts_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("connected_accounts_card").performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithText(accountName).assertIsDisplayed()
-        composeRule.onNodeWithTag("data_sheet_list").performScrollToNode(hasTestTag("local_data_card"))
-        composeRule.onNodeWithTag("local_data_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("accounts_sheet").assertIsDisplayed()
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        composeRule.onNodeWithTag("local_data_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("csv_export_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_export_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_setup_card").assertDoesNotExist()
         composeRule.onNodeWithTag("simplefin_setup_token").assertDoesNotExist()
     }
@@ -146,11 +144,11 @@ class FlowMoneyE2ETest {
         seedSimpleFinProfile(isPaused = false, automaticSyncsPerDay = 4)
         composeRule.activityRule.scenario.recreate()
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule
-            .onNodeWithTag("simplefin_auto_sync_frequency_value")
+            .onNodeWithTag("simplefin_auto_sync_frequency_action")
             .performScrollTo()
-            .assertTextEquals("4 syncs per day")
+            .assertTextContains("4 syncs per day")
         composeRule.onNodeWithTag("simplefin_auto_sync_frequency_action").performClick()
         composeRule.onNodeWithTag("simplefin_auto_sync_frequency_option_7").performClick()
 
@@ -164,8 +162,8 @@ class FlowMoneyE2ETest {
             }
         }
         composeRule
-            .onNodeWithTag("simplefin_auto_sync_frequency_value")
-            .assertTextEquals("7 syncs per day")
+            .onNodeWithTag("simplefin_auto_sync_frequency_action")
+            .assertTextContains("7 syncs per day")
     }
 
     /**
@@ -179,11 +177,11 @@ class FlowMoneyE2ETest {
         seedSimpleFinProfile(isPaused = false, automaticSyncsPerDay = 4)
         composeRule.activityRule.scenario.recreate()
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule
-            .onNodeWithTag("simplefin_sync_time_value")
+            .onNodeWithTag("simplefin_sync_time_action")
             .performScrollTo()
-            .assertTextEquals("Any time")
+            .assertTextContains("Any time")
         composeRule.onNodeWithTag("simplefin_sync_time_clear").assertDoesNotExist()
 
         // The picker opens on the current clock time, so the accepted value must land inside the
@@ -203,20 +201,20 @@ class FlowMoneyE2ETest {
         composeRule.waitUntil(5_000) {
             runCatching {
                 composeRule
-                    .onNodeWithTag("simplefin_sync_time_value")
-                    .assertTextEquals(persisted.format(SyncTimeFormatter))
+                    .onNodeWithTag("simplefin_sync_time_action")
+                    .assertTextContains(persisted.format(SyncTimeFormatter))
             }.isSuccess
         }
         composeRule
-            .onNodeWithTag("simplefin_sync_time_value")
+            .onNodeWithTag("simplefin_sync_time_action")
             .performScrollTo()
-            .assertTextEquals(persisted.format(SyncTimeFormatter))
+            .assertTextContains(persisted.format(SyncTimeFormatter))
 
         composeRule.onNodeWithTag("simplefin_sync_time_clear").performScrollTo().performClick()
         composeRule.waitUntil(5_000) { readPreferredSyncTime(context) == null }
         composeRule.waitUntil(5_000) {
             runCatching {
-                composeRule.onNodeWithTag("simplefin_sync_time_value").assertTextEquals("Any time")
+                composeRule.onNodeWithTag("simplefin_sync_time_action").assertTextContains("Any time")
             }.isSuccess
         }
         composeRule.onNodeWithTag("simplefin_sync_time_clear").assertDoesNotExist()
@@ -232,7 +230,7 @@ class FlowMoneyE2ETest {
         seedSimpleFinProfile(isPaused = true)
         composeRule.activityRule.scenario.recreate()
 
-        composeRule.onNodeWithText("Data").performClick()
+        composeRule.onNodeWithTag("open_settings").performClick()
         composeRule.onNodeWithTag("simplefin_setup_card").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reconnect_message").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_setup_token").performScrollTo().assertIsDisplayed()
@@ -250,11 +248,11 @@ class FlowMoneyE2ETest {
 
         composeRule.onNodeWithTag("add_transaction_fab").performClick()
         composeRule.onNodeWithTag("amount_key_1").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
-        composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput(merchant)
+        composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$1.00")
+        composeRule.onNodeWithTag("merchant_field").performTextInput(merchant)
         composeRule.onNodeWithTag("save_transaction_button").performClick()
 
-        composeRule.onNodeWithTag("tab_transactions").performClick()
+        composeRule.onNodeWithTag("tab_activity").performClick()
         waitForMerchant(merchant)
         composeRule.activityRule.scenario.recreate()
         waitForMerchant(merchant)
@@ -314,7 +312,7 @@ class FlowMoneyE2ETest {
 
     private companion object {
         const val PackageName = "com.dwk.flowmoney"
-        val SyncTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        val SyncTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
         fun clearPreferences(
             context: Context,

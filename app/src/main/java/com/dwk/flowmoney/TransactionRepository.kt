@@ -21,13 +21,19 @@ interface TransactionGateway {
 
     suspend fun upsert(transaction: Transaction)
 
+    /** Merges an edit of an existing row; throws [TransactionEditRejectedException] when it no longer fits. */
+    suspend fun saveEdit(edit: TransactionEdit): Unit =
+        throw UnsupportedOperationException("Editing is not supported by this gateway")
+
     suspend fun importTransactions(transactions: List<Transaction>): Int
 
     suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int
 
-    suspend fun delete(id: String)
+    /** Returns what was deleted, or null when the row was already gone. */
+    suspend fun delete(id: String): DeletedTransaction?
 
-    suspend fun restoreDeletedTransaction(transaction: Transaction): Unit =
+    /** Throws [IllegalStateException] and changes nothing when the id exists again. */
+    suspend fun restoreDeletedTransaction(deleted: DeletedTransaction): Unit =
         throw UnsupportedOperationException("Exact delete restore is not supported by this gateway")
 
     suspend fun categorizeAndReview(
@@ -36,6 +42,9 @@ interface TransactionGateway {
     ): ReviewUndoToken = throw UnsupportedOperationException("Review is not supported by this gateway")
 
     suspend fun acceptAsOther(ids: List<String>): ReviewUndoToken = categorizeAndReview(ids, "Other")
+
+    suspend fun acceptSuggestions(suggestionsById: Map<String, SeenSuggestion>): ReviewUndoToken =
+        throw UnsupportedOperationException("Review is not supported by this gateway")
 
     suspend fun restoreReview(token: ReviewUndoToken): Unit =
         throw UnsupportedOperationException("Review undo is not supported by this gateway")
@@ -49,8 +58,8 @@ interface TransactionGateway {
         originatingTransactionId: String,
         category: String,
         merchantOverride: String?,
-        overwriteConflict: Boolean = false,
-        editorTransaction: Transaction? = null,
+        confirmedRule: MerchantRuleEntity? = null,
+        edit: TransactionEdit? = null,
     ): MerchantRuleSaveResult = throw UnsupportedOperationException("Merchant rules are not supported by this gateway")
 
     suspend fun undoMerchantRuleSave(token: MerchantRuleUndoToken): Unit =
@@ -71,6 +80,7 @@ interface TransactionGateway {
         expectedCount: TransactionRangeCount,
     ): TransactionRangeResetSnapshot = throw UnsupportedOperationException("Range reset is not supported by this gateway")
 
+    /** Returns what was restored; ids that exist again keep their newer state. */
     suspend fun restoreRange(snapshot: TransactionRangeResetSnapshot): TransactionRangeCount =
         throw UnsupportedOperationException("Range reset is not supported by this gateway")
 }
@@ -115,6 +125,8 @@ class TransactionRepository(
         dao.upsertAndClearIgnored(preserved)
     }
 
+    override suspend fun saveEdit(edit: TransactionEdit) = dao.saveEdit(edit, now())
+
     override suspend fun importTransactions(transactions: List<Transaction>): Int {
         require(transactions.all { CsvCodec.isImportId(it.id) }) { "CSV import identity required" }
         return dao.importIgnoringConflicts(
@@ -136,13 +148,9 @@ class TransactionRepository(
 
     override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int = importTransactions(transactions)
 
-    override suspend fun delete(id: String) {
-        dao.deleteWithSimpleFinTombstone(id)
-    }
+    override suspend fun delete(id: String): DeletedTransaction? = dao.deleteWithSimpleFinTombstone(id)
 
-    override suspend fun restoreDeletedTransaction(transaction: Transaction) {
-        dao.restoreDeletedTransaction(transaction.toEntity())
-    }
+    override suspend fun restoreDeletedTransaction(deleted: DeletedTransaction) = dao.restoreDeletedTransaction(deleted)
 
     override suspend fun categorizeAndReview(
         ids: List<String>,
@@ -150,6 +158,9 @@ class TransactionRepository(
     ): ReviewUndoToken = dao.categorizeAndReview(ids, category, now())
 
     override suspend fun acceptAsOther(ids: List<String>): ReviewUndoToken = dao.categorizeAndReview(ids, "Other", now())
+
+    override suspend fun acceptSuggestions(suggestionsById: Map<String, SeenSuggestion>): ReviewUndoToken =
+        dao.acceptSuggestions(suggestionsById, now())
 
     override suspend fun restoreReview(token: ReviewUndoToken) = dao.restoreReview(token)
 
@@ -161,23 +172,17 @@ class TransactionRepository(
         originatingTransactionId: String,
         category: String,
         merchantOverride: String?,
-        overwriteConflict: Boolean,
-        editorTransaction: Transaction?,
-    ): MerchantRuleSaveResult {
-        val reviewedAtEpochMillis = now()
-        val editorUpdate =
-            editorTransaction?.copy(
-                reviewedAtEpochMillis = editorTransaction.reviewedAtEpochMillis ?: reviewedAtEpochMillis,
-            )
-        return dao.saveAndApplyMerchantRule(
+        confirmedRule: MerchantRuleEntity?,
+        edit: TransactionEdit?,
+    ): MerchantRuleSaveResult =
+        dao.saveAndApplyMerchantRule(
             originatingTransactionId = originatingTransactionId,
             category = category,
             merchantOverride = merchantOverride,
-            reviewedAtEpochMillis = reviewedAtEpochMillis,
-            overwriteConflict = overwriteConflict,
-            editorUpdate = editorUpdate?.toEntity(),
+            reviewedAtEpochMillis = now(),
+            confirmedRule = confirmedRule,
+            edit = edit,
         )
-    }
 
     override suspend fun undoMerchantRuleSave(token: MerchantRuleUndoToken) = dao.undoMerchantRuleSave(token)
 

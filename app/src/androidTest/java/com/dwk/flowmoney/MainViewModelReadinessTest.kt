@@ -1,6 +1,7 @@
 package com.dwk.flowmoney
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,6 +18,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -37,6 +39,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDate
+import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class MainViewModelReadinessTest {
@@ -156,7 +160,7 @@ class MainViewModelReadinessTest {
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithTag("app_loading_state").fetchSemanticsNodes().isEmpty()
             }
-            composeRule.onNodeWithTag("tab_transactions").performClick()
+            composeRule.onNodeWithTag("tab_activity").performClick()
             composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasContentDescription(legacy.merchant, substring = true))
             composeRule.onAllNodesWithText(legacy.merchant, useUnmergedTree = true).onFirst().assertIsDisplayed()
             composeRule.onNodeWithTag("app_loading_state").assertDoesNotExist()
@@ -170,6 +174,34 @@ class MainViewModelReadinessTest {
             if (transactionOpen) sqlDatabase.endTransaction()
             scenario.close()
         }
+    }
+
+    @Test
+    fun timeZoneChangeInForegroundRefreshesTheDate() {
+        val originalZone = ZoneId.systemDefault().id
+        try {
+            setDeviceTimeZone("Pacific/Pago_Pago")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                lateinit var viewModel: MainViewModel
+                scenario.onActivity { viewModel = ViewModelProvider(it)[MainViewModel::class.java] }
+                fun showsTodayIn(zone: String) =
+                    viewModel.uiState.value.let { !it.isLoading && it.budget.today == LocalDate.now(ZoneId.of(zone)) }
+
+                composeRule.waitUntil(10_000) { showsTodayIn("Pacific/Pago_Pago") }
+                setDeviceTimeZone("Pacific/Kiritimati")
+                composeRule.waitUntil(10_000) { showsTodayIn("Pacific/Kiritimati") }
+                assertEquals(viewModel.uiState.value.budget.today.plusDays(1), viewModel.uiState.value.dateRange.endExclusive)
+            }
+        } finally {
+            setDeviceTimeZone(originalZone)
+        }
+    }
+
+    private fun setDeviceTimeZone(id: String) {
+        val output =
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cmd alarm set-timezone $id")
+        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+        composeRule.waitUntil(10_000) { ZoneId.systemDefault().id == id }
     }
 
     private suspend fun withViewModel(
@@ -196,7 +228,7 @@ class MainViewModelReadinessTest {
         override suspend fun upsert(transaction: Transaction) = Unit
         override suspend fun importTransactions(transactions: List<Transaction>) = transactions.size
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>) = transactions.size
-        override suspend fun delete(id: String) = Unit
+        override suspend fun delete(id: String): DeletedTransaction? = null
     }
 
     private fun transaction(id: String) = Transaction(

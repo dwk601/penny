@@ -3,6 +3,7 @@ package com.dwk.flowmoney
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 
 class TransactionFiltersTest {
@@ -120,6 +121,10 @@ class TransactionFiltersTest {
         assertThat(apply(transactions, TransactionFilter(where = "  CAFE NERO "))).containsExactly("merchant")
         assertThat(apply(transactions, TransactionFilter(where = "work"))).containsExactly("note")
         assertThat(apply(transactions, TransactionFilter(where = "credit union"))).containsExactly("account")
+        assertThat(apply(transactions, TransactionFilter(where = "coffee"))).containsExactly("merchant")
+        assertThat(apply(transactions, TransactionFilter(where = "-$1.00"))).hasSize(3)
+        assertThat(apply(transactions, TransactionFilter(month = YearMonth.from(today)))).hasSize(3)
+        assertThat(apply(transactions, TransactionFilter(month = YearMonth.from(today).minusMonths(1)))).isEmpty()
     }
 
     @Test
@@ -135,6 +140,10 @@ class TransactionFiltersTest {
             .containsExactly("unreviewed")
         assertThat(transactions.filter { it.isUnreviewed }.map { it.id })
             .containsExactlyElementsIn(apply(transactions, TransactionFilter(unreviewedOnly = true)))
+        // Unreviewed spending reports as Uncategorized, never under its stored category.
+        assertThat(apply(transactions, TransactionFilter(uncategorized = true))).containsExactly("unreviewed")
+        assertThat(apply(transactions, TransactionFilter(where = "uncategorized"))).containsExactly("unreviewed")
+        assertThat(apply(transactions, TransactionFilter(category = "Other"))).containsExactly("reviewed", "manual")
     }
 
     @Test
@@ -147,7 +156,7 @@ class TransactionFiltersTest {
                 note = "Team lunch",
                 source = "simplefin",
                 accountKey = "account-key",
-            )
+            ).copy(cents = 100)
         val transactions =
             listOf(
                 matching,
@@ -162,7 +171,7 @@ class TransactionFiltersTest {
         val filter =
             TransactionFilter(
                 time = TransactionTimeFilter.Week,
-                category = "cafe",
+                category = "Café",
                 where = "team lunch",
                 source = TransactionSourceFilter.Synced,
                 accountKey = "account-key",
@@ -173,7 +182,7 @@ class TransactionFiltersTest {
     }
 
     @Test
-    fun categoriesReturnsAllPresentValuesInEncounterOrderWithoutNormalizedDuplicates() {
+    fun categoriesKeepExactTrimmedLabelsInEncounterOrder() {
         val categoryNames =
             (1..13).map { "Category $it" } +
                 listOf(" Café ", "cafe", "", " Other ", "Bills   Home", "bills home")
@@ -181,7 +190,7 @@ class TransactionFiltersTest {
 
         assertThat(TransactionFilters.categories(transactions))
             .containsExactlyElementsIn(
-                (1..13).map { "Category $it" } + listOf("Café", "Other", "Bills   Home"),
+                (1..13).map { "Category $it" } + listOf("Café", "cafe", "Other", "Bills   Home", "bills home"),
             ).inOrder()
     }
 
@@ -210,7 +219,7 @@ class TransactionFiltersTest {
                 city = "Portland",
                 state = "OR",
                 country = "US",
-            )
+            ).copy(cents = 100)
         val transactions =
             listOf(
                 matching,
@@ -229,7 +238,7 @@ class TransactionFiltersTest {
         val filter =
             TransactionFilter(
                 time = TransactionTimeFilter.Week,
-                category = "cafe",
+                category = "Café",
                 where = "team lunch",
                 source = TransactionSourceFilter.Synced,
                 accountKey = "account-key",

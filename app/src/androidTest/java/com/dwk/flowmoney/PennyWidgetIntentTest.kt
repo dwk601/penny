@@ -7,20 +7,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -36,858 +34,543 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.io.IOException
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class PennyWidgetIntentTest {
     @get:Rule val composeRule = createEmptyComposeRule()
 
     @Test
-    fun everyWidgetLayoutFitsAtSupportedFontScales() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val categoryRows = listOf("Food \$80.00", "Travel \$43.45", "Bills \$12.34")
-        val fallback =
-            runBlocking {
-                PennyWidgetProvider.summaryOrFallback(context) { _ ->
-                    throw IOException("Room read failed")
-                }
-            }
-        val summaries =
+    fun everyVariantFitsEveryStateAtSupportedFontScales() {
+        val states =
             listOf(
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$123.45",
-                    compactAmount = "\$123.45",
-                    count = "4 txns",
-                    topCategory = categoryRows.first(),
-                    topCategories = categoryRows,
-                ),
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$1,234.56",
-                    compactAmount = "\$1.2K",
-                    count = "4 txns",
-                    topCategory = categoryRows.first(),
-                    topCategories = categoryRows,
-                ),
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$12,345.67",
-                    compactAmount = "\$12K",
-                    count = "4 txns",
-                    topCategory = categoryRows.first(),
-                    topCategories = categoryRows,
-                ),
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$123,456.78",
-                    compactAmount = "\$123K",
-                    count = "4 txns",
-                    topCategory = categoryRows.first(),
-                    topCategories = categoryRows,
-                ),
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$123.45",
-                    compactAmount = "\$123.45",
-                    count = "12 txns",
-                    topCategory = categoryRows.first(),
-                    topCategories = categoryRows,
-                    pendingReviewCount = 12,
-                ),
-                fallback,
-            )
-        val cases =
-            listOf(
-                WidgetLayoutCase(
-                    name = "compact 110x48",
-                    layoutId = R.layout.widget_penny_compact,
-                    widthDp = 110,
-                    heightDp = 48,
-                    requiredText =
-                        mapOf(
-                            R.id.widget_spent_label to "This month",
-                            R.id.widget_add_button to "+",
-                        ),
-                    permittedEllipsisIds = setOf(R.id.widget_spent_label),
-                ),
-                WidgetLayoutCase(
-                    name = "summary 110x110",
-                    layoutId = R.layout.widget_penny_summary,
-                    widthDp = 110,
-                    heightDp = 110,
-                    requiredText =
-                        mapOf(
-                            R.id.widget_spent_label to "This month",
-                            R.id.widget_add_button to "+",
-                        ),
-                ),
-                WidgetLayoutCase(
-                    name = "wide 220x110",
-                    layoutId = R.layout.widget_penny_wide,
-                    widthDp = 220,
-                    heightDp = 110,
-                    requiredText =
-                        mapOf(
-                            R.id.widget_spent_label to "This month",
-                            R.id.widget_add_button to "+",
-                        ),
-                ),
+                "budget" to render(snapshot()),
+                "over" to render(snapshot(overallLimit = 1_000)),
+                "hidden" to render(snapshot(), hidden = true),
+                "no budget" to render(snapshot(overallLimit = null)),
+                "huge" to render(snapshot(overallLimit = 99_999_999, spentCents = 2_000_000_000)),
+                "unavailable" to render(null),
             )
 
-        listOf(1f, 1.5f, 2f).forEach { fontScale ->
-            val configuration = Configuration(context.resources.configuration).apply { this.fontScale = fontScale }
-            val configuredContext = context.createConfigurationContext(configuration)
-            val density = configuredContext.resources.displayMetrics.density
-            summaries.forEach { summary ->
-                cases.forEach { case ->
-                    val root =
-                        PennyWidgetProvider
-                            .viewsForLayout(configuredContext, summary, case.layoutId)
-                            .apply(configuredContext, null) as ViewGroup
-                    val width = (case.widthDp * density + 0.5f).toInt()
-                    val height = (case.heightDp * density + 0.5f).toInt()
-                    val addSize = (48 * density + 0.5f).toInt()
-                    val description = "${case.name}, ${summary.amount}, at fontScale $fontScale"
-                    val expectedAmount =
-                        if (case.layoutId == R.layout.widget_penny_compact) summary.compactAmount else summary.amount
-                    val reviewText =
-                        summary.pendingReviewCount.takeIf { it > 0 }?.let { count ->
-                            configuredContext.resources.getQuantityString(
-                                R.plurals.widget_pending_review_count,
-                                count,
-                                count,
-                            )
-                        }
-                    val expectedLabel =
-                        if (case.layoutId == R.layout.widget_penny_compact && reviewText != null) {
-                            reviewText
-                        } else {
-                            summary.label
-                        }
-                    val countText =
-                        if (reviewText != null) {
-                            configuredContext.getString(R.string.widget_supporting_metrics, reviewText, summary.count)
-                        } else {
-                            summary.count
-                        }
-                    val supportingText =
-                        when (case.layoutId) {
-                            R.layout.widget_penny_summary -> {
-                                mapOf(
-                                    R.id.widget_count to
-                                        configuredContext.getString(
-                                            R.string.widget_supporting_metrics,
-                                            countText,
-                                            summary.topCategory,
-                                        ),
-                                )
-                            }
-
-                            R.layout.widget_penny_wide -> {
-                                mapOf(
-                                    R.id.widget_count to countText,
-                                    R.id.widget_categories to summary.topCategories.joinToString("\n"),
-                                )
-                            }
-
-                            else -> {
-                                emptyMap()
-                            }
-                        }
-                    val requiredText =
-                        case.requiredText +
-                            (R.id.widget_spent_label to expectedLabel) +
-                            (R.id.widget_amount to expectedAmount) +
-                            supportingText
-
-                    root.measure(
-                        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
-                    )
-                    root.layout(0, 0, root.measuredWidth, root.measuredHeight)
-
-                    assertEquals("$description width", width, root.measuredWidth)
-                    assertEquals("$description height", height, root.measuredHeight)
-
-                    val visibleChildren = visibleDescendants(root)
-                    visibleChildren.forEach { child ->
-                        val bounds = descendantBounds(root, child)
-                        val childDescription = "$description ${viewDescription(configuredContext, child)}"
-                        assertTrue("$childDescription has empty bounds $bounds", bounds.width() > 0 && bounds.height() > 0)
-                        assertTrue("$childDescription starts outside the root: $bounds", bounds.left >= 0 && bounds.top >= 0)
-                        assertTrue("$childDescription exceeds the right edge: $bounds", bounds.right <= root.width)
-                        assertTrue("$childDescription exceeds the bottom edge: $bounds", bounds.bottom <= root.height)
-                    }
-
-                    val visibleText = visibleChildren.filterIsInstance<TextView>()
-                    assertEquals("$description visible text IDs", requiredText.keys, visibleText.map { it.id }.toSet())
-                    visibleText.forEach { textView ->
-                        val textDescription = "$description ${viewDescription(configuredContext, textView)}"
-                        assertEquals("$textDescription text", requiredText.getValue(textView.id), textView.text.toString())
-                        assertTextFits(
-                            description = textDescription,
-                            textView = textView,
-                            ellipsisPermitted =
-                                textView.id in case.permittedEllipsisIds ||
-                                    (summary.pendingReviewCount > 0 && textView.id == R.id.widget_count),
-                        )
-                        val minimumSp =
-                            when (textView.id) {
-                                R.id.widget_spent_label -> {
-                                    if (case.layoutId == R.layout.widget_penny_wide) 9f else 8f
-                                }
-
-                                R.id.widget_amount -> {
-                                    7f
-                                }
-
-                                R.id.widget_count -> {
-                                    if (case.layoutId == R.layout.widget_penny_wide) 8f else 7f
-                                }
-
-                                R.id.widget_categories -> {
-                                    7f
-                                }
-
-                                else -> {
-                                    null
-                                }
-                            }
-                        if (minimumSp != null) {
-                            assertUniformTextMinimum(textDescription, textView, configuredContext, minimumSp)
-                        }
-                        if (textView.id == R.id.widget_categories && summary.topCategories.size == 3) {
-                            assertEquals("$textDescription rows", 3, textView.layout.lineCount)
-                        }
-                    }
-
-                    visibleText.indices.forEach { firstIndex ->
-                        for (secondIndex in firstIndex + 1 until visibleText.size) {
-                            val first = visibleText[firstIndex]
-                            val second = visibleText[secondIndex]
-                            val firstBounds = descendantBounds(root, first)
-                            val secondBounds = descendantBounds(root, second)
-                            assertFalse(
-                                "$description ${viewDescription(configuredContext, first)} overlaps " +
-                                    "${viewDescription(configuredContext, second)}: $firstBounds / $secondBounds",
-                                Rect.intersects(firstBounds, secondBounds),
-                            )
-                        }
-                    }
-
-                    val amount = root.findViewById<TextView>(R.id.widget_amount)
-                    assertNoEllipsis("$description amount", amount)
-                    assertEquals("$description full TalkBack amount", summary.amount, amount.contentDescription.toString())
-
-                    val addButton = root.findViewById<TextView>(R.id.widget_add_button)
-                    val addBounds = descendantBounds(root, addButton)
-                    assertEquals("$description add width", addSize, addBounds.width())
-                    assertEquals("$description add height", addSize, addBounds.height())
-                    assertUniformAddButtonAutoSize(description, addButton, configuredContext)
-                    if (case.layoutId == R.layout.widget_penny_compact) {
-                        assertCompactRoundedCardGeometry(description, root, visibleText, density)
-                    }
-                }
-            }
-        }
-    }
-
-    @Test
-    fun worstCaseSupportingTextUsesBoundedReadableTruncation() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val categoryRows =
-            listOf(
-                "Entertainment \$123,456.78",
-                "Subscriptions \$12,345.67",
-                "Transportation \$1,234.56",
-            )
-        val summary =
-            WidgetSummary(
-                label = "This month",
-                amount = "\$123,456.78",
-                compactAmount = "\$123K",
-                count = "12 txns",
-                topCategory = categoryRows.first(),
-                topCategories = categoryRows,
-            )
-        val cases =
-            listOf(
-                WidgetLayoutCase(
-                    name = "summary 110x110 worst-case support",
-                    layoutId = R.layout.widget_penny_summary,
-                    widthDp = 110,
-                    heightDp = 110,
-                    requiredText =
-                        mapOf(
-                            R.id.widget_spent_label to "This month",
-                            R.id.widget_amount to summary.amount,
-                            R.id.widget_count to "12 txns · Entertainment \$123,456.78",
-                            R.id.widget_add_button to "+",
-                        ),
-                    permittedEllipsisIds = setOf(R.id.widget_count),
-                ),
-                WidgetLayoutCase(
-                    name = "wide 220x110 worst-case support",
-                    layoutId = R.layout.widget_penny_wide,
-                    widthDp = 220,
-                    heightDp = 110,
-                    requiredText =
-                        mapOf(
-                            R.id.widget_spent_label to "This month",
-                            R.id.widget_amount to summary.amount,
-                            R.id.widget_count to "12 txns",
-                            R.id.widget_categories to categoryRows.joinToString("\n"),
-                            R.id.widget_add_button to "+",
-                        ),
-                    permittedEllipsisIds = setOf(R.id.widget_count, R.id.widget_categories),
-                ),
-            )
-
-        listOf(1f, 1.5f, 2f).forEach { fontScale ->
-            val configuration = Configuration(context.resources.configuration).apply { this.fontScale = fontScale }
-            val configuredContext = context.createConfigurationContext(configuration)
-            val density = configuredContext.resources.displayMetrics.density
-            cases.forEach { case ->
-                val description = "${case.name} at fontScale $fontScale"
-                val root =
-                    PennyWidgetProvider
-                        .viewsForLayout(configuredContext, summary, case.layoutId)
-                        .apply(configuredContext, null) as ViewGroup
-                root.measure(
-                    View.MeasureSpec.makeMeasureSpec((case.widthDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec((case.heightDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY),
+        listOf(1f, 1.3f, 2f).forEach { fontScale ->
+            val configured =
+                context.createConfigurationContext(
+                    Configuration(context.resources.configuration).apply { this.fontScale = fontScale },
                 )
-                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            val density = configured.resources.displayMetrics.density
+            val touchTarget = (48 * density).toInt()
+            states.forEach { (state, views) ->
+                WidgetVariant.entries.forEach { variant ->
+                    val description = "$variant, $state, font scale $fontScale"
+                    val root = views(variant).applied(variant, configured)
+                    val visible = visibleDescendants(root)
 
-                val visibleChildren = visibleDescendants(root)
-                visibleChildren.forEach { child ->
-                    val bounds = descendantBounds(root, child)
-                    val childDescription = "$description ${viewDescription(configuredContext, child)}"
-                    assertTrue("$childDescription has empty bounds $bounds", bounds.width() > 0 && bounds.height() > 0)
-                    assertTrue("$childDescription starts outside the root: $bounds", bounds.left >= 0 && bounds.top >= 0)
-                    assertTrue("$childDescription exceeds the right edge: $bounds", bounds.right <= root.width)
-                    assertTrue("$childDescription exceeds the bottom edge: $bounds", bounds.bottom <= root.height)
-                }
-
-                val visibleText = visibleChildren.filterIsInstance<TextView>()
-                assertEquals("$description visible text IDs", case.requiredText.keys, visibleText.map { it.id }.toSet())
-                visibleText.forEach { textView ->
-                    val textDescription = "$description ${viewDescription(configuredContext, textView)}"
-                    assertEquals(
-                        "$textDescription keeps its complete bound value",
-                        case.requiredText.getValue(textView.id),
-                        textView.text.toString(),
-                    )
-                    assertTextFits(textDescription, textView, textView.id in case.permittedEllipsisIds)
-                }
-                visibleText.indices.forEach { firstIndex ->
-                    for (secondIndex in firstIndex + 1 until visibleText.size) {
-                        val first = visibleText[firstIndex]
-                        val second = visibleText[secondIndex]
-                        assertFalse(
-                            "$description ${viewDescription(configuredContext, first)} overlaps " +
-                                "${viewDescription(configuredContext, second)}",
-                            Rect.intersects(descendantBounds(root, first), descendantBounds(root, second)),
+                    visible.forEach { child ->
+                        val bounds = descendantBounds(root, child)
+                        val name = "$description ${viewDescription(configured, child)}"
+                        assertTrue("$name has empty bounds $bounds", bounds.width() > 0 && bounds.height() > 0)
+                        assertTrue(
+                            "$name leaves the widget: $bounds",
+                            bounds.left >= 0 && bounds.top >= 0 && bounds.right <= root.width && bounds.bottom <= root.height,
                         )
                     }
-                }
-
-                val amount = root.findViewById<TextView>(R.id.widget_amount)
-                assertEquals("$description exact amount", summary.amount, amount.text.toString())
-                assertNoEllipsis("$description amount", amount)
-                assertUniformTextMinimum("$description amount", amount, configuredContext, minimumSp = 7f)
-
-                val label = root.findViewById<TextView>(R.id.widget_spent_label)
-                val labelFloor = if (case.layoutId == R.layout.widget_penny_wide) 9f else 8f
-                assertUniformTextMinimum("$description label", label, configuredContext, labelFloor)
-
-                val count = root.findViewById<TextView>(R.id.widget_count)
-                val countFloor = if (case.layoutId == R.layout.widget_penny_wide) 8f else 7f
-                assertUniformTextMinimum("$description support", count, configuredContext, countFloor)
-                if (fontScale == 1f) {
-                    assertNoEllipsis("$description support at the default font scale", count)
-                } else if (case.layoutId == R.layout.widget_penny_summary) {
-                    assertHasEllipsis("$description support uses safe end truncation", count)
-                }
-
-                if (case.layoutId == R.layout.widget_penny_wide) {
-                    val categories = root.findViewById<TextView>(R.id.widget_categories)
-                    assertEquals("$description keeps all bound category rows", categoryRows, categories.text.lines())
-                    assertUniformTextMinimum("$description categories", categories, configuredContext, minimumSp = 7f)
-                    if (fontScale == 1f) {
-                        assertNoEllipsis("$description categories at the default font scale", categories)
-                    } else {
-                        assertHasEllipsis("$description categories use safe end truncation", categories)
+                    visible.filterIsInstance<TextView>().forEach { text ->
+                        val narrowLabel = variant in NARROW_LINES && text.id == R.id.widget_spent_label
+                        assertTextFits(
+                            "$description ${viewDescription(configured, text)} '${text.text}'",
+                            text,
+                            ellipsisPermitted = narrowLabel || text.id in NAME_IDS,
+                        )
                     }
+
+                    assertTrue("$description amount", root.findViewById<View>(R.id.widget_amount) in visible)
+                    val targets =
+                        listOfNotNull(
+                            R.id.widget_add_button.takeIf { variant != WidgetVariant.Small },
+                            R.id.widget_privacy_button.takeIf { variant != WidgetVariant.LineNarrow },
+                        )
+                    targets.forEach { id ->
+                        val target = root.findViewById<View>(id)
+                        assertTrue("$description ${viewDescription(configured, target)} missing", target in visible)
+                        assertTrue("$description touch width", target.width >= touchTarget)
+                        assertTrue("$description touch height", target.height >= touchTarget)
+                        assertTrue("$description has no action", target.hasOnClickListeners())
+                    }
+                    assertTrue(root.findViewById<View>(R.id.widget_amount).hasOnClickListeners())
                 }
             }
-
-            val compactRoot =
-                PennyWidgetProvider
-                    .viewsForLayout(configuredContext, summary, R.layout.widget_penny_compact)
-                    .apply(configuredContext, null) as ViewGroup
-            val compactText = visibleDescendants(compactRoot).filterIsInstance<TextView>().joinToString("\n") { it.text }
-            categoryRows.forEach { row ->
-                assertFalse("compact widget exposed private category row $row", compactText.contains(row))
-            }
-            assertTrue(compactRoot.findViewById<View>(R.id.widget_count) == null)
-            assertTrue(compactRoot.findViewById<View>(R.id.widget_categories) == null)
         }
     }
 
     @Test
-    fun pre31SizeSelectionUsesLandscapeAndPortraitOptionBounds() {
-        assertEquals(R.layout.widget_penny_compact, PennyWidgetProvider.layoutForSize(110, 48))
-        assertEquals(R.layout.widget_penny_compact, PennyWidgetProvider.layoutForSize(220, 48))
-        assertEquals(R.layout.widget_penny_summary, PennyWidgetProvider.layoutForSize(110, 110))
-        assertEquals(R.layout.widget_penny_summary, PennyWidgetProvider.layoutForSize(219, 110))
-        assertEquals(R.layout.widget_penny_wide, PennyWidgetProvider.layoutForSize(220, 110))
+    fun aOneLineWidgetOffersPrivacyOnceItIsWideEnough() {
+        for ((width, offered) in listOf(110 to false, 159 to false, 160 to true, 200 to true, 220 to true)) {
+            val variant = WidgetVariant.of(width, 48)
+            val root = render(snapshot())(variant).applied(variant, widthDp = width, heightDp = 48)
+            val shown = visibleDescendants(root).map { it.id }
 
-        val heightSensitiveOptions =
-            Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 110)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 48)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
-            }
-        assertEquals(
-            R.layout.widget_penny_compact,
-            PennyWidgetProvider.landscapeLayoutForOptions(heightSensitiveOptions),
-        )
-        assertEquals(
-            R.layout.widget_penny_summary,
-            PennyWidgetProvider.portraitLayoutForOptions(heightSensitiveOptions),
-        )
-
-        val widthSensitiveOptions =
-            Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 220)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
-            }
-        assertEquals(
-            R.layout.widget_penny_wide,
-            PennyWidgetProvider.landscapeLayoutForOptions(widthSensitiveOptions),
-        )
-        assertEquals(
-            R.layout.widget_penny_summary,
-            PennyWidgetProvider.portraitLayoutForOptions(widthSensitiveOptions),
-        )
+            assertEquals("$width dp", offered, R.id.widget_privacy_button in shown)
+            assertTrue("$width dp", R.id.widget_add_button in shown)
+            assertTextFits("$width dp amount", root.findViewById(R.id.widget_amount), ellipsisPermitted = false)
+        }
     }
 
     @Test
-    fun pre31OrientationContainerSelectsLandscapeThenPortraitChildren() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val summary =
-            WidgetSummary(
-                label = "This month",
-                amount = "\$123.45",
-                count = "4 txns",
-                topCategory = "Food \$80.00",
-                compactAmount = "\$123.45",
+    fun headlineTextStaysTogetherAtEveryHeight() {
+        val density = context.resources.displayMetrics.density
+        for ((name, state) in listOf("budget" to snapshot(), "no budget" to snapshot(overallLimit = null))) {
+            for ((variant, heights) in listOf(WidgetVariant.Medium to listOf(170, 224, 264), WidgetVariant.Large to listOf(370, 420, 520))) {
+                for (height in heights) {
+                    val root = render(state)(variant).applied(variant, widthDp = 360, heightDp = height)
+                    val lines =
+                        listOf(R.id.widget_spent_label, R.id.widget_amount, R.id.widget_count).map { id ->
+                            val text = root.findViewById<TextView>(id)
+                            val bounds = descendantBounds(root, text)
+                            val top = bounds.top + text.totalPaddingTop
+                            top to top + text.layout.height
+                        }
+                    lines.zipWithNext { above, below ->
+                        val gap = (below.first - above.second) / density
+                        assertTrue("$name $variant at $height dp has a $gap dp gap", gap <= 8)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun budgetStatesBindTheirLabelAmountAndDailyContext() {
+        fun headline(
+            snapshot: PennyWidgetSnapshot,
+            variant: WidgetVariant = WidgetVariant.Medium,
+        ): List<String> {
+            val root = render(snapshot)(variant).applied(variant)
+            return listOf(R.id.widget_spent_label, R.id.widget_amount, R.id.widget_count)
+                .map { root.findViewById<TextView>(it).text.toString() }
+        }
+
+        assertEquals(listOf("Left to spend", "$876.55", "$97 a day for 9 days"), headline(snapshot()))
+        assertEquals(listOf("Left to spend", "$876", "$97 a day"), headline(snapshot(), WidgetVariant.Small))
+        assertEquals(listOf("Left to spend", "$876.55", "$123.45 of $1,000 spent"), headline(snapshot(), WidgetVariant.Large))
+        assertEquals(listOf("Over budget by", "$23.45", "9 days left"), headline(snapshot(overallLimit = 10_000)))
+        assertEquals(
+            "an overage is never rounded down",
+            listOf("Over budget by", "$24", "9 days left"),
+            headline(snapshot(overallLimit = 10_000), WidgetVariant.Small),
+        )
+        assertEquals(listOf("Spent this month", "$123.45", "Set a budget"), headline(snapshot(overallLimit = null)))
+        assertEquals(listOf("Spent this month", "$0.00", "Set a budget"), headline(snapshot(overallLimit = null, spentCents = 0)))
+
+        val medium = render(snapshot())(WidgetVariant.Medium).applied(WidgetVariant.Medium)
+        assertEquals("$876.55", medium.findViewById<View>(R.id.widget_amount).contentDescription.toString())
+    }
+
+    @Test
+    fun largeWidgetListsTheMostUsedUpLimitsAndAllOfTheReviewQueue() {
+        val root = render(snapshot(reviewCount = 4))(WidgetVariant.Large).applied(WidgetVariant.Large)
+
+        assertEquals(
+            listOf("Dining, Over limit, $3.45 over", "Travel, On track, $400.00 left"),
+            categoryDescriptions(root),
+        )
+        assertEquals("4 to review", root.findViewById<TextView>(R.id.widget_review_label).text.toString())
+
+        val clear = render(snapshot(categoryLimits = false))(WidgetVariant.Large).applied(WidgetVariant.Large)
+        assertEquals(emptyList<String>(), categoryDescriptions(clear))
+        assertEquals("All categorized", clear.findViewById<TextView>(R.id.widget_review_label).text.toString())
+
+        val oneRow = render(snapshot())(WidgetVariant.LargeOneRow).applied(WidgetVariant.LargeOneRow)
+        assertEquals(1, categoryDescriptions(oneRow).size)
+    }
+
+    @Test
+    fun reapplyingReplacesRowsAndShortcutsInsteadOfStackingThem() {
+        listOf(WidgetVariant.Medium, WidgetVariant.Large).forEach { variant ->
+            val views = render(snapshot())(variant)
+            val root = views.applied(variant)
+            val before = visibleDescendants(root).size
+
+            views.reapply(context, root)
+            root.layoutAt(variant.minWidthDp, variant.minHeightDp, context)
+
+            assertEquals("$variant", before, visibleDescendants(root).size)
+        }
+    }
+
+    @Test
+    fun hiddenWidgetsExposeNoMoneyOrProgress() {
+        listOf(snapshot(), snapshot(overallLimit = 1_000), snapshot(overallLimit = null)).forEach { snapshot ->
+            WidgetVariant.entries.forEach { variant ->
+                val root = render(snapshot, hidden = true)(variant).applied(variant)
+                val spoken =
+                    visibleDescendants(root).flatMap { view ->
+                        listOfNotNull((view as? TextView)?.text?.toString(), view.contentDescription?.toString())
+                    }
+
+                spoken.forEach { value ->
+                    assertFalse("$variant exposes $value", Regex("\\$|\\d+%|over|left to").containsMatchIn(value.lowercase()))
+                }
+                assertEquals("••••", root.findViewById<TextView>(R.id.widget_amount).text.toString())
+                listOf(R.id.widget_wave, R.id.widget_row_fill, R.id.widget_row_status).forEach { id ->
+                    val view = root.findViewById<View>(id)
+                    assertTrue("$variant shows progress", view == null || view.visibility == View.GONE)
+                }
+                if (variant == WidgetVariant.Large) {
+                    assertTrue(categoryDescriptions(root).all { it.endsWith(", amount hidden") })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun unreadableDataShowsUnavailableAndNeverAZero() =
+        runBlocking {
+            val snapshot = PennyWidgetProvider.snapshotOrNull(context) { throw IOException("Room read failed") }
+            assertNull(snapshot)
+
+            WidgetVariant.entries.forEach { variant ->
+                val root = render(snapshot)(variant).applied(variant)
+                val amount = root.findViewById<TextView>(R.id.widget_amount)
+
+                assertEquals("Unavailable", amount.text.toString())
+                assertEquals("Unavailable", amount.contentDescription.toString())
+                assertTrue(categoryDescriptions(root).isEmpty())
+                assertTrue(root.findViewById<View>(R.id.widget_tile) == null)
+                assertTrue(visibleDescendants(root).filterIsInstance<TextView>().none { "$" in it.text })
+            }
+        }
+
+    @Test
+    fun savedTransactionsReachTheWidgetWithTheAppsFinancialRules() =
+        runBlocking {
+            resetDatabase()
+            val today = LocalDate.of(2026, 6, 22)
+            val zone = ZoneId.of("UTC")
+            val noon = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+
+            fun entity(
+                id: String,
+                category: String,
+                cents: Int,
+                source: String = "local",
+                flowKind: FlowKind = FlowKind.NORMAL,
+                at: Long = noon,
+            ) = TransactionEntity(
+                id = id,
+                occurredAtEpochMillis = at,
+                merchant = id,
+                category = category,
+                note = "",
+                cents = cents,
+                recurringInterval = null,
+                source = source,
+                flowKind = flowKind,
             )
+            val database = FlowMoneyDatabase.get(context)
+            database.transactionDao().upsertAll(
+                listOf(
+                    entity("pets-1", "Pets", -1_000),
+                    entity("pets-2", " Pets ", -1_000),
+                    entity("coffee-1", "Coffee", -250),
+                    entity("coffee-2", "Coffee\t", -250),
+                    entity("coffee-3", "\u00a0Coffee", -1),
+                    entity("coffee-4", "Coffee ", -1),
+                    entity("refund", "Refund", 9_000),
+                    entity("unreviewed-1", "Gas", -2_000, source = "simplefin"),
+                    entity("unreviewed-2", "Gas", -2_000, source = "simplefin"),
+                    entity("unreviewed-income", "Salary", 4_000, source = "simplefin"),
+                    entity("transfer", "Transfer", -50_000, flowKind = FlowKind.TRANSFER),
+                    entity("future", "Pets", -70_000, at = noon + 86_400_000),
+                ),
+            )
+            database.budgetDao().changeLimit(BudgetTarget.Overall, 100_000)
+
+            val snapshot = PennyWidgetSnapshot.load(context, today, zone)
+
+            assertEquals(6_502, snapshot.budget.overall.spentCents)
+            assertEquals(3, snapshot.reviewCount)
+            assertEquals("labels are grouped as the app shows them", listOf("Coffee", "Pets", "Food"), snapshot.shortcuts)
+            val medium = render(snapshot)(WidgetVariant.Medium).applied(WidgetVariant.Medium)
+            assertEquals(
+                listOf("Coffee", "Pets", "Food"),
+                visibleDescendants(medium).filter { it.id == R.id.widget_tile_label }.map { (it as TextView).text.toString() },
+            )
+            assertEquals("$934.98", medium.findViewById<TextView>(R.id.widget_amount).text.toString())
+            resetDatabase()
+        }
+
+    @Test
+    fun privacyButtonsSetTheSettingWithoutTouchingData() =
+        runBlocking {
+            resetDatabase()
+            val dao = FlowMoneyDatabase.get(context).transactionDao()
+            dao.upsertAll(
+                listOf(
+                    TransactionEntity(
+                        id = "kept",
+                        occurredAtEpochMillis = 1_765_000_000_000,
+                        merchant = "Invented shop",
+                        category = "Food",
+                        note = "",
+                        cents = -100,
+                        recurringInterval = null,
+                    ),
+                ),
+            )
+            val before = dao.getAll()
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(false)
+
+            val hide = PennyWidgetProvider.privacyIntent(context, hide = true)
+            val show = PennyWidgetProvider.privacyIntent(context, hide = false)
+            assertFalse(hide == show)
+            listOf(hide to true, show to false, hide to true).forEach { (action, expected) ->
+                action.send()
+                withTimeout(10_000) { preferences.settings.first { it.hideWidgetAmounts == expected } }
+            }
+            val seen = mutableListOf<Boolean>()
+            val watcher = launch(Dispatchers.Unconfined) { preferences.settings.collect { seen += it.hideWidgetAmounts } }
+            val handled = CountDownLatch(2)
+            repeat(2) { hide.send(context, 0, null, { _, _, _, _, _ -> handled.countDown() }, null) }
+            assertTrue(withContext(Dispatchers.IO) { handled.await(30, TimeUnit.SECONDS) })
+            watcher.cancel()
+            assertEquals("a repeated Hide never shows amounts", listOf(true), seen)
+
+            preferences.setHideWidgetAmounts(false)
+            assertEquals(before, dao.getAll())
+            resetDatabase()
+        }
+
+    @Test
+    fun hidingWinsOverADelayedRenderOnEveryPlacedWidget() =
+        runBlocking {
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(false)
+            val placed = FakePlacedWidgets(ids = intArrayOf(1, 2, 3), failing = 2)
+            try {
+                val loading = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                val visible =
+                    launch(Dispatchers.IO) {
+                        PennyWidgetProvider.refresh(context, placed) {
+                            loading.complete(Unit)
+                            release.await()
+                            snapshot()
+                        }
+                    }
+                loading.await()
+                val hiding =
+                    launch(start = CoroutineStart.UNDISPATCHED) { PennyWidgetProvider.setAmountsHidden(context, true, placed) }
+                hiding.cancel()
+                release.complete(Unit)
+                visible.join()
+                hiding.join()
+
+                assertTrue(preferences.settings.value.hideWidgetAmounts)
+                assertEquals(setOf(1, 3), placed.drawn.keys)
+                placed.drawn.values.forEach { frames ->
+                    assertEquals(setOf("Amount hidden"), frames.map(::spokenAmount).toSet())
+                }
+            } finally {
+                preferences.setHideWidgetAmounts(false)
+            }
+        }
+
+    @Test
+    fun hidingMasksEveryWidgetBeforeTheDatabaseAnswers() =
+        runBlocking {
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(false)
+            val placed = FakePlacedWidgets(ids = intArrayOf(1, 2))
+            val release = CompletableDeferred<Unit>()
+            try {
+                PennyWidgetProvider.refresh(context, placed) { snapshot() }
+                assertEquals(listOf("$876.55", "$876.55"), placed.lastAmounts())
+
+                val loading = CompletableDeferred<Unit>()
+                val hiding =
+                    launch(Dispatchers.IO) {
+                        PennyWidgetProvider.setAmountsHidden(context, true, placed) {
+                            loading.complete(Unit)
+                            release.await()
+                            snapshot()
+                        }
+                    }
+                loading.await()
+                assertEquals(listOf("Amount hidden", "Amount hidden"), placed.lastAmounts())
+                assertEquals(listOf(2, 2), placed.drawn.values.map { it.size })
+
+                release.complete(Unit)
+                hiding.join()
+                assertEquals(listOf("Amount hidden", "Amount hidden"), placed.lastAmounts())
+                assertEquals(listOf(3, 3), placed.drawn.values.map { it.size })
+            } finally {
+                release.complete(Unit)
+                preferences.setHideWidgetAmounts(false)
+            }
+        }
+
+    @Test
+    fun aWidgetThatMissedItsMaskGetsItWithTheNextRefresh() =
+        runBlocking {
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(false)
+            val placed = FakePlacedWidgets(ids = intArrayOf(1, 2))
+            try {
+                PennyWidgetProvider.refresh(context, placed) { snapshot() }
+                placed.failing = 2
+                PennyWidgetProvider.setAmountsHidden(context, true, placed) { snapshot() }
+                assertEquals(listOf("Amount hidden", "$876.55"), placed.lastAmounts())
+
+                placed.failing = null
+                // A resize refreshes only its own widget.
+                placed.ids = intArrayOf(1)
+                PennyWidgetProvider.refresh(context, placed) { snapshot() }
+                assertEquals(listOf("Amount hidden", "Amount hidden"), placed.lastAmounts())
+            } finally {
+                preferences.setHideWidgetAmounts(false)
+            }
+        }
+
+    @Test
+    fun amountsStayHiddenWhenTheSettingCannotBeSaved() =
+        runBlocking {
+            val preferences = PennyPreferences.get(context)
+            preferences.setHideWidgetAmounts(false)
+            val placed = FakePlacedWidgets(ids = intArrayOf(1))
+            val folder = File(context.dataDir, "shared_prefs")
+            val stored = File(folder, "penny_preferences.xml")
+
+            fun savedAsHidden() = """name="hide_widget_amounts" value="true"""" in stored.readText()
+            try {
+                assertTrue(folder.setWritable(false))
+                PennyWidgetProvider.setAmountsHidden(context, true, placed) { snapshot() }
+                assertEquals(listOf("Amount hidden"), placed.lastAmounts())
+                assertFalse(savedAsHidden())
+
+                assertTrue(folder.setWritable(true))
+                PennyWidgetProvider.refresh(context, placed) { snapshot() }
+                assertTrue(savedAsHidden())
+
+                assertTrue(folder.setWritable(false))
+                PennyWidgetProvider.setAmountsHidden(context, false, placed) { snapshot() }
+                assertTrue(preferences.settings.value.hideWidgetAmounts)
+                assertEquals(listOf("Amount hidden"), placed.lastAmounts())
+            } finally {
+                folder.setWritable(true)
+                preferences.setHideWidgetAmounts(false)
+            }
+        }
+
+    @Test
+    fun hidingALiveWidgetClearsItsProgressBitmaps() {
+        val root = render(snapshot())(WidgetVariant.Large).applied(WidgetVariant.Large)
+        val wave = listOf(R.id.widget_wave_track, R.id.widget_wave_fill).map { root.findViewById<ImageView>(it) }
+        assertTrue(wave.all { it.drawable != null })
+
+        render(snapshot(), hidden = true)(WidgetVariant.Large).reapply(context, root)
+
+        assertTrue(wave.all { it.drawable == null })
+    }
+
+    private inner class FakePlacedWidgets(
+        var ids: IntArray,
+        var failing: Int? = null,
+    ) : PlacedWidgets {
+        val drawn = sortedMapOf<Int, MutableList<RemoteViews>>()
+
+        override fun ids() = ids
+
+        override fun options(id: Int) =
+            Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 360)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 224)
+            }
+
+        override fun update(
+            id: Int,
+            views: RemoteViews,
+        ) {
+            check(id != failing) { "This widget cannot be drawn" }
+            drawn.getOrPut(id) { mutableListOf() } += views
+        }
+
+        /** What each widget says now, by id. */
+        fun lastAmounts(): List<String> = drawn.values.map { spokenAmount(it.last()) }
+    }
+
+    private fun spokenAmount(views: RemoteViews): String =
+        views.apply(context, null).findViewById<View>(R.id.widget_amount).contentDescription.toString()
+
+    @Test
+    fun forcedThemesUseTheirOwnColoursAndSystemFollowsTheHost() {
+        listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES).forEach { nightMode ->
+            val host =
+                context.createConfigurationContext(
+                    Configuration(context.resources.configuration).apply {
+                        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
+                    },
+                )
+
+            fun amountColor(theme: PennyThemeMode): Int =
+                PennyWidgetViews(context, snapshot(), PennySettings(themeMode = theme))
+                    .render(WidgetVariant.Medium)
+                    .applied(WidgetVariant.Medium, host)
+                    .findViewById<TextView>(R.id.widget_amount)
+                    .currentTextColor
+
+            assertEquals(context.getColor(R.color.widget_light_on), amountColor(PennyThemeMode.Light))
+            assertEquals(context.getColor(R.color.widget_dark_on), amountColor(PennyThemeMode.Dark))
+            assertEquals(host.getColor(R.color.widget_on), amountColor(PennyThemeMode.System))
+        }
+    }
+
+    @Test
+    fun sizesChooseTheLargestVariantThatFits() {
+        assertEquals(WidgetVariant.LineNarrow, WidgetVariant.of(100, 40))
+        assertEquals(WidgetVariant.LineNarrow, WidgetVariant.of(159, 104))
+        assertEquals(WidgetVariant.LineCompact, WidgetVariant.of(160, 104))
+        assertEquals(WidgetVariant.LineCompact, WidgetVariant.of(200, 104))
+        assertEquals(WidgetVariant.Line, WidgetVariant.of(360, 104))
+        assertEquals(WidgetVariant.Small, WidgetVariant.of(170, 224))
+        assertEquals(WidgetVariant.MediumShort, WidgetVariant.of(360, 140))
+        assertEquals(WidgetVariant.Medium, WidgetVariant.of(360, 224))
+        assertEquals(WidgetVariant.LargeOneRow, WidgetVariant.of(360, 300))
+        assertEquals(WidgetVariant.LargeTwoRows, WidgetVariant.of(360, 344))
+        assertEquals(WidgetVariant.Large, WidgetVariant.of(360, 460))
+
         val options =
             Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 110)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 48)
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 170)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 360)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 104)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 224)
             }
-        val orientationViews = PennyWidgetProvider.orientationViewsFor(context, summary, options)
-        val landscapeContext =
-            context.createConfigurationContext(
-                Configuration(context.resources.configuration).apply {
-                    orientation = Configuration.ORIENTATION_LANDSCAPE
-                },
-            )
-        val portraitContext =
-            context.createConfigurationContext(
-                Configuration(context.resources.configuration).apply {
-                    orientation = Configuration.ORIENTATION_PORTRAIT
-                },
-            )
-
-        val landscapeRoot = orientationViews.apply(landscapeContext, null) as ViewGroup
-        val portraitRoot = orientationViews.apply(portraitContext, null) as ViewGroup
-
-        assertTrue(landscapeRoot.findViewById<View>(R.id.widget_count) == null)
-        assertEquals(
-            "4 txns · Food \$80.00",
-            portraitRoot.findViewById<TextView>(R.id.widget_count).text.toString(),
-        )
-        listOf(landscapeRoot, portraitRoot).forEach { root ->
-            assertEquals(summary.label, root.findViewById<TextView>(R.id.widget_spent_label).text.toString())
-            assertEquals(summary.amount, root.findViewById<TextView>(R.id.widget_amount).text.toString())
-            assertTrue(root.hasOnClickListeners())
-            assertTrue(root.findViewById<View>(R.id.widget_add_button).hasOnClickListeners())
-        }
+        assertEquals(WidgetVariant.Line, PennyWidgetProvider.landscapeVariantForOptions(options))
+        assertEquals(WidgetVariant.Small, PennyWidgetProvider.portraitVariantForOptions(options))
+        assertEquals(WidgetVariant.Small, PennyWidgetProvider.portraitVariantForOptions(Bundle()))
     }
-
-    @Test
-    fun optionsChangedUpdatesOnlyBeforeApi31() {
-        assertTrue(PennyWidgetProvider.shouldUpdateForOptionsChange(26))
-        assertTrue(PennyWidgetProvider.shouldUpdateForOptionsChange(30))
-        assertFalse(PennyWidgetProvider.shouldUpdateForOptionsChange(31))
-        assertFalse(PennyWidgetProvider.shouldUpdateForOptionsChange(36))
-    }
-
-    @Test
-    fun transactionSummaryExcludesTransfersAndIncludesUnreviewedNormalUnderOther() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-
-        fun transaction(
-            id: String,
-            category: String,
-            cents: Int,
-            source: String = "local",
-            reviewedAtEpochMillis: Long? = null,
-            flowKind: FlowKind = FlowKind.NORMAL,
-        ) = Transaction(
-            id = id,
-            occurredAtEpochMillis = 1L,
-            merchant = id,
-            category = category,
-            note = "",
-            cents = cents,
-            source = source,
-            reviewedAtEpochMillis = reviewedAtEpochMillis,
-            flowKind = flowKind,
-        )
-
-        val transactions =
-            listOf(
-                transaction(id = "local-food", category = "Food", cents = -4_000),
-                transaction(
-                    id = "reviewed-food",
-                    category = "Food",
-                    cents = -2_000,
-                    source = "simplefin",
-                    reviewedAtEpochMillis = 2L,
-                ),
-                transaction(
-                    id = "reviewed-travel",
-                    category = "Travel",
-                    cents = -1_000,
-                    source = "simplefin",
-                    reviewedAtEpochMillis = 3L,
-                ),
-                transaction(
-                    id = "unreviewed-travel",
-                    category = "Travel",
-                    cents = -12_000,
-                    source = "simplefin",
-                ),
-                transaction(
-                    id = "unreviewed-transfer",
-                    category = "Transfer",
-                    cents = -50_000,
-                    source = "simplefin",
-                    flowKind = FlowKind.TRANSFER,
-                ),
-            )
-        val summary = PennyWidgetProvider.summaryForTransactions(context, transactions)
-
-        assertEquals("\$190.00", summary.amount)
-        assertEquals("4 txns", summary.count)
-        assertEquals("Other \$120.00", summary.topCategory)
-        assertEquals(
-            listOf("Other \$120.00", "Food \$60.00", "Travel \$10.00"),
-            summary.topCategories,
-        )
-        assertEquals(1, summary.pendingReviewCount)
-
-        val onlyUnreviewed =
-            PennyWidgetProvider.summaryForTransactions(
-                context,
-                transactions.filter { it.isUnreviewed },
-            )
-        assertEquals("\$120.00", onlyUnreviewed.amount)
-        assertEquals("1 txn", onlyUnreviewed.count)
-        assertEquals("Other \$120.00", onlyUnreviewed.topCategory)
-        assertEquals(listOf("Other \$120.00"), onlyUnreviewed.topCategories)
-        assertEquals(1, onlyUnreviewed.pendingReviewCount)
-    }
-
-    @Test
-    fun everyWidgetVariantShowsAccessiblePendingReviewText() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-
-        listOf(1, 2).forEach { pendingReviewCount ->
-            val reviewText =
-                context.resources.getQuantityString(
-                    R.plurals.widget_pending_review_count,
-                    pendingReviewCount,
-                    pendingReviewCount,
-                )
-            assertEquals("$pendingReviewCount to review", reviewText)
-            val summary =
-                WidgetSummary(
-                    label = "This month",
-                    amount = "\$1,234.56",
-                    count = "4 txns",
-                    topCategory = "Food \$80.00",
-                    topCategories = listOf("Food \$80.00", "Travel \$43.45", "Bills \$12.34"),
-                    compactAmount = "\$1.2K",
-                    pendingReviewCount = pendingReviewCount,
-                )
-
-            listOf(
-                R.layout.widget_penny_compact,
-                R.layout.widget_penny_summary,
-                R.layout.widget_penny_wide,
-            ).forEach { layoutId ->
-                val root =
-                    PennyWidgetProvider
-                        .viewsForLayout(context, summary, layoutId)
-                        .apply(context, null) as ViewGroup
-                val label = root.findViewById<TextView>(R.id.widget_spent_label)
-                val amount = root.findViewById<TextView>(R.id.widget_amount)
-
-                assertEquals(
-                    if (layoutId == R.layout.widget_penny_compact) reviewText else summary.label,
-                    label.text.toString(),
-                )
-                assertEquals(
-                    if (layoutId == R.layout.widget_penny_compact) summary.compactAmount else summary.amount,
-                    amount.text.toString(),
-                )
-                assertEquals(summary.amount, amount.contentDescription.toString())
-                assertTrue(root.hasOnClickListeners())
-                assertTrue(root.findViewById<View>(R.id.widget_add_button).hasOnClickListeners())
-
-                when (layoutId) {
-                    R.layout.widget_penny_compact -> {
-                        assertEquals("This month · $reviewText", label.contentDescription.toString())
-                    }
-
-                    R.layout.widget_penny_summary -> {
-                        val supportingText = "$reviewText · 4 txns · Food \$80.00"
-                        val count = root.findViewById<TextView>(R.id.widget_count)
-                        assertEquals(supportingText, count.text.toString())
-                        assertEquals(supportingText, count.contentDescription.toString())
-                    }
-
-                    R.layout.widget_penny_wide -> {
-                        val count = root.findViewById<TextView>(R.id.widget_count)
-                        assertEquals("$reviewText · 4 txns", count.text.toString())
-                        assertEquals("$reviewText · 4 txns", count.contentDescription.toString())
-                        assertEquals(
-                            "Food \$80.00\nTravel \$43.45\nBills \$12.34",
-                            root.findViewById<TextView>(R.id.widget_categories).text.toString(),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    @Test
-    fun everyWidgetVariantKeepsExistingMetricsWhenNothingNeedsReview() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val summary =
-            WidgetSummary(
-                label = "This month",
-                amount = "\$1,234.56",
-                count = "4 txns",
-                topCategory = "Food \$80.00",
-                topCategories = listOf("Food \$80.00", "Travel \$43.45", "Bills \$12.34"),
-                compactAmount = "\$1.2K",
-                pendingReviewCount = 0,
-            )
-
-        listOf(
-            R.layout.widget_penny_compact,
-            R.layout.widget_penny_summary,
-            R.layout.widget_penny_wide,
-        ).forEach { layoutId ->
-            val root =
-                PennyWidgetProvider
-                    .viewsForLayout(context, summary, layoutId)
-                    .apply(context, null) as ViewGroup
-
-            assertEquals(summary.label, root.findViewById<TextView>(R.id.widget_spent_label).text.toString())
-            val amount = root.findViewById<TextView>(R.id.widget_amount)
-            assertEquals(
-                if (layoutId == R.layout.widget_penny_compact) summary.compactAmount else summary.amount,
-                amount.text.toString(),
-            )
-            assertEquals(summary.amount, amount.contentDescription.toString())
-            assertEquals("+", root.findViewById<TextView>(R.id.widget_add_button).text.toString())
-            assertTrue(root.hasOnClickListeners())
-            assertTrue(root.findViewById<View>(R.id.widget_add_button).hasOnClickListeners())
-
-            val representedText = visibleDescendants(root).filterIsInstance<TextView>().joinToString(" | ") { it.text }
-            assertFalse(representedText.contains("to review"))
-            when (layoutId) {
-                R.layout.widget_penny_summary -> {
-                    assertEquals(
-                        "4 txns · Food \$80.00",
-                        root.findViewById<TextView>(R.id.widget_count).text.toString(),
-                    )
-                }
-
-                R.layout.widget_penny_wide -> {
-                    assertEquals("4 txns", root.findViewById<TextView>(R.id.widget_count).text.toString())
-                    assertEquals(
-                        "Food \$80.00\nTravel \$43.45\nBills \$12.34",
-                        root.findViewById<TextView>(R.id.widget_categories).text.toString(),
-                    )
-                }
-            }
-        }
-    }
-
-    @Test
-    fun failedSummaryLoadBindsLocalizedUnavailableIncludingCompactTalkBack() =
-        runBlocking {
-            val context = ApplicationProvider.getApplicationContext<Context>()
-            val unavailable = context.getString(R.string.widget_unavailable)
-            val compactUnavailable = context.getString(R.string.widget_unavailable_compact)
-            val openApp = context.getString(R.string.widget_open_app)
-            val fallback =
-                PennyWidgetProvider.summaryOrFallback(context) { _ ->
-                    throw IOException("Room read failed")
-                }
-
-            assertEquals(unavailable, fallback.amount)
-            assertEquals(compactUnavailable, fallback.compactAmount)
-            assertEquals(openApp, fallback.count)
-            assertEquals(unavailable, fallback.topCategory)
-            assertEquals(listOf(unavailable), fallback.topCategories)
-            assertFalse(fallback.toString().contains("\$0.00"))
-
-            listOf(
-                R.layout.widget_penny_compact,
-                R.layout.widget_penny_summary,
-                R.layout.widget_penny_wide,
-            ).forEach { layoutId ->
-                val layoutName = context.resources.getResourceEntryName(layoutId)
-                val expectedAmount =
-                    if (layoutId == R.layout.widget_penny_compact) compactUnavailable else unavailable
-                val defaultRoot = RemoteViews(context.packageName, layoutId).apply(context, null) as ViewGroup
-                val defaultAmount = defaultRoot.findViewById<TextView>(R.id.widget_amount)
-                assertEquals("layout $layoutName default amount", expectedAmount, defaultAmount.text.toString())
-
-                when (layoutId) {
-                    R.layout.widget_penny_compact -> {
-                        assertEquals(
-                            "layout $layoutName default TalkBack amount",
-                            unavailable,
-                            defaultAmount.contentDescription.toString(),
-                        )
-                        assertTrue(defaultRoot.findViewById<View>(R.id.widget_count) == null)
-                        assertTrue(defaultRoot.findViewById<View>(R.id.widget_categories) == null)
-                    }
-
-                    R.layout.widget_penny_summary -> {
-                        assertEquals(
-                            "layout $layoutName default supporting text",
-                            openApp,
-                            defaultRoot.findViewById<TextView>(R.id.widget_count).text.toString(),
-                        )
-                        assertTrue(defaultRoot.findViewById<View>(R.id.widget_categories) == null)
-                    }
-
-                    R.layout.widget_penny_wide -> {
-                        assertEquals(
-                            "layout $layoutName default count",
-                            openApp,
-                            defaultRoot.findViewById<TextView>(R.id.widget_count).text.toString(),
-                        )
-                        assertEquals(
-                            "layout $layoutName default categories",
-                            unavailable,
-                            defaultRoot.findViewById<TextView>(R.id.widget_categories).text.toString(),
-                        )
-                    }
-                }
-
-                val root =
-                    PennyWidgetProvider
-                        .viewsForLayout(context, fallback, layoutId)
-                        .apply(context, null) as ViewGroup
-                val amount = root.findViewById<TextView>(R.id.widget_amount)
-                assertEquals(expectedAmount, amount.text.toString())
-                assertEquals("fallback TalkBack amount", unavailable, amount.contentDescription.toString())
-                when (layoutId) {
-                    R.layout.widget_penny_compact -> {
-                        assertTrue(root.findViewById<View>(R.id.widget_count) == null)
-                        assertTrue(root.findViewById<View>(R.id.widget_categories) == null)
-                    }
-
-                    R.layout.widget_penny_summary -> {
-                        assertEquals(
-                            "$openApp · $unavailable",
-                            root.findViewById<TextView>(R.id.widget_count).text.toString(),
-                        )
-                    }
-
-                    R.layout.widget_penny_wide -> {
-                        assertEquals(openApp, root.findViewById<TextView>(R.id.widget_count).text.toString())
-                        assertEquals(
-                            unavailable,
-                            root.findViewById<TextView>(R.id.widget_categories).text.toString(),
-                        )
-                    }
-                }
-            }
-        }
-
-    @Test
-    fun successfulZeroSummaryStillBindsExactZero() =
-        runBlocking {
-            val context = ApplicationProvider.getApplicationContext<Context>()
-            val zero =
-                WidgetSummary(
-                    label = context.getString(R.string.widget_spent_this_month),
-                    amount = MoneyFormatter.formatUsd(0),
-                    compactAmount = formatCompactWidgetUsd(0),
-                    count = context.resources.getQuantityString(R.plurals.widget_transaction_count, 0, 0),
-                    topCategory = context.getString(R.string.widget_no_spend),
-                )
-            val loaded = PennyWidgetProvider.summaryOrFallback(context) { zero }
-
-            assertEquals(zero, loaded)
-            listOf(
-                R.layout.widget_penny_compact,
-                R.layout.widget_penny_summary,
-                R.layout.widget_penny_wide,
-            ).forEach { layoutId ->
-                val root =
-                    PennyWidgetProvider
-                        .viewsForLayout(context, loaded, layoutId)
-                        .apply(context, null) as ViewGroup
-                val amount = root.findViewById<TextView>(R.id.widget_amount)
-                assertEquals("\$0.00", amount.text.toString())
-                assertEquals("\$0.00", amount.contentDescription.toString())
-                when (layoutId) {
-                    R.layout.widget_penny_summary -> {
-                        assertEquals(
-                            "0 txns · No spend",
-                            root.findViewById<TextView>(R.id.widget_count).text.toString(),
-                        )
-                    }
-
-                    R.layout.widget_penny_wide -> {
-                        assertEquals("0 txns", root.findViewById<TextView>(R.id.widget_count).text.toString())
-                        assertEquals(
-                            "No spend",
-                            root.findViewById<TextView>(R.id.widget_categories).text.toString(),
-                        )
-                    }
-                }
-            }
-        }
 
     @Test
     fun manifestRefreshActionsResolveAndRouteExplicitlyToWidgetProvider() {
@@ -935,39 +618,10 @@ class PennyWidgetIntentTest {
     }
 
     @Test
-    fun widgetDayNightColorsMeetWcagTextContrast() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val surfaces = mutableListOf<Int>()
-        listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES).forEach { nightMode ->
-            val configuration =
-                Configuration(context.resources.configuration).apply {
-                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
-                }
-            val configuredContext = context.createConfigurationContext(configuration)
-            val surface = configuredContext.getColor(R.color.widget_surface_inverse)
-            val quickAdd = configuredContext.getColor(R.color.widget_quick_add)
-            surfaces += surface
-            assertContrastAtLeast4Point5(
-                configuredContext.getColor(R.color.widget_on_surface_inverse),
-                surface,
-            )
-            assertContrastAtLeast4Point5(
-                configuredContext.getColor(R.color.widget_on_surface_inverse_muted),
-                surface,
-            )
-            assertContrastAtLeast4Point5(
-                configuredContext.getColor(R.color.widget_on_quick_add),
-                quickAdd,
-            )
-        }
-        assertFalse(surfaces[0] == surfaces[1])
-    }
-
-    @Test
     fun widgetDestinationsUseDistinctExplicitImmutableIntents() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val overview = PennyWidgetProvider.overviewIntent(context)
-        val add = PennyWidgetProvider.addTransactionIntent(context)
+        val overview = PennyWidgetProvider.destinationIntent(context, PennyDestination.Home)
+        val add = PennyWidgetProvider.destinationIntent(context, PennyDestination.AddTransaction())
         val expectedFlags =
             Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -1005,36 +659,130 @@ class PennyWidgetIntentTest {
     }
 
     @Test
+    fun everyDestinationHasItsOwnPendingIntent() {
+        val destinations =
+            listOf(
+                PennyDestination.Home,
+                PennyDestination.Activity,
+                PennyDestination.Budgets,
+                PennyDestination.Review,
+                PennyDestination.AddTransaction(),
+                PennyDestination.AddTransaction("Food"),
+                PennyDestination.AddTransaction("Travel"),
+                PennyDestination.Category(CategoryKey.Named("Food")),
+                PennyDestination.Category(CategoryKey.Named("Travel")),
+            )
+        val pending = destinations.map { PennyWidgetProvider.pendingIntent(context, it) }
+
+        assertEquals(destinations.size, pending.distinct().size)
+        assertTrue(pending.all { it.isImmutable })
+        val add = PennyWidgetProvider.destinationIntent(context, PennyDestination.AddTransaction("Food"))
+        assertTrue(add.getBooleanExtra(PennyWidgetProvider.EXTRA_OPEN_ADD_TRANSACTION, false))
+        assertEquals("Food", add.getStringExtra(PennyWidgetProvider.EXTRA_CATEGORY))
+        val category = PennyWidgetProvider.destinationIntent(context, PennyDestination.Category(CategoryKey.Named("Food")))
+        assertEquals("category", category.getStringExtra(PennyWidgetProvider.EXTRA_DESTINATION))
+        assertEquals("Food", category.getStringExtra(PennyWidgetProvider.EXTRA_CATEGORY))
+        pending.forEach(PendingIntent::cancel)
+    }
+
+    @Test
+    fun everyDestinationOpensItsScreenFromColdAndWarmLaunches() {
+        resetDatabase()
+        context.getSharedPreferences("flow_money", Context.MODE_PRIVATE).edit().clear().putBoolean("room_migrated", true).commit()
+        val destinations =
+            listOf(
+                PennyDestination.Home to "overview_list",
+                PennyDestination.Activity to "transactions_list",
+                PennyDestination.Budgets to "budgets_list",
+                PennyDestination.Review to "review_list",
+                PennyDestination.Category(CategoryKey.Named("Travel")) to "category_detail_list",
+                PennyDestination.AddTransaction() to "transaction_editor",
+                PennyDestination.AddTransaction("Coffee") to "transaction_editor",
+            )
+
+        fun assertArrived(
+            destination: PennyDestination,
+            tag: String,
+        ) {
+            composeRule.waitUntil(10_000) { runCatching { composeRule.onNodeWithTag(tag).assertIsDisplayed() }.isSuccess }
+            if (destination is PennyDestination.AddTransaction) {
+                destination.category?.let { composeRule.onNodeWithTag("category_chip_${it.lowercase()}").assertIsSelected() }
+            }
+        }
+
+        try {
+            destinations.forEach { (destination, tag) ->
+                ActivityScenario.launch<MainActivity>(PennyWidgetProvider.destinationIntent(context, destination)).use {
+                    assertArrived(destination, tag)
+                }
+            }
+            destinations.forEach { (destination, tag) ->
+                // onNewIntent replaces the launch intent, so the scenario can no longer close itself.
+                val scenario = ActivityScenario.launch(MainActivity::class.java)
+                composeRule.onNodeWithTag("tab_insights").performClick().assertIsSelected()
+                lateinit var activity: MainActivity
+                scenario.onActivity {
+                    activity = it
+                    it.onNewIntent(PennyWidgetProvider.destinationIntent(it, destination))
+                }
+                assertArrived(destination, tag)
+                scenario.onActivity { it.finishAndRemoveTask() }
+                composeRule.waitUntil(10_000) { activity.isDestroyed }
+            }
+        } finally {
+            resetDatabase()
+        }
+    }
+
+    @Test
+    fun theLargeHeadlineOpensBudgetsWhereverItIsTapped() {
+        resetDatabase()
+        context.getSharedPreferences("flow_money", Context.MODE_PRIVATE).edit().clear().putBoolean("room_migrated", true).commit()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        lateinit var activity: MainActivity
+        scenario.onActivity { activity = it }
+        try {
+            for ((variant, tab) in listOf(WidgetVariant.Large to "tab_budgets", WidgetVariant.Medium to "tab_home")) {
+                val root = render(snapshot())(variant).applied(variant)
+                for (id in listOf(R.id.widget_root, R.id.widget_amount)) {
+                    composeRule.onNodeWithTag("tab_insights").performClick().assertIsSelected()
+                    composeRule.runOnUiThread { root.findViewById<View>(id).performClick() }
+                    composeRule.waitUntil(10_000) { runCatching { composeRule.onNodeWithTag(tab).assertIsSelected() }.isSuccess }
+                }
+            }
+        } finally {
+            scenario.onActivity { it.finishAndRemoveTask() }
+            composeRule.waitUntil(10_000) { activity.isDestroyed }
+            resetDatabase()
+        }
+    }
+
+    @Test
     fun coldStartQuickAddWaitsForLearnedHistoryAndRequiresAnAmount() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         FlowMoneyDatabase.resetForTest()
         context.deleteDatabase("flow_money.db")
+        // Readiness waits for this legacy row's import, which the open transaction below holds back.
+        val learned =
+            Transaction(
+                id = "learned-travel",
+                occurredAtEpochMillis = 1_765_000_000_000,
+                merchant = "Should not be seeded",
+                category = "Travel",
+                note = "Should not be seeded",
+                cents = -4_200,
+            )
         context
             .getSharedPreferences("flow_money", Context.MODE_PRIVATE)
             .edit()
             .clear()
-            .putBoolean("room_migrated", true)
+            .putString("transactions_csv", CsvCodec.encode(listOf(learned)))
             .commit()
         val database = FlowMoneyDatabase.get(context)
-        runBlocking {
-            database.transactionDao().upsertAll(
-                listOf(
-                    TransactionEntity(
-                        id = "learned-travel",
-                        occurredAtEpochMillis = 1_765_000_000_000,
-                        merchant = "Should not be seeded",
-                        category = "Travel",
-                        note = "Should not be seeded",
-                        cents = -4_200,
-                        recurringInterval = null,
-                    ),
-                ),
-            )
-        }
         val sqlDatabase = database.openHelper.writableDatabase
         sqlDatabase.beginTransaction()
         var transactionOpen = true
-        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.addTransactionIntent(context))
+        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.destinationIntent(context, PennyDestination.AddTransaction()))
 
         try {
             composeRule.waitUntil(10_000) {
@@ -1052,15 +800,13 @@ class PennyWidgetIntentTest {
                 }.isSuccess
             }
             composeRule.onNodeWithTag("category_chip_travel").assertIsSelected()
-            composeRule.onNodeWithTag("quick_details").performClick()
             composeRule.onNodeWithTag("merchant_field").performScrollTo().assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
             )
             composeRule.onNodeWithTag("category_chip_travel").performScrollTo().assertIsSelected()
-            composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("amount_display"))
-            composeRule.onNodeWithTag("amount_display").assertTextContains("-\$0.00")
+            composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount \$0.00")
             composeRule.onNodeWithTag("save_transaction_button").performClick()
-            composeRule.onNodeWithText("Enter an amount").assertIsDisplayed()
+            composeRule.onNodeWithText("Enter an amount above \$0").assertIsDisplayed()
             assertTrue(runBlocking { database.transactionDao().getAll() }.size == 1)
         } finally {
             if (transactionOpen) sqlDatabase.endTransaction()
@@ -1080,12 +826,11 @@ class PennyWidgetIntentTest {
             .clear()
             .putBoolean("room_migrated", true)
             .commit()
-        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.addTransactionIntent(context))
+        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.destinationIntent(context, PennyDestination.AddTransaction()))
 
         try {
             composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
             composeRule.onNodeWithTag("amount_key_1").performClick()
-            composeRule.onNodeWithTag("quick_details").performClick()
             composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Restored widget draft")
             composeRule.onNodeWithTag("merchant_field").assertTextContains("Restored widget draft")
 
@@ -1104,7 +849,7 @@ class PennyWidgetIntentTest {
             composeRule.onNodeWithText("Discard changes?").assertDoesNotExist()
 
             scenario.onActivity { activity ->
-                activity.onNewIntent(PennyWidgetProvider.addTransactionIntent(activity))
+                activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.AddTransaction()))
             }
             composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
             composeRule.onNodeWithText("Keep editing").performClick()
@@ -1126,10 +871,10 @@ class PennyWidgetIntentTest {
             .clear()
             .putBoolean("room_migrated", true)
             .commit()
-        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.overviewIntent(context))
+        val scenario = ActivityScenario.launch<MainActivity>(PennyWidgetProvider.destinationIntent(context, PennyDestination.Home))
 
         try {
-            composeRule.onNodeWithTag("tab_transactions").performClick().assertIsSelected()
+            composeRule.onNodeWithTag("tab_activity").performClick().assertIsSelected()
 
             // Mirror a process-restored launch intent rather than the in-process object whose extra was removed.
             scenario.onActivity { activity ->
@@ -1137,11 +882,11 @@ class PennyWidgetIntentTest {
             }
             scenario.recreate()
 
-            composeRule.onNodeWithTag("tab_transactions").assertIsSelected()
+            composeRule.onNodeWithTag("tab_activity").assertIsSelected()
             scenario.onActivity { activity ->
-                activity.onNewIntent(PennyWidgetProvider.overviewIntent(activity))
+                activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.Home))
             }
-            composeRule.onNodeWithTag("tab_overview").assertIsSelected()
+            composeRule.onNodeWithTag("tab_home").assertIsSelected()
         } finally {
             scenario.close()
             FlowMoneyDatabase.resetForTest()
@@ -1161,37 +906,34 @@ class PennyWidgetIntentTest {
             .commit()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
 
-        composeRule.onNodeWithTag("tab_transactions").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("tab_activity").performClick().assertIsSelected()
         scenario.onActivity { activity ->
-            activity.onNewIntent(PennyWidgetProvider.overviewIntent(activity))
+            activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.Home))
         }
-        composeRule.onNodeWithTag("tab_overview").assertIsSelected()
+        composeRule.onNodeWithTag("tab_home").assertIsSelected()
         scenario.onActivity { activity ->
-            activity.onNewIntent(PennyWidgetProvider.addTransactionIntent(activity))
+            activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.AddTransaction()))
         }
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
         composeRule.onNodeWithTag("amount_key_1").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").performScrollTo().performTextInput("Dirty widget draft")
 
         scenario.onActivity { activity ->
-            activity.onNewIntent(PennyWidgetProvider.addTransactionIntent(activity))
+            activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.AddTransaction()))
         }
         composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
         composeRule.onNodeWithText("Keep editing").performClick()
         composeRule.onNodeWithTag("merchant_field").assertTextContains("Dirty widget draft")
 
         scenario.onActivity { activity ->
-            activity.onNewIntent(PennyWidgetProvider.addTransactionIntent(activity))
+            activity.onNewIntent(PennyWidgetProvider.destinationIntent(activity, PennyDestination.AddTransaction()))
         }
         composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
         composeRule.onNodeWithText("Discard").performClick()
-        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("merchant_field").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
         )
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("amount_display"))
-        composeRule.onNodeWithTag("amount_display").assertTextContains("-$0.00")
+        composeRule.onNodeWithTag("amount_display").assertContentDescriptionEquals("Amount $0.00")
         scenario.onActivity { it.finishAndRemoveTask() }
     }
 
@@ -1235,6 +977,82 @@ class PennyWidgetIntentTest {
         assertTrue("$action did not resolve through its manifest filter", match?.filter?.hasAction(action) == true)
     }
 
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    private fun resetDatabase() {
+        FlowMoneyDatabase.resetForTest()
+        context.deleteDatabase("flow_money.db")
+    }
+
+    /** June 22nd, with $123.45 spent and nine days left. */
+    private fun snapshot(
+        overallLimit: Long? = 100_000,
+        spentCents: Int = 12_345,
+        categoryLimits: Boolean = true,
+        reviewCount: Int = 0,
+    ): PennyWidgetSnapshot {
+        val today = LocalDate.of(2026, 6, 22)
+        val zone = ZoneId.of("UTC")
+        val at = today.atStartOfDay(zone).toInstant().toEpochMilli()
+
+        fun expense(
+            category: String,
+            cents: Int,
+        ) = Transaction(id = category, occurredAtEpochMillis = at, merchant = category, category = category, note = "", cents = -cents)
+        val dining = spentCents / 2
+        val limits =
+            listOfNotNull(overallLimit?.let { BudgetLimitEntity(BudgetScope.OVERALL, "", it) }) +
+                if (categoryLimits) {
+                    listOf(
+                        BudgetLimitEntity(BudgetScope.CATEGORY, "Travel", 40_000 + (spentCents - dining).toLong()),
+                        BudgetLimitEntity(BudgetScope.CATEGORY, "Dining", (dining - 345).coerceAtLeast(1).toLong()),
+                    )
+                } else {
+                    emptyList()
+                }
+        return PennyWidgetSnapshot(
+            budget =
+                BudgetAnalytics.snapshot(
+                    limits = limits,
+                    transactions = listOf(expense("Dining", dining), expense("Travel", spentCents - dining)),
+                    earliestEpochMillis = at,
+                    today = today,
+                    zoneId = zone,
+                ),
+            reviewCount = reviewCount,
+            shortcuts = listOf("Food", "Home improvement and garden supplies", "Restaurants"),
+        )
+    }
+
+    private fun render(
+        snapshot: PennyWidgetSnapshot?,
+        hidden: Boolean = false,
+    ): (WidgetVariant) -> RemoteViews =
+        PennyWidgetViews(context, snapshot, PennySettings(hideWidgetAmounts = hidden))::render
+
+    private fun RemoteViews.applied(
+        variant: WidgetVariant,
+        host: Context = context,
+        widthDp: Int = variant.minWidthDp,
+        heightDp: Int = variant.minHeightDp,
+    ): ViewGroup = (apply(host, null) as ViewGroup).also { it.layoutAt(widthDp, heightDp, host) }
+
+    private fun ViewGroup.layoutAt(
+        widthDp: Int,
+        heightDp: Int,
+        host: Context,
+    ) {
+        val density = host.resources.displayMetrics.density
+        measure(
+            View.MeasureSpec.makeMeasureSpec((widthDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((heightDp * density + 0.5f).toInt(), View.MeasureSpec.EXACTLY),
+        )
+        layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    private fun categoryDescriptions(root: ViewGroup): List<String> =
+        visibleDescendants(root).filter { it.id == R.id.widget_row }.map { it.contentDescription.toString() }
+
     private fun visibleDescendants(root: ViewGroup): List<View> =
         buildList {
             fun addVisibleChildren(parent: ViewGroup) {
@@ -1275,127 +1093,6 @@ class PennyWidgetIntentTest {
         }
     }
 
-    private fun assertNoEllipsis(
-        description: String,
-        textView: TextView,
-    ) {
-        val layout = requireNotNull(textView.layout) { "$description has no text layout" }
-        repeat(layout.lineCount) { line ->
-            assertEquals("$description ellipsized line $line", 0, layout.getEllipsisCount(line))
-        }
-        assertEquals(
-            "$description did not lay out all bound text",
-            textView.text.length,
-            layout.getLineEnd(layout.lineCount - 1),
-        )
-    }
-
-    private fun assertHasEllipsis(
-        description: String,
-        textView: TextView,
-    ) {
-        val layout = requireNotNull(textView.layout) { "$description has no text layout" }
-        assertEquals("$description truncation policy", TextUtils.TruncateAt.END, textView.ellipsize)
-        assertTrue(
-            "$description unexpectedly fit; the worst-case fixture must exercise truncation",
-            (0 until layout.lineCount).any { layout.getEllipsisCount(it) > 0 },
-        )
-    }
-
-    private fun assertUniformTextMinimum(
-        description: String,
-        textView: TextView,
-        context: Context,
-        minimumSp: Float,
-    ) {
-        val metrics = context.resources.displayMetrics
-        val configuredMinSp = pixelsToSp(textView.autoSizeMinTextSize.toFloat(), metrics)
-        val actualSp = pixelsToSp(textView.textSize, metrics)
-        assertEquals(
-            "$description autosize type",
-            TextView.AUTO_SIZE_TEXT_TYPE_UNIFORM,
-            textView.autoSizeTextType,
-        )
-        assertTrue(
-            "$description configured minimum was ${configuredMinSp}sp",
-            configuredMinSp + 0.25f >= minimumSp,
-        )
-        assertTrue(
-            "$description rendered below ${minimumSp}sp at ${actualSp}sp",
-            actualSp + 0.25f >= minimumSp,
-        )
-    }
-
-    private fun assertCompactRoundedCardGeometry(
-        description: String,
-        root: ViewGroup,
-        visibleText: List<TextView>,
-        density: Float,
-    ) {
-        val requiredInset = (8 * density + 0.5f).toInt()
-        val requiredGap = (4 * density + 0.5f).toInt()
-        assertTrue("$description left inset", root.paddingLeft >= requiredInset)
-        assertTrue("$description right inset", root.paddingRight >= requiredInset)
-
-        val textColumnBounds = descendantBounds(root, root.getChildAt(0))
-        val addBounds = descendantBounds(root, root.findViewById(R.id.widget_add_button))
-        assertTrue(
-            "$description add pill gap was ${addBounds.left - textColumnBounds.right}px",
-            addBounds.left - textColumnBounds.right >= requiredGap,
-        )
-
-        val background = root.background as GradientDrawable
-        val cornerRadius = background.cornerRadius
-        val safeInset = minOf(root.paddingLeft, root.paddingRight).toFloat()
-        assertTrue(
-            "$description corner radius $cornerRadius exceeds safe inset $safeInset",
-            cornerRadius <= safeInset + 0.5f,
-        )
-        visibleText.forEach { textView ->
-            val bounds = descendantBounds(root, textView)
-            assertTrue(
-                "$description ${viewDescription(root.context, textView)} can draw left of the rounded card: $bounds",
-                bounds.left + 0.5f >= cornerRadius,
-            )
-            assertTrue(
-                "$description ${viewDescription(root.context, textView)} can draw right of the rounded card: $bounds",
-                bounds.right - 0.5f <= root.width - cornerRadius,
-            )
-        }
-    }
-
-    private fun assertUniformAddButtonAutoSize(
-        description: String,
-        addButton: TextView,
-        context: Context,
-    ) {
-        val metrics = context.resources.displayMetrics
-        val minSp = pixelsToSp(addButton.autoSizeMinTextSize.toFloat(), metrics)
-        val maxSp = pixelsToSp(addButton.autoSizeMaxTextSize.toFloat(), metrics)
-        assertEquals("$description add autosize type", TextView.AUTO_SIZE_TEXT_TYPE_UNIFORM, addButton.autoSizeTextType)
-        assertEquals("$description add autosize minimum", 14f, minSp, 0.25f)
-        assertEquals("$description add autosize maximum", 23f, maxSp, 0.25f)
-        assertTrue(
-            "$description add text below autosize minimum",
-            addButton.textSize + 0.5f >= addButton.autoSizeMinTextSize,
-        )
-        assertTrue(
-            "$description add text above autosize maximum",
-            addButton.textSize - 0.5f <= addButton.autoSizeMaxTextSize,
-        )
-    }
-
-    private fun pixelsToSp(
-        pixels: Float,
-        metrics: android.util.DisplayMetrics,
-    ): Float =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            TypedValue.deriveDimension(TypedValue.COMPLEX_UNIT_SP, pixels, metrics)
-        } else {
-            @Suppress("DEPRECATION")
-            pixels / metrics.scaledDensity
-        }
-
     private fun viewDescription(
         context: Context,
         view: View,
@@ -1414,32 +1111,8 @@ class PennyWidgetIntentTest {
             root.offsetDescendantRectToMyCoords(child, it)
         }
 
-    private data class WidgetLayoutCase(
-        val name: String,
-        val layoutId: Int,
-        val widthDp: Int,
-        val heightDp: Int,
-        val requiredText: Map<Int, String>,
-        val permittedEllipsisIds: Set<Int> = emptySet(),
-    )
-
-    private fun assertContrastAtLeast4Point5(
-        foreground: Int,
-        background: Int,
-    ) {
-        val lighter = maxOf(relativeLuminance(foreground), relativeLuminance(background))
-        val darker = minOf(relativeLuminance(foreground), relativeLuminance(background))
-        val contrast = (lighter + 0.05) / (darker + 0.05)
-        assertTrue("Expected contrast >= 4.5:1, was $contrast:1", contrast >= 4.5)
-    }
-
-    private fun relativeLuminance(color: Int): Double =
-        0.2126 * linearized(Color.red(color)) +
-            0.7152 * linearized(Color.green(color)) +
-            0.0722 * linearized(Color.blue(color))
-
-    private fun linearized(component: Int): Double {
-        val value = component / 255.0
-        return if (value <= 0.04045) value / 12.92 else Math.pow((value + 0.055) / 1.055, 2.4)
+    private companion object {
+        val NARROW_LINES = setOf(WidgetVariant.LineNarrow, WidgetVariant.LineCompact)
+        val NAME_IDS = setOf(R.id.widget_row_name, R.id.widget_tile_label)
     }
 }

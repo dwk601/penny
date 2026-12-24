@@ -18,6 +18,9 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -56,7 +59,7 @@ class Phase4UiTest {
     fun emptyOverviewActionsCallAddAndDataCallbacks() {
         var adds = 0
         var data = 0
-        setEmptyScreen(DashboardTab.Overview, onAdd = { adds++ }, onData = { data++ })
+        setEmptyScreen(DashboardTab.Home, onAdd = { adds++ }, onData = { data++ })
 
         composeRule.onNodeWithTag("empty_add_transaction").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("empty_data_action").assertIsDisplayed().performClick()
@@ -69,7 +72,7 @@ class Phase4UiTest {
     fun emptyTransactionsStateRemainsActionable() {
         var adds = 0
         var data = 0
-        setEmptyScreen(DashboardTab.Transactions, onAdd = { adds++ }, onData = { data++ })
+        setEmptyScreen(DashboardTab.Activity, onAdd = { adds++ }, onData = { data++ })
 
         composeRule.onNodeWithTag("empty_add_transaction").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("empty_data_action").assertIsDisplayed().performClick()
@@ -86,9 +89,9 @@ class Phase4UiTest {
                 val density = LocalDensity.current
                 SideEffect { forcedDensity = density.density }
                 MaterialTheme {
-                    FlowMoneyScreen(
+                    TabScreen(
                         uiState = MainUiState(isLoading = false),
-                        selectedTab = DashboardTab.Overview,
+                        selectedTab = DashboardTab.Home,
                         onChartRangeModeSelected = {},
                         onSelectedMonthChange = {},
                         onEdit = {},
@@ -104,7 +107,7 @@ class Phase4UiTest {
 
         val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
         val page = composeRule.onNodeWithTag("overview_list").fetchSemanticsNode().boundsInRoot
-        val maxPageWidth = 720.dp.value * forcedDensity
+        val maxPageWidth = 632.dp.value * forcedDensity
         assertTrue("page width=${page.width}, expected=$maxPageWidth", kotlin.math.abs(page.width - maxPageWidth) <= 2f)
         assertTrue("page left=${page.left}, root=$root, page=$page", kotlin.math.abs(page.left - (root.width - page.width) / 2f) <= 2f)
         composeRule.onNodeWithTag("empty_add_transaction").performScrollTo().assertIsDisplayed()
@@ -118,23 +121,11 @@ class Phase4UiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(700.dp, 360.dp))) {
                 MaterialTheme {
                     if (showData) {
-                        DataSheet(
-                            simpleFin = SimpleFinUiState(),
-                            operation = null,
-                            onOpenSetup = {},
-                            onConnect = {},
-                            onSync = {},
-                            onImport = {},
-                            onExport = {},
-                            onDisconnect = {},
-                            onClose = { showData = false },
-                            onRetryConnection = {},
-                            onCancelPendingConnection = {},
-                        )
+                        SettingsScreen(settingsState(), SettingsActions(back = { showData = false }))
                     } else {
-                        FlowMoneyScreen(
+                        TabScreen(
                             uiState = MainUiState(isLoading = false),
-                            selectedTab = DashboardTab.Overview,
+                            selectedTab = DashboardTab.Home,
                             onChartRangeModeSelected = {},
                             onSelectedMonthChange = {},
                             onEdit = {},
@@ -148,11 +139,12 @@ class Phase4UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("overview_month").assertIsDisplayed()
+        composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_list").performScrollToNode(hasTestTag("empty_add_transaction"))
         composeRule.onNodeWithTag("empty_add_transaction").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("empty_data_action").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("csv_export_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_import_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_export_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_setup_token").performScrollTo().assertIsDisplayed()
     }
 
@@ -161,9 +153,9 @@ class Phase4UiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.3f)) {
                 MaterialTheme {
-                    FlowMoneyScreen(
+                    TabScreen(
                         uiState = nonEmptyState(),
-                        selectedTab = DashboardTab.Overview,
+                        selectedTab = DashboardTab.Home,
                         onChartRangeModeSelected = {},
                         onSelectedMonthChange = {},
                         onEdit = {},
@@ -175,8 +167,8 @@ class Phase4UiTest {
                 }
             }
         }
-        composeRule.onNodeWithText("Income").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Net").assertIsDisplayed()
+        composeRule.onNodeWithTag("hero_amount").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("set_budget").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -184,55 +176,42 @@ class Phase4UiTest {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.3f)) {
                 MaterialTheme {
-                    DataSheet(
-                        simpleFin = SimpleFinUiState(),
-                        operation = null,
-                        onOpenSetup = {},
-                        onConnect = {},
-                        onSync = {},
-                        onImport = {},
-                        onExport = {},
-                        onDisconnect = {},
-                        onClose = {},
-                        onRetryConnection = {},
-                        onCancelPendingConnection = {},
-                    )
+                    SettingsScreen(settingsState(), SettingsActions())
                 }
             }
         }
-        composeRule.onNodeWithTag("csv_import_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("csv_export_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_import_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("csv_export_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_setup_token").performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun fontScaleKeepsEditorDateAndTimeControlsSeparateAndReachable() {
         composeRule.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.3f)) {
-                MaterialTheme {
-                    TransactionEditor(
-                        transaction = null,
-                        draft = newEditorDraft(),
-                        suggestionHistory = TransactionSuggestionHistory.Empty,
-                        onDraftChange = {},
-                        onSave = {},
-                        onDelete = null,
-                        onCancel = {},
-                        persistenceBusy = false,
-                    )
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 1_200.dp))) {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.3f)) {
+                    MaterialTheme {
+                        TransactionEditor(
+                            transaction = null,
+                            draft = { newEditorDraft() },
+                            suggestionHistory = TransactionSuggestionHistory.Empty,
+                            onDraftChange = {},
+                            onSave = {},
+                            onDelete = null,
+                            onCancel = {},
+                            persistenceBusy = false,
+                        )
+                    }
                 }
             }
         }
 
-        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithTag("more_details_toggle").performClick()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
-        val date = composeRule.onNodeWithTag("date_picker_button").fetchSemanticsNode().boundsInRoot
-        val time = composeRule.onNodeWithTag("time_picker_button").fetchSemanticsNode().boundsInRoot
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("time_picker_button"))
+        val date = composeRule.onNodeWithTag("date_picker_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val time = composeRule.onNodeWithTag("time_picker_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(date.bottom <= time.top || date.right <= time.left)
-        composeRule.onNodeWithTag("date_picker_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("time_picker_button").assertIsDisplayed()
     }
 
     @Test
@@ -244,18 +223,20 @@ class Phase4UiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
                     FlowMoneyTheme {
-                        TransactionEditor(transaction = null, draft = draft, suggestionHistory = TransactionSuggestionHistory.Empty,
-                            onDraftChange = { draft = it }, onSave = {}, onDelete = {}, onCancel = {}, persistenceBusy = false)
+                        TransactionEditor(transaction = null, draft = { draft }, suggestionHistory = TransactionSuggestionHistory.Empty,
+                            onDraftChange = { draft = it(draft) }, onSave = {}, onDelete = {}, onCancel = {}, persistenceBusy = false)
                     }
                 }
             }
         }
         val examples = listOf(
-            newEditorDraft().copy(amount = "12.50", isExpense = true) to "Save expense",
-            newEditorDraft().copy(amount = "12.50", isExpense = false) to "Save income",
-            newEditorDraft().copy(amount = "12.50", isExpense = true, source = "simplefin", flowKind = FlowKind.TRANSFER) to "Save transfer",
-            newEditorDraft().copy(amount = "12.50", isExpense = false, flowKind = FlowKind.NORMAL, flowKindOverride = FlowKind.TRANSFER) to "Save transfer",
-            newEditorDraft().copy(amount = "12.50", isExpense = true, flowKind = FlowKind.TRANSFER, flowKindOverride = FlowKind.NORMAL) to "Save expense",
+            newEditorDraft().copy(amount = "12.50", isExpense = true),
+            newEditorDraft().copy(amount = "12.50", isExpense = false),
+            newEditorDraft().copy(amount = "12.50", isExpense = true, source = "simplefin", flowKind = FlowKind.TRANSFER),
+            newEditorDraft().copy(amount = "12.50", isExpense = false, flowKind = FlowKind.NORMAL, flowKindOverride = FlowKind.TRANSFER),
+            newEditorDraft().copy(amount = "12345678.90", isExpense = true, flowKind = FlowKind.TRANSFER, flowKindOverride = FlowKind.NORMAL),
+        ).map { it.copy(category = "Food") }.zip(
+            listOf("Save $12.50", "Save $12.50", "Save $12.50", "Save $12.50", "Save $12,345,678.90"),
         )
         for (screenWidth in listOf(300, 360)) for (fontScale in listOf(1f, 2f)) for ((example, label) in examples) {
             composeRule.runOnIdle { width = screenWidth; scale = fontScale; draft = example }
@@ -265,9 +246,16 @@ class Phase4UiTest {
             val bounds = text.fetchSemanticsNode().boundsInRoot
             val layouts = mutableListOf<TextLayoutResult>()
             text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertEquals(1, layouts.single().lineCount)
-            assertFalse(layouts.single().isLineEllipsized(0))
-            assertFalse("$screenWidth/$fontScale $label overflow", layouts.single().hasVisualOverflow)
+            // Only an eight-digit amount may wrap; it is never truncated.
+            if (label == "Save $12.50") assertEquals(1, layouts.single().lineCount)
+            assertFalse(layouts.single().isLineEllipsized(layouts.single().lineCount - 1))
+            // Centred text reports the full paragraph width, so measure the drawn lines instead.
+            with(layouts.single()) {
+                assertFalse("$screenWidth/$fontScale $label clipped", didOverflowHeight)
+                repeat(lineCount) {
+                    assertTrue("$screenWidth/$fontScale $label overflow", getLineRight(it) - getLineLeft(it) <= size.width + 1)
+                }
+            }
             assertTrue("$screenWidth/$fontScale $label $bounds not within $save", bounds.left >= save.left && bounds.right <= save.right && bounds.top >= save.top && bounds.bottom <= save.bottom)
         }
     }
@@ -279,11 +267,11 @@ class Phase4UiTest {
         var deletes = 0
         composeRule.setContent {
             FlowMoneyTheme(darkTheme = dark) {
-                val expenseColor = LocalFinanceColors.current.expense
-                val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                val expenseColor = MaterialTheme.colorScheme.error
+                val disabledColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
                 Surface {
                     Box {
-                        TransactionEditor(transaction = null, draft = newEditorDraft().copy(amount = "12.50"), suggestionHistory = TransactionSuggestionHistory.Empty,
+                        TransactionEditor(transaction = null, draft = { newEditorDraft().copy(amount = "12.50") }, suggestionHistory = TransactionSuggestionHistory.Empty,
                             onDraftChange = {}, onSave = {}, onDelete = { deletes++ }, onCancel = {}, persistenceBusy = busy)
                         Box(Modifier.size(12.dp).background(expenseColor).testTag("expense_reference"))
                         Box(Modifier.offset(x = 16.dp).size(12.dp).background(MaterialTheme.colorScheme.surface).background(disabledColor).testTag("disabled_reference"))
@@ -333,14 +321,14 @@ class Phase4UiTest {
         composeRule.setContent {
             FlowMoneyTheme(darkTheme = false) {
                 val primaryColor = MaterialTheme.colorScheme.primary
-                val secondaryColor = MaterialTheme.colorScheme.secondaryContainer
+                val secondaryColor = MaterialTheme.colorScheme.surfaceContainer
                 SideEffect { primary = primaryColor; secondary = secondaryColor }
                 androidx.compose.foundation.layout.Column {
                     // Sample the container color without the render-thread press overlay.
                     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalRippleConfiguration provides null) {
-                        SuggestionChip("Near me", selected = selected, isSelection = false, testTag = "near_me_fixture", onClick = { selected = !selected })
+                        PennyChip("Near me", selected = selected, testTag = "near_me_fixture", onClick = { selected = !selected })
                     }
-                    SuggestionChip(if (expanded) "Less" else "More", isSelection = false, testTag = "more_less_fixture", onClick = { expanded = !expanded })
+                    PennyChip(if (expanded) "Less" else "More", testTag = "more_less_fixture", onClick = { expanded = !expanded })
                 }
             }
         }
@@ -374,9 +362,9 @@ class Phase4UiTest {
             MaterialTheme {
                 TransactionEditor(
                     transaction = null,
-                    draft = draftState.value,
+                    draft = { draftState.value },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
-                    onDraftChange = { draftState.value = it },
+                    onDraftChange = { draftState.value = it(draftState.value) },
                     onSave = {},
                     onDelete = null,
                     onCancel = {},
@@ -385,11 +373,19 @@ class Phase4UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("quick_details").performClick()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
-        composeRule.onNodeWithText("Hide details").assertIsDisplayed()
+        fun assertDetails(state: String) {
+            composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
+            composeRule.onNodeWithTag("more_details_toggle")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
+        }
+        fun assertAddressShown() {
+            composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("note_field"))
+            composeRule.onNodeWithTag("note_field").assertIsDisplayed().assertTextContains("123 Main Street")
+        }
+
+        assertDetails("Expanded")
         composeRule.onNodeWithTag("more_details_toggle").performClick()
-        composeRule.onNodeWithText("More details").assertIsDisplayed()
+        assertDetails("Collapsed")
 
         composeRule.runOnIdle {
             val currentDraft = draftState.value
@@ -399,17 +395,16 @@ class Phase4UiTest {
                     note = currentDraft.note.ifBlank { "123 Main Street" },
                 )
         }
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("note_field"))
-        composeRule.onNodeWithTag("note_field").assertIsDisplayed().assertTextContains("123 Main Street")
-        composeRule.onNodeWithText("Hide details").assertIsDisplayed()
+        assertAddressShown()
+        assertDetails("Collapsed")
+        composeRule.onNodeWithTag("more_details_toggle").performClick()
 
         restoration.emulateSavedInstanceStateRestore()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("note_field"))
-        composeRule.onNodeWithTag("note_field").assertIsDisplayed().assertTextContains("123 Main Street")
+        assertAddressShown()
         composeRule.runOnIdle {
             draftState.value = draftState.value.copy(merchant = "Corner Cafe Updated")
         }
-        composeRule.onNodeWithText("Hide details").assertIsDisplayed()
+        assertDetails("Expanded")
     }
 
     @Test
@@ -419,7 +414,7 @@ class Phase4UiTest {
             MaterialTheme {
                 TransactionEditor(
                     transaction = null,
-                    draft = newEditorDraft(),
+                    draft = { newEditorDraft() },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
                     onDraftChange = {},
                     onSave = {},
@@ -430,17 +425,76 @@ class Phase4UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("quick_details").performClick()
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("more_details_toggle"))
         composeRule.onNodeWithText("Does not repeat", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("more_details_toggle").performClick()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
-        composeRule.onNodeWithTag("date_picker_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("time_picker_button"))
+        composeRule.onNodeWithTag("time_picker_button").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("date_picker_button"))
-        composeRule.onNodeWithTag("date_picker_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("amount_key_back"))
-        composeRule.onNodeWithTag("amount_key_back").assertContentDescriptionEquals("Delete last digit")
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("time_picker_button"))
+        composeRule.onNodeWithTag("time_picker_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("amount_key_back").assertContentDescriptionEquals("Delete digit")
+    }
+
+    @Test
+    fun landscapePhonesKeepThePadAmountAndSaveVisible() {
+        var size by mutableStateOf(DpSize(640.dp, 312.dp))
+        var scale by mutableStateOf(1f)
+        var draft by mutableStateOf(newEditorDraft())
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(size)) {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
+                    FlowMoneyTheme {
+                        TransactionEditor(
+                            transaction = null,
+                            draft = { draft },
+                            suggestionHistory = TransactionSuggestionHistory.Empty,
+                            onDraftChange = { draft = it(draft) },
+                            onSave = {},
+                            onDelete = null,
+                            onCancel = {},
+                            persistenceBusy = false,
+                        )
+                    }
+                }
+            }
+        }
+        for (window in listOf(DpSize(640.dp, 312.dp), DpSize(880.dp, 364.dp))) for (fontScale in listOf(1f, 2f)) {
+            composeRule.runOnIdle { size = window; scale = fontScale; draft = newEditorDraft() }
+            listOf("amount_key_4", "amount_key_8").forEach { composeRule.onNodeWithTag(it).performClick() }
+            val editor = composeRule.onNodeWithTag("transaction_editor").fetchSemanticsNode().boundsInRoot
+            for (tag in listOf("amount_display", "amount_key_1", "amount_key_back", "save_transaction_button", "transaction_editor_form")) {
+                val bounds = composeRule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                assertTrue("$window/$fontScale $tag $bounds not within $editor", bounds.height > 0 && bounds.bottom <= editor.bottom + 1)
+            }
+            composeRule.onNodeWithTag("save_transaction_button").assertTextContains("Save $48.00")
+        }
+    }
+
+    @Test
+    fun openingMoreDetailsScrollsThemAboveThePinnedPad() {
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(412.dp, 867.dp))) {
+                FlowMoneyTheme {
+                    TransactionEditor(
+                        transaction = null,
+                        draft = { newEditorDraft() },
+                        suggestionHistory = TransactionSuggestionHistory.Empty,
+                        onDraftChange = {},
+                        onSave = {},
+                        onDelete = null,
+                        onCancel = {},
+                        persistenceBusy = false,
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("more_details_toggle").performClick()
+        val form = composeRule.onNodeWithTag("transaction_editor_form").fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("more_details_toggle", "transfer_status_control", "time_picker_button")) {
+            val bounds = composeRule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+            assertTrue("$tag is cut off", bounds.positionInRoot.y >= form.top && bounds.positionInRoot.y + bounds.size.height <= form.bottom)
+        }
     }
 
     @Test
@@ -464,7 +518,7 @@ class Phase4UiTest {
                             cents = -100_000,
                             recurringInterval = RecurrenceInterval.Monthly,
                         ),
-                    draft = advancedDraft,
+                    draft = { advancedDraft },
                     suggestionHistory = TransactionSuggestionHistory.Empty,
                     onDraftChange = {},
                     onSave = {},
@@ -476,17 +530,18 @@ class Phase4UiTest {
         }
         composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("note_field"))
         composeRule.onNodeWithTag("note_field").assertIsDisplayed()
+        composeRule.onNodeWithTag("transaction_editor_form").performScrollToNode(hasTestTag("recurring_chip_monthly"))
         composeRule.onNodeWithTag("recurring_chip_monthly").assertIsSelected()
     }
 
     @Test
-    fun transactionsHeadingStaysSingleLineAtTwoXFont() {
+    fun activityHeadingStaysSingleLineAtTwoXFont() {
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(2f)) {
                     MaterialTheme {
-                        FlowMoneyScreen(
-                            uiState = MainUiState(isLoading = false), selectedTab = DashboardTab.Transactions,
+                        TabScreen(
+                            uiState = MainUiState(isLoading = false), selectedTab = DashboardTab.Activity,
                             onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {},
                             onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {},
                         )
@@ -495,10 +550,10 @@ class Phase4UiTest {
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("Transactions").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        composeRule.onNodeWithText("Activity").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(1, layouts.single().lineCount)
         assertTrue(!layouts.single().isLineEllipsized(0))
-        composeRule.onNodeWithText("Spent \$0.00 · 0 transactions").assertIsDisplayed()
+        composeRule.onNodeWithText("No transactions").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -514,32 +569,32 @@ class Phase4UiTest {
         composeRule.setContent {
             MaterialTheme {
                 neutral = MaterialTheme.colorScheme.onSurfaceVariant
-                expenseColor = LocalFinanceColors.current.expense
-                FlowMoneyScreen(
+                expenseColor = MaterialTheme.colorScheme.onSurface
+                TabScreen(
                     uiState = MainUiState(isLoading = false, sortedTransactions = listOf(transfer, income, expense.copy(flowKindOverride = if (overridden) FlowKind.TRANSFER else null))),
-                    selectedTab = DashboardTab.Transactions,
+                    selectedTab = DashboardTab.Activity,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {},
                     onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {},
                 )
             }
         }
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_day_header_$date"))
-        composeRule.onNodeWithTag("transaction_day_spent_$date").assertTextContains("Spent \$12.50")
-        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("Received \$50.00")
+        composeRule.onNodeWithTag("transaction_day_spent_$date").assertTextContains("\$12.50 spent")
+        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("\$50.00 income")
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_transfer"))
-        composeRule.onNodeWithTag("transaction_content_transfer").assertContentDescriptionEquals("Payment, -\$20.00, Transfer, Occurred Jul 10, 2026, 12:00 AM")
+        composeRule.onNodeWithTag("transaction_content_transfer").assertContentDescriptionEquals("Payment, transfer out \$20.00, Occurred Jul 10, 2026, 12:00 AM")
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("-\$20.00", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        composeRule.onNodeWithText("\$20.00", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(neutral, layouts.single().layoutInput.style.color)
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_normal"))
         val expenseLayouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("-\$12.50", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(expenseLayouts) }
+        composeRule.onNodeWithText("\$12.50", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(expenseLayouts) }
         assertEquals(expenseColor, expenseLayouts.single().layoutInput.style.color)
         assertTrue(expenseColor != neutral)
         composeRule.runOnIdle { overridden = true }
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_day_header_$date"))
         composeRule.onNodeWithTag("transaction_day_spent_$date").assertDoesNotExist()
-        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("Received \$50.00")
+        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("\$50.00 income")
     }
 
     @Test
@@ -555,7 +610,7 @@ class Phase4UiTest {
         )
         composeRule.setContent {
             MaterialTheme {
-                FlowMoneyScreen(uiState = MainUiState(isLoading = false, sortedTransactions = rows), selectedTab = DashboardTab.Transactions,
+                TabScreen(uiState = MainUiState(isLoading = false, sortedTransactions = rows), selectedTab = DashboardTab.Activity,
                     onChartRangeModeSelected = {}, onSelectedMonthChange = {}, onEdit = {}, onViewAllTransactions = {}, onDelete = {}, onAddTransaction = {}, onData = {})
             }
         }
@@ -583,9 +638,9 @@ class Phase4UiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(360.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
                     MaterialTheme {
-                        FlowMoneyScreen(
+                        TabScreen(
                             uiState = MainUiState(isLoading = false, sortedTransactions = listOf(income, expense)),
-                            selectedTab = DashboardTab.Transactions,
+                            selectedTab = DashboardTab.Activity,
                             onChartRangeModeSelected = {},
                             onSelectedMonthChange = {},
                             onEdit = { edits++ },
@@ -602,8 +657,8 @@ class Phase4UiTest {
         composeRule
             .onNodeWithTag("transactions_list")
             .performScrollToNode(hasTestTag("transaction_day_header_$date"))
-        composeRule.onNodeWithTag("transaction_day_spent_$date").assertTextContains("Spent \$12.50")
-        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("Received \$50.00")
+        composeRule.onNodeWithTag("transaction_day_spent_$date").assertTextContains("\$12.50 spent")
+        composeRule.onNodeWithTag("transaction_day_received_$date").assertTextContains("\$50.00 income")
         composeRule
             .onNodeWithTag("transactions_list")
             .performScrollToNode(hasTestTag("transaction_content_expense"))
@@ -630,7 +685,7 @@ class Phase4UiTest {
     ) {
         composeRule.setContent {
             MaterialTheme {
-                FlowMoneyScreen(
+                TabScreen(
                     uiState = MainUiState(isLoading = false),
                     selectedTab = tab,
                     onChartRangeModeSelected = {},

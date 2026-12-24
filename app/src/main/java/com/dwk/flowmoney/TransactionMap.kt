@@ -1,37 +1,30 @@
 package com.dwk.flowmoney
 
 import android.view.ViewGroup
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -78,18 +71,16 @@ data class MappedTransactionPlace(
 ) {
     val count: Int
         get() = transactions.size
-
-    val totalCents: Int
-        get() = transactions.sumOf { it.cents }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 fun TransactionMap(
     transactions: List<Transaction>,
+    day: ReportingDay,
     geocoder: PlaceGeocoder,
     onEdit: (Transaction) -> Unit,
     modifier: Modifier = Modifier,
+    suggestions: Map<String, String> = emptyMap(),
     onPlacesBound: (List<MappedTransactionPlace>) -> Unit = {},
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -99,13 +90,15 @@ fun TransactionMap(
     var unmappable by remember { mutableStateOf<List<Transaction>>(emptyList()) }
     var selectedPlace by remember { mutableStateOf<MappedTransactionPlace?>(null) }
     var showUnmappable by remember { mutableStateOf(false) }
-    var mapStyle by remember { mutableStateOf<Style?>(null) }
+    val colorScheme = MaterialTheme.colorScheme
+    // The app theme may differ from the system's.
+    val styleUrl = if (colorScheme.background.luminance() < 0.5f) DARK_STYLE_URL else LIGHT_STYLE_URL
+    var mapStyle by remember(styleUrl) { mutableStateOf<Style?>(null) }
     val latestOnEdit by rememberUpdatedState(onEdit)
     val latestPlaces by rememberUpdatedState(mappedPlaces)
-    val colorScheme = MaterialTheme.colorScheme
-    val styleUrl = if (isSystemInDarkTheme()) DARK_STYLE_URL else LIGHT_STYLE_URL
     val circleFillColor = colorScheme.primary.toArgb()
     val circleStrokeColorValue = colorScheme.surface.toArgb()
+    val loadingColor = colorScheme.surfaceContainer.toArgb()
 
     LaunchedEffect(transactions, geocoder) {
         val grouped =
@@ -157,109 +150,104 @@ fun TransactionMap(
     }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(MaterialTheme.shapes.large)
-                    .testTag("transactions_map"),
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(24.dp))
+                .testTag("transactions_map"),
         ) {
-            AndroidView(
-                factory = { viewContext ->
-                    MapLibre.getInstance(viewContext)
-                    MapView(
-                        viewContext,
-                        MapLibreMapOptions.createFromAttributes(viewContext).textureMode(true),
-                    ).apply {
-                        layoutParams =
-                            ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                        onCreate(null)
-                        val currentState = lifecycleOwner.lifecycle.currentState
-                        if (currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                            onStart()
-                            onResume()
-                        } else if (currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            onStart()
-                        }
-                        getMapAsync { map ->
-                            configureMapChrome(this, map)
-                            map.addOnMapClickListener { latLng ->
-                                val screen = map.projection.toScreenLocation(latLng)
-                                val hit = map.queryRenderedFeatures(screen, PLACE_LAYER_ID).firstOrNull()
-                                val key = hit?.getStringProperty("placeKey")
-                                val place = key?.let { k -> latestPlaces.firstOrNull { it.placeKey == k } }
-                                if (place != null) {
-                                    selectedPlace = place
-                                    true
-                                } else {
-                                    false
+            key(styleUrl) {
+                AndroidView(
+                    factory = { viewContext ->
+                        MapLibre.getInstance(viewContext)
+                        MapView(
+                            viewContext,
+                            MapLibreMapOptions.createFromAttributes(viewContext)
+                            .textureMode(true)
+                            .foregroundLoadColor(loadingColor),
+                        ).apply {
+                            layoutParams =
+                                ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                            onCreate(null)
+                            val currentState = lifecycleOwner.lifecycle.currentState
+                            if (currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                onStart()
+                                onResume()
+                            } else if (currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                                onStart()
+                            }
+                            getMapAsync { map ->
+                                configureMapChrome(this, map)
+                                map.addOnMapClickListener { latLng ->
+                                    val screen = map.projection.toScreenLocation(latLng)
+                                    val hit = map.queryRenderedFeatures(screen, PLACE_LAYER_ID).firstOrNull()
+                                    val key = hit?.getStringProperty("placeKey")
+                                    val place = key?.let { k -> latestPlaces.firstOrNull { it.placeKey == k } }
+                                    if (place != null) {
+                                        selectedPlace = place
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                                map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
+                                    mapStyle = style
                                 }
                             }
-                            map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
-                                mapStyle = style
+                            setOnTouchListener { v, _ ->
+                                v.parent.requestDisallowInterceptTouchEvent(true)
+                                false
                             }
+                            mapViewRef[0] = this
                         }
-                        setOnTouchListener { v, _ ->
-                            v.parent.requestDisallowInterceptTouchEvent(true)
-                            false
+                    },
+                    update = { mapView ->
+                        val places = mappedPlaces
+                        onPlacesBound(places)
+                        fitCameraToPlaces(mapView, places, fittedCameraKey)
+                        val style = mapStyle
+                        if (style != null) {
+                            bindPlaceSource(
+                                style = style,
+                                places = places,
+                                fillColor = circleFillColor,
+                                strokeColor = circleStrokeColorValue,
+                            )
                         }
-                        mapViewRef[0] = this
-                    }
-                },
-                update = { mapView ->
-                    val places = mappedPlaces
-                    onPlacesBound(places)
-                    fitCameraToPlaces(mapView, places, fittedCameraKey)
-                    val style = mapStyle
-                    if (style != null) {
-                        bindPlaceSource(
-                            style = style,
-                            places = places,
-                            fillColor = circleFillColor,
-                            strokeColor = circleStrokeColorValue,
-                        )
-                    }
-                },
-                onRelease = { mapView ->
-                    if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                        mapView.onPause()
-                    }
-                    mapView.onStop()
-                    mapView.onDestroy()
-                    if (mapViewRef[0] === mapView) {
-                        mapViewRef[0] = null
-                    }
-                    fittedCameraKey[0] = null
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Tap a place to see its transactions",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            if (unmappable.isNotEmpty()) {
-                TextButton(
-                    onClick = { showUnmappable = true },
-                    modifier = Modifier.testTag("transactions_unmappable"),
-                ) {
-                    Text("${unmappable.size} without map location")
-                }
+                    },
+                    onRelease = { mapView ->
+                        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            mapView.onPause()
+                        }
+                        mapView.onStop()
+                        mapView.onDestroy()
+                        if (mapViewRef[0] === mapView) {
+                            mapViewRef[0] = null
+                        }
+                        fittedCameraKey[0] = null
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
+        }
+        Text(
+            text = if (mappedPlaces.isEmpty()) "No places to show" else "Tap a place to see its transactions",
+            modifier = Modifier.padding(start = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (unmappable.isNotEmpty()) {
+            PennyButton(
+                "${unmappable.size} without map location",
+                { showUnmappable = true },
+                style = PennyButtonStyle.Text,
+                small = true,
+                testTag = "transactions_unmappable",
+            )
         }
     }
 
@@ -283,8 +271,9 @@ fun TransactionMap(
     selectedPlace?.let { place ->
         PlaceTransactionSheet(
             title = placeLabel(place.city, place.state, place.country),
-            subtitle = "${place.count} · ${MoneyFormatter.formatUsd(place.totalCents)}",
             transactions = place.transactions,
+            day = day,
+            suggestions = suggestions,
             onEdit = { transaction ->
                 selectedPlace = null
                 latestOnEdit(transaction)
@@ -296,8 +285,9 @@ fun TransactionMap(
     if (showUnmappable) {
         PlaceTransactionSheet(
             title = "Without map location",
-            subtitle = "${unmappable.size} transactions",
             transactions = unmappable,
+            day = day,
+            suggestions = suggestions,
             onEdit = { transaction ->
                 showUnmappable = false
                 latestOnEdit(transaction)
@@ -309,52 +299,35 @@ fun TransactionMap(
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun PlaceTransactionSheet(
     title: String,
-    subtitle: String,
     transactions: List<Transaction>,
+    day: ReportingDay,
+    suggestions: Map<String, String>,
     onEdit: (Transaction) -> Unit,
     onDismiss: () -> Unit,
     testTag: String,
 ) {
     val orderedTransactions = remember(transactions) { transactions.sortedByDescending(Transaction::occurredAtEpochMillis) }
-    val amountWidth = rememberTransactionAmountWidth(orderedTransactions)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.testTag(testTag),
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-            ) {
-                LazyColumn(modifier = Modifier.testTag("transaction_map_rows")) {
-                    itemsIndexed(orderedTransactions, key = { _, transaction -> transaction.id }) { index, transaction ->
-                        Box(Modifier.testTag("transaction_map_row")) {
-                            TransactionRow(
-                                transaction = transaction,
-                                amountWidth = amountWidth,
-                                showDate = true,
-                                onClick = { onEdit(transaction) },
-                            )
-                        }
-                        if (index < orderedTransactions.lastIndex) {
-                            HorizontalDivider(modifier = Modifier.padding(start = 14.dp).testTag("transaction_map_divider_${transaction.id}"), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        }
-                    }
-                }
+    PennyBottomSheet(onDismiss = onDismiss, title = title, scrollable = false, testTag = testTag) {
+        Text(
+            remember(transactions) { transactionSummary(transactions) },
+            modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).testTag("transaction_map_rows")) {
+            itemsIndexed(orderedTransactions, key = { _, transaction -> transaction.id }) { index, transaction ->
+                TransactionRow(
+                    transaction = transaction,
+                    day = day,
+                    onClick = { onEdit(transaction) },
+                    first = index == 0,
+                    last = index == orderedTransactions.lastIndex,
+                    modifier = Modifier.testTag("transaction_map_row"),
+                    showDate = true,
+                    suggestion = suggestions[transaction.id],
+                )
             }
         }
     }
@@ -369,7 +342,7 @@ private fun configureMapChrome(mapView: MapView, map: MapLibreMap) {
     val density = mapView.resources.displayMetrics.density
     val inset = (12 * density).toInt() // clear the 28.dp rounded clip
     uiSettings.setLogoMargins(inset, inset, inset, inset)
-    uiSettings.setAttributionMargins((92 * density).toInt(), inset, inset, inset)
+    uiSettings.setAttributionMargins((108 * density).toInt(), inset, inset, inset)
 }
 
 private fun fitCameraToPlaces(

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -98,14 +99,14 @@ class RangeResetUiTest {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
         releaseReset.complete(Unit)
         composeRule.waitUntil(5_000) {
             gateway.rows.value == listOf(outside) && widgetRefreshes.get() == 1
         }
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
-        composeRule.onNodeWithTag("data_sheet_modal").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_screen").assertDoesNotExist()
         composeRule.onNodeWithTag("app_snackbar_host").assertIsDisplayed()
         composeRule.onNodeWithText("Undo").assertIsDisplayed()
         composeRule.runOnIdle {
@@ -157,7 +158,7 @@ class RangeResetUiTest {
                 .fetchSemanticsNode()
                 .config[SemanticsActions.OnClick]
                 .action!!
-        composeRule.onNodeWithTag("tab_transactions").performClick()
+        composeRule.onNodeWithTag("tab_activity").performClick()
         composeRule.onNodeWithTag("transactions_list").performScrollToNode(hasTestTag("transaction_content_${editorTarget.id}"))
         composeRule.onNodeWithTag("transaction_content_${editorTarget.id}").performClick()
         composeRule.onNodeWithTag("transaction_editor").assertIsDisplayed()
@@ -198,6 +199,68 @@ class RangeResetUiTest {
         assertEquals(1, gateway.restoreCalls)
         assertEquals(2, widgetRefreshes.get())
         assertEquals(0, manualSyncs.get())
+    }
+
+    @Test
+    fun changingBudgetsNeverConsumesTheResetUndoOrItsRetry() {
+        val today = LocalDate.of(2026, 3, 15)
+        val resetRow = transaction("budget-reset-row", today, 12, -500)
+        val outside = transaction("budget-outside", today.minusDays(1), 12, -600)
+        val gateway = FakeRangeGateway(listOf(resetRow, outside), initialTombstoneCount = 1)
+        gateway.beforeRestore = {
+            gateway.beforeRestore = {}
+            error("synthetic restore failure")
+        }
+        setApp(gateway, SnackbarHostState(), AtomicInteger(), AtomicInteger())
+        openResetConfirmation(gateway, expectedAffectedCount = 2)
+        composeRule.onNodeWithTag("simplefin_reset_days_confirm_button").performClick()
+        composeRule.waitUntil(5_000) { gateway.rows.value == listOf(outside) }
+
+        composeRule.onNodeWithTag("tab_budgets").performClick()
+        listOf("1", "2").forEach(::saveOverallBudget)
+        composeRule.onNodeWithText("Reset March 15, 2026: 2 items removed").assertIsDisplayed()
+        composeRule.onNodeWithText("Undo").performClick()
+
+        composeRule.waitUntil(5_000) { gateway.restoreCalls == 1 }
+        saveOverallBudget("3")
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithText("Retry").assertIsDisplayed() }.isSuccess
+        }
+        saveOverallBudget("4")
+        composeRule.onNodeWithText("Could not restore March 15, 2026.").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry").performClick()
+
+        composeRule.waitUntil(5_000) { gateway.rows.value == listOf(resetRow, outside) && gateway.tombstoneCount == 1 }
+    }
+
+    @Test
+    fun undoKeepsRowsImportedAgainSinceTheResetAndSaysSo() {
+        val today = LocalDate.of(2026, 3, 15)
+        val first = transaction("undo-first", today, 12, -500)
+        val second = transaction("undo-second", today, 13, -600)
+        val gateway = FakeRangeGateway(listOf(first, second), initialTombstoneCount = 0)
+        setApp(gateway, SnackbarHostState(), AtomicInteger(), AtomicInteger())
+        openResetConfirmation(gateway, expectedAffectedCount = 2)
+        composeRule.onNodeWithTag("simplefin_reset_days_confirm_button").performClick()
+        composeRule.waitUntil(5_000) { gateway.rows.value.isEmpty() }
+        val importedAgain = first.copy(category = "Groceries")
+        composeRule.runOnIdle { gateway.rows.value = listOf(importedAgain) }
+
+        composeRule.onNodeWithText("Undo").performClick()
+
+        composeRule.waitUntil(5_000) { gateway.rows.value.toSet() == setOf(importedAgain, second) }
+        composeRule.onNodeWithText("Restored March 15, 2026. Kept 1 newer item.").assertIsDisplayed()
+    }
+
+    private fun saveOverallBudget(dollars: String) {
+        composeRule.onNodeWithTag("budgets_list").performScrollToNode(hasTestTag("budget_overall"))
+        composeRule.onNodeWithTag("budget_overall").performClick()
+        composeRule.onNodeWithTag("key-$dollars").performScrollTo().performClick()
+        composeRule.onNodeWithTag("limit_save").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) {
+            runBlocking { FlowMoneyDatabase.get(context).budgetDao().limits() }.singleOrNull()?.limitCents == dollars.toLong() * 100
+        }
+        composeRule.waitForIdle()
     }
 
     @Test
@@ -244,15 +307,12 @@ class RangeResetUiTest {
 
         composeRule.onNodeWithText("Penny data changed. Review the updated count and confirm again.").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_reset_days").performScrollTo().performClick()
         composeRule.waitUntil(5_000) { gateway.lastCountResult?.affectedCount == 2L }
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_count"))
+        composeRule.onNodeWithTag("simplefin_reset_days_count").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_count").assertTextContains("2 items affected", substring = true)
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_reset_button"))
+        composeRule.onNodeWithTag("simplefin_reset_days_reset_button").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_reset_button").assertIsEnabled()
 
         assertEquals(listOf(counted, inserted), gateway.rows.value)
@@ -285,14 +345,11 @@ class RangeResetUiTest {
             .onNodeWithText("These days moved outside SimpleFIN's current 45-day window. Choose the days again.")
             .assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_count"))
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_reset_days").performScrollTo().performClick()
+        composeRule.onNodeWithTag("simplefin_reset_days_count").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_count").assertTextContains("Choose a range", substring = true)
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_picker_button"))
+        composeRule.onNodeWithTag("simplefin_reset_days_picker_button").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_picker_button").assertIsEnabled()
         composeRule.onNodeWithTag("simplefin_reset_days_reset_button").assertIsNotEnabled()
 
@@ -319,11 +376,11 @@ class RangeResetUiTest {
             .onNodeWithText("Could not reset these days. Your Penny data was not changed.")
             .assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("simplefin_reset_days_confirm_button").assertIsEnabled()
         composeRule.onNodeWithTag("simplefin_reset_days_cancel_button").assertIsEnabled().performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_confirmation_dialog").assertDoesNotExist()
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
         assertEquals(listOf(inRange), gateway.rows.value)
         assertEquals(0, widgetRefreshes.get())
@@ -349,6 +406,7 @@ class RangeResetUiTest {
                     repository = gateway,
                     simpleFinRepository = SimpleFinSyncRepository(context),
                     simpleFinAccounts = MutableStateFlow(emptyList()),
+                    budgetDao = db.budgetDao(),
                 ),
             )[MainViewModel::class.java]
         viewModel.reportInitializationComplete()
@@ -370,7 +428,7 @@ class RangeResetUiTest {
         }
         if (restoration == null) composeRule.setContent(content) else restoration.setContent(content)
         composeRule.waitUntil(5_000) {
-            runCatching { composeRule.onNodeWithText("Penny").assertIsDisplayed() }.isSuccess
+            runCatching { composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed() }.isSuccess
         }
     }
 
@@ -378,27 +436,21 @@ class RangeResetUiTest {
         gateway: FakeRangeGateway,
         expectedAffectedCount: Long,
     ) {
-        composeRule.onNodeWithText("Data").performClick()
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_picker_button"))
+        composeRule.onNodeWithTag("open_settings").performClick()
+        composeRule.onNodeWithTag("settings_reset_days").performScrollTo().performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_picker_button").performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_picker_dialog", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
         composeRule.waitUntil(5_000) { gateway.lastCountResult != null }
         assertEquals(expectedAffectedCount, requireNotNull(gateway.lastCountResult).affectedCount)
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_count"))
+        composeRule.onNodeWithTag("simplefin_reset_days_count").performScrollTo()
         composeRule
             .onNodeWithTag("simplefin_reset_days_count")
             .assertTextContains(
                 "$expectedAffectedCount ${if (expectedAffectedCount == 1L) "item" else "items"} affected",
                 substring = true,
             )
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_reset_button"))
+        composeRule.onNodeWithTag("simplefin_reset_days_reset_button").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_reset_button").assertIsEnabled().performClick()
     }
 
@@ -428,9 +480,11 @@ class RangeResetUiTest {
 
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int = transactions.size
 
-        override suspend fun delete(id: String) {
+        override suspend fun delete(id: String): DeletedTransaction? {
             deleteCalls += 1
+            val row = rows.value.singleOrNull { it.id == id }
             rows.value = rows.value.filterNot { it.id == id }
+            return row?.let { DeletedTransaction(it.toEntity(), tombstone = null, generation = 0) }
         }
 
         override suspend fun countRange(
@@ -469,6 +523,7 @@ class RangeResetUiTest {
                 TransactionRangeResetSnapshot(
                     transactionRows = transactions.map(Transaction::toEntity),
                     tombstoneRows = tombstones,
+                    generation = 0,
                 )
             val removedIds = transactions.mapTo(mutableSetOf()) { it.id }
             rows.value = rows.value.filterNot { it.id in removedIds }
@@ -479,11 +534,11 @@ class RangeResetUiTest {
         override suspend fun restoreRange(snapshot: TransactionRangeResetSnapshot): TransactionRangeCount {
             restoreCalls += 1
             beforeRestore()
-            val restoredTransactions = snapshot.transactionRows.map(TransactionEntity::toTransaction)
-            val restoredIds = restoredTransactions.mapTo(mutableSetOf()) { it.id }
-            rows.value = restoredTransactions + rows.value.filterNot { it.id in restoredIds }
+            val present = rows.value.map { it.id }
+            val restored = snapshot.transactionRows.map(TransactionEntity::toTransaction).filterNot { it.id in present }
+            rows.value = restored + rows.value
             tombstoneCount = snapshot.tombstoneRows.size
-            return snapshot.count
+            return TransactionRangeCount(restored.size.toLong(), snapshot.tombstoneRows.size.toLong())
         }
 
         private fun transactionsInRange(

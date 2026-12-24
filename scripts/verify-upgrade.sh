@@ -6,9 +6,13 @@
 set -Eeuo pipefail
 umask 077
 
-# Separate emulator-only release gate; --same-schema --help lists its flags.
+# Separate emulator-only release gates; --same-schema --help and
+# --release-upgrade --help list their flags.
 if [[ ${1:-} == --same-schema ]]; then
 	shift
+	exec python3 "$(dirname "$0")/tests/release_upgrade.py" "$@"
+fi
+if [[ ${1:-} == --release-upgrade ]]; then
 	exec python3 "$(dirname "$0")/tests/release_upgrade.py" "$@"
 fi
 
@@ -81,6 +85,11 @@ Usage:
     --new-apk /secure/candidate/Penny-v1.1.4-debug.apk \
     [--output-dir captures/upgrade-rehearsal-YYYYmmddTHHMMSSZ] \
     [--with-simplefin-credential]
+
+  scripts/verify-upgrade.sh --release-upgrade --help
+    Noninteractive signed 1.1.8 -> Room 13 release gate (--self-test too).
+  scripts/verify-upgrade.sh --same-schema --help
+    Noninteractive Room 12 replacement gate.
 
 Required safety properties:
   * --serial is mandatory and must be an online, user-0 Android Emulator/AVD.

@@ -1,15 +1,12 @@
 package com.dwk.flowmoney
 
 import android.view.KeyEvent
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -42,61 +39,33 @@ class ExpressiveCompatUiTest {
     @get:Rule val composeRule = createComposeRule()
 
     @Test
-    fun overviewTopAppBarKeepsCopyAndDataActionAtCompactLargeFont() {
-        var dataClicks = 0
+    fun homeHeaderKeepsStatusAndSettingsActionAtCompactLargeFont() {
+        var settingsClicks = 0
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(320.dp, 360.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
-                    FlowMoneyTheme {
-                        PennyTopAppBar(
-                            status = { Text("Disconnected") },
-                            onData = { dataClicks++ },
-                        )
-                    }
+                    FlowMoneyTheme { SyncHeader(onData = { settingsClicks++ }) }
                 }
             }
         }
 
-        composeRule.onNodeWithText("Penny").assertIsDisplayed()
-        composeRule.onNodeWithText("Disconnected").assertIsDisplayed()
-        composeRule.onNodeWithText("Data").assertIsDisplayed().performClick()
-        composeRule.runOnIdle { assertEquals(1, dataClicks) }
+        composeRule.onNodeWithText("July").assertIsDisplayed()
+        composeRule.onNodeWithText("No bank", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("open_settings").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(1, settingsClicks) }
     }
 
-    @Test
-    fun appLabelAndDataShareTheSameCompactTopBarRow() {
-        composeRule.setContent {
-            FlowMoneyTheme {
-                FlowMoneyTopAppBar(
-                    onData = {},
-                )
-            }
-        }
-
-        val pennyBounds = composeRule.onNodeWithText("Penny").fetchSemanticsNode().boundsInRoot
-        val dataBounds = composeRule.onNodeWithText("Data").fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "Penny and Data should share one row: ${pennyBounds.center.y} vs ${dataBounds.center.y}",
-            kotlin.math.abs(pennyBounds.center.y - dataBounds.center.y) <= 8f,
-        )
-        composeRule.onNodeWithTag("sync_health_action").assertIsDisplayed()
-    }
-
-    @Test fun statusUsesMeasuredSecondRowWithoutTruncation() {
+    @Test fun statusStaysUntruncatedInsideTheHeaderWithFullTargets() {
         var width by mutableStateOf(300)
         var scale by mutableStateOf(1.5f)
         var pending by mutableStateOf(false)
         composeRule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(width.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
-                    FlowMoneyTheme {
-                        FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(isConnectionPending = pending))
-                    }
+                    FlowMoneyTheme { SyncHeader(onData = {}, simpleFin = SimpleFinUiState(isConnectionPending = pending)) }
                 }
             }
         }
-        var sawSingle = false
-        var sawSecond = false
         for (screenWidth in listOf(300, 360)) for (fontScale in listOf(1.5f, 2f)) for (isPending in listOf(false, true)) {
             composeRule.runOnIdle { width = screenWidth; scale = fontScale; pending = isPending }
             val text = composeRule.onNodeWithText(if (isPending) "Pending" else "No bank", useUnmergedTree = true).assertIsDisplayed()
@@ -104,26 +73,15 @@ class ExpressiveCompatUiTest {
             text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertFalse("$screenWidth/$fontScale overflow: ${layouts.single()}", layouts.single().hasVisualOverflow)
             assertFalse(layouts.single().isLineEllipsized(0))
-            val title = composeRule.onNodeWithText("Penny").fetchSemanticsNode().boundsInRoot
             val statusNode = composeRule.onNodeWithTag("sync_health_action").assertIsDisplayed().fetchSemanticsNode()
             val status = statusNode.boundsInRoot
-            val data = composeRule.onNodeWithTag("top_bar_data").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            composeRule.onNodeWithTag("add_transaction_fab").assertDoesNotExist()
+            val settings = composeRule.onNodeWithTag("open_settings").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val bar = composeRule.onNodeWithTag("penny_top_bar").fetchSemanticsNode().boundsInRoot
             val density = statusNode.layoutInfo.density.density
-            listOf(status, data).forEach { assertTrue("target $it density=$density", it.width / density >= 47.5f && it.height / density >= 47.5f) }
-            assertTrue(kotlin.math.abs(title.center.y - data.center.y) < 8f)
-            assertTrue(status.left >= bar.left && status.right <= bar.right && status.top >= bar.top && status.bottom <= bar.bottom)
-            val fits = composeRule.onNodeWithTag("penny_brand").fetchSemanticsNode().boundsInRoot.width + status.width + data.width + 20f * density <= bar.width + 1f
-            if (fits) { sawSingle = true; assertTrue("should fit in one row", status.top < title.bottom) }
-            else {
-                sawSecond = true
-                assertTrue("should move to second row", status.top >= data.bottom)
-                assertTrue("second-row status needs end inset", bar.right - status.right >= 15f * density)
-            }
+            listOf(status, settings).forEach { assertTrue("target $it density=$density", it.width / density >= 47.5f && it.height / density >= 47.5f) }
+            assertTrue(status.right <= settings.left + 1f)
+            listOf(status, settings).forEach { assertTrue("$it escapes $bar", it.left >= bar.left && it.right <= bar.right && it.top >= bar.top && it.bottom <= bar.bottom) }
         }
-        assertTrue("expected a fitting configuration", sawSingle)
-        assertTrue("expected a non-fitting configuration", sawSecond)
     }
 
     @Test
@@ -135,15 +93,15 @@ class ExpressiveCompatUiTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(300.dp, 800.dp))) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(scale)) {
                     FlowMoneyTheme {
-                        FlowMoneyTopAppBar(onData = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
+                        SyncHeader(onData = {}, simpleFin = SimpleFinUiState(profile = profile), syncHealthNowEpochMillis = now)
                     }
                 }
             }
         }
         val cases = listOf(
             SimpleFinProfileEntity(automaticSyncsPerDay = 4) to ("Sync now" to "Not synced yet; sync now"),
-            SimpleFinProfileEntity(automaticSyncsPerDay = 4, lastSuccessfulSyncAtEpochMillis = now) to ("Synced" to "Sync completed; cooling down until ${Instant.ofEpochMilli(now + automaticSyncIntervalMillis(4)).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MMM d, h:mm a"))}; open Data"),
-            SimpleFinProfileEntity(automaticSyncsPerDay = 1, lastSuccessfulSyncAtEpochMillis = now - automaticSyncIntervalMillis(1)) to ("Sync now" to "Sync due; automatic sync is once daily; open Data to change cadence"),
+            SimpleFinProfileEntity(automaticSyncsPerDay = 4, lastSuccessfulSyncAtEpochMillis = now) to ("Synced" to "Sync completed; cooling down until ${Instant.ofEpochMilli(now + automaticSyncIntervalMillis(4)).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MMM d, h:mm a"))}; open Settings"),
+            SimpleFinProfileEntity(automaticSyncsPerDay = 1, lastSuccessfulSyncAtEpochMillis = now - automaticSyncIntervalMillis(1)) to ("Sync now" to "Sync due; automatic sync is once daily; open Settings to change cadence"),
         )
         for (fontScale in listOf(1f, 1.5f, 2f)) for ((value, expected) in cases) {
             composeRule.runOnIdle { scale = fontScale; profile = value }
@@ -157,60 +115,13 @@ class ExpressiveCompatUiTest {
     }
 
     @Test
-    fun binaryChoicePreservesRadioSemanticsTargetsAndControlledCallbacks() {
-        var firstClicks = 0
-        var secondClicks = 0
-        composeRule.setContent {
-            FlowMoneyTheme {
-                PennyBinaryChoice(
-                    firstLabel = "Week",
-                    firstSelected = false,
-                    onFirstClick = { firstClicks++ },
-                    firstModifier = Modifier.testTag("first_choice"),
-                    secondLabel = "Month",
-                    secondSelected = true,
-                    onSecondClick = { secondClicks++ },
-                    secondModifier = Modifier.testTag("second_choice"),
-                    modifier = Modifier.fillMaxWidth().testTag("choice_group"),
-                )
-            }
-        }
-
-        assertTrue(
-            composeRule
-                .onNodeWithTag("choice_group")
-                .fetchSemanticsNode()
-                .config
-                .contains(SemanticsProperties.SelectableGroup),
-        )
-        val radioRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
-        val unselected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)
-        val selected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
-        composeRule.onNodeWithTag("first_choice").assert(radioRole).assert(unselected)
-        composeRule.onNodeWithTag("second_choice").assert(radioRole).assert(selected)
-        listOf("first_choice", "second_choice").forEach { tag ->
-            val bounds = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-            assertTrue("$tag was ${bounds.width}x${bounds.height}", bounds.width / composeRule.density.density >= 48f)
-            assertTrue("$tag was ${bounds.width}x${bounds.height}", bounds.height / composeRule.density.density >= 48f)
-        }
-
-        composeRule.onNodeWithTag("second_choice").performClick().assert(selected)
-        composeRule.onNodeWithTag("first_choice").performClick().assert(unselected)
-        composeRule.runOnIdle {
-            assertEquals(1, secondClicks)
-            assertEquals(1, firstClicks)
-        }
-    }
-
-    @Test
-    fun richTimePickerOkConfirmsExactInitial24HourTime() {
+    fun richTimePickerOkConfirmsExactInitialTime() {
         var confirmed: Pair<Int, Int>? = null
         composeRule.setContent {
             FlowMoneyTheme {
                 PennyRichTimePickerDialog(
                     initialHour = 23,
                     initialMinute = 47,
-                    is24Hour = true,
                     onDismiss = {},
                     onConfirm = { hour, minute -> confirmed = hour to minute },
                 )
@@ -231,7 +142,6 @@ class ExpressiveCompatUiTest {
                 PennyRichTimePickerDialog(
                     initialHour = 8,
                     initialMinute = 5,
-                    is24Hour = true,
                     onDismiss = { dismisses++ },
                     onConfirm = { _, _ -> confirms++ },
                 )
@@ -256,7 +166,6 @@ class ExpressiveCompatUiTest {
                     PennyRichTimePickerDialog(
                         initialHour = 8,
                         initialMinute = 5,
-                        is24Hour = true,
                         onDismiss = {
                             dismisses++
                             show = false
@@ -324,66 +233,5 @@ class ExpressiveCompatUiTest {
             assertEquals(1, dismisses)
             assertEquals(0, confirms)
         }
-    }
-
-    @Test
-    fun binaryChoiceFitsCompactLargeFontAndUpdatesInternalSelection() {
-        composeRule.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.ForcedSize(DpSize(320.dp, 360.dp))) {
-                DeviceConfigurationOverride(DeviceConfigurationOverride.Companion.FontScale(1.5f)) {
-                    var expenseSelected by remember { mutableStateOf(true) }
-                    FlowMoneyTheme {
-                        PennyBinaryChoice(
-                            firstLabel = "Expense",
-                            firstSelected = expenseSelected,
-                            onFirstClick = { expenseSelected = true },
-                            firstModifier = Modifier.testTag("expense_choice"),
-                            secondLabel = "Income",
-                            secondSelected = !expenseSelected,
-                            onSecondClick = { expenseSelected = false },
-                            secondModifier = Modifier.testTag("income_choice"),
-                            modifier = Modifier.fillMaxWidth().testTag("compact_choice_group"),
-                        )
-                    }
-                }
-            }
-        }
-
-        val group =
-            composeRule
-                .onNodeWithTag("compact_choice_group")
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val expense =
-            composeRule
-                .onNodeWithTag("expense_choice")
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val income =
-            composeRule
-                .onNodeWithTag("income_choice")
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val boundsMessage = "group=$group expense=$expense income=$income"
-        listOf(expense, income).forEach { bounds ->
-            assertTrue(boundsMessage, bounds.width / composeRule.density.density >= 48f)
-            assertTrue(boundsMessage, bounds.height / composeRule.density.density >= 48f)
-            assertTrue(boundsMessage, bounds.left >= group.left && bounds.top >= group.top)
-            assertTrue(boundsMessage, bounds.right <= group.right && bounds.bottom <= group.bottom)
-        }
-        assertTrue(boundsMessage, expense.right <= income.left || income.right <= expense.left)
-
-        val selected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
-        val unselected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)
-        composeRule.onNodeWithTag("income_choice").performClick().assert(selected)
-        composeRule
-            .onNodeWithTag("expense_choice")
-            .assert(unselected)
-            .performClick()
-            .assert(selected)
-        composeRule.onNodeWithTag("income_choice").assert(unselected)
     }
 }

@@ -1,5 +1,11 @@
 package com.dwk.flowmoney
 
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import java.time.ZoneId
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.activity.compose.BackHandler
+import android.view.KeyEvent
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.layout.padding
@@ -14,21 +20,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -44,6 +47,28 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
+internal fun settingsState(
+    simpleFin: SimpleFinUiState = SimpleFinUiState(),
+    operation: DataOperation? = null,
+    merchantRules: List<MerchantRuleEntity> = emptyList(),
+    resetDaysClock: Clock = Clock.systemDefaultZone(),
+    resetDaysZoneId: ZoneId = ZoneId.systemDefault(),
+    gemini: GeminiSettingsState = GeminiSettingsState(),
+) = SettingsState(
+    simpleFin = simpleFin,
+    operation = operation,
+    merchantRules = merchantRules,
+    rangeResetPending = false,
+    resetDaysRecountRequest = 0,
+    resetDaysReselectRequest = 0,
+    resetDaysClock = resetDaysClock,
+    resetDaysZoneId = resetDaysZoneId,
+    themeMode = PennyThemeMode.System,
+    hideWidgetAmounts = false,
+    canAddWidget = false,
+    gemini = gemini,
+)
+
 class DataOperationUiTest {
     @get:Rule val composeRule = createComposeRule()
 
@@ -53,19 +78,7 @@ class DataOperationUiTest {
     fun activeOperationAnnouncesProgressAndDisablesConflictingControls() {
         composeRule.setContent {
             MaterialTheme {
-                DataSheet(
-                    simpleFin = SimpleFinUiState(),
-                    operation = DataOperation.Import,
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = {},
-                    onCancelPendingConnection = {},
-                )
+                SettingsScreen(state = settingsState(simpleFin = SimpleFinUiState(), operation = DataOperation.Import), actions = SettingsActions())
             }
         }
 
@@ -83,19 +96,7 @@ class DataOperationUiTest {
     fun activeBankOperationDisablesSyncDisconnectAndCsvControls() {
         composeRule.setContent {
             MaterialTheme {
-                DataSheet(
-                    simpleFin = SimpleFinUiState(profile = SimpleFinProfileEntity(connectionId = "test")),
-                    operation = DataOperation.Sync,
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = {},
-                    onCancelPendingConnection = {},
-                )
+                SettingsScreen(state = settingsState(simpleFin = SimpleFinUiState(profile = SimpleFinProfileEntity(connectionId = "test")), operation = DataOperation.Sync), actions = SettingsActions())
             }
         }
 
@@ -104,6 +105,8 @@ class DataOperationUiTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Syncing bank"))
         composeRule.onNodeWithTag("simplefin_sync_button").assertIsNotEnabled()
         composeRule.onNodeWithText("Disconnect").assertIsNotEnabled()
+        composeRule.onNodeWithTag("simplefin_auto_sync_frequency_action").assertIsNotEnabled()
+        composeRule.onNodeWithTag("simplefin_sync_time_action").assertIsNotEnabled()
         composeRule.onNodeWithTag("csv_import_button").assertIsNotEnabled()
         composeRule.onNodeWithTag("csv_export_button").assertIsNotEnabled()
     }
@@ -113,47 +116,56 @@ class DataOperationUiTest {
         val simpleFin = mutableStateOf(SimpleFinUiState())
         composeRule.setContent {
             MaterialTheme {
-                DataSheet(
-                    simpleFin = simpleFin.value,
-                    operation = null,
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = {},
-                    onCancelPendingConnection = {},
-                )
+                SettingsScreen(state = settingsState(simpleFin = simpleFin.value), actions = SettingsActions())
             }
         }
 
-        fun assertStatus(expected: String) {
+        fun assertStatus(expected: String, title: String) {
             composeRule
                 .onNodeWithTag("simplefin_connection_status")
+                .performScrollTo()
                 .assertIsDisplayed()
-                .assertContentDescriptionEquals("SimpleFIN connection status")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expected))
-            composeRule.onNodeWithText(expected).assertIsDisplayed()
+                .assert(hasText(title))
         }
 
-        assertStatus("Not connected")
+        assertStatus("Not connected", "Not connected")
         composeRule.runOnIdle {
             simpleFin.value = SimpleFinUiState(profile = SimpleFinProfileEntity(connectionId = "connected"))
         }
-        assertStatus("Connected")
+        assertStatus("Connected", "Not synced yet")
+        composeRule.runOnIdle {
+            simpleFin.value =
+                SimpleFinUiState(
+                    profile = SimpleFinProfileEntity(connectionId = "synced", lastSuccessfulSyncAtEpochMillis = 1L),
+                )
+        }
+        assertStatus("Connected", "Up to date")
+        composeRule.runOnIdle {
+            simpleFin.value =
+                SimpleFinUiState(
+                    profile =
+                        SimpleFinProfileEntity(
+                            connectionId = "failed",
+                            lastSyncAttemptAtEpochMillis = 2L,
+                            lastSuccessfulSyncAtEpochMillis = 1L,
+                            lastError = "synthetic raw provider error",
+                        ),
+                )
+        }
+        assertStatus("Connected", "Last sync failed")
+        composeRule.onNodeWithText("synthetic raw provider error", substring = true).assertDoesNotExist()
         composeRule.runOnIdle {
             simpleFin.value =
                 SimpleFinUiState(
                     profile = SimpleFinProfileEntity(connectionId = "paused", isPaused = true),
                 )
         }
-        assertStatus("Reconnect required")
+        assertStatus("Reconnect required", "Reconnect required")
         composeRule.runOnIdle {
             simpleFin.value = SimpleFinUiState(isConnectionPending = true)
         }
-        assertStatus("Not connected")
+        assertStatus("Not connected", "Connection pending")
         composeRule.runOnIdle {
             simpleFin.value =
                 SimpleFinUiState(
@@ -161,7 +173,7 @@ class DataOperationUiTest {
                     isConnectionPending = true,
                 )
         }
-        assertStatus("Connected")
+        assertStatus("Connected", "Connection pending")
     }
 
     @Test
@@ -172,27 +184,17 @@ class DataOperationUiTest {
             )
         composeRule.setContent {
             MaterialTheme {
-                DataSheet(
-                    simpleFin = simpleFin.value,
-                    operation = null,
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = {},
-                    onCancelPendingConnection = {},
-                )
+                SettingsScreen(state = settingsState(simpleFin = simpleFin.value), actions = SettingsActions())
             }
         }
 
         fun assertResetCardVisible() {
-            composeRule
-                .onNodeWithTag("data_sheet_list")
-                .performScrollToNode(hasTestTag("simplefin_reset_days_card"))
+            composeRule.onNodeWithTag("settings_reset_days").performScrollTo().assertIsDisplayed().performClick()
             composeRule.onNodeWithTag("simplefin_reset_days_card").assertIsDisplayed()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("simplefin_reset_days_card").fetchSemanticsNodes().isEmpty()
+            }
         }
 
         assertResetCardVisible()
@@ -226,32 +228,14 @@ class DataOperationUiTest {
         var resetRequest: Pair<PennyLocalDateRange, TransactionRangeCount>? = null
         composeRule.setContent {
             MaterialTheme {
-                DataSheet(
-                    simpleFin = SimpleFinUiState(profile = SimpleFinProfileEntity(connectionId = "connected")),
-                    operation = null,
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onCountResetDays = { _, _ ->
+                SettingsScreen(state = settingsState(simpleFin = SimpleFinUiState(profile = SimpleFinProfileEntity(connectionId = "connected")), resetDaysClock = Clock.fixed(Instant.parse("2026-03-15T12:00:00Z"), ZoneOffset.UTC), resetDaysZoneId = ZoneOffset.UTC), actions = SettingsActions(countResetDays = { _, _ ->
                         countStarted.complete(Unit)
                         releaseCount.await()
-                    },
-                    onResetDays = { range, _, count -> resetRequest = range to count },
-                    resetDaysClock = Clock.fixed(Instant.parse("2026-03-15T12:00:00Z"), ZoneOffset.UTC),
-                    resetDaysZoneId = ZoneOffset.UTC,
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = {},
-                    onCancelPendingConnection = {},
-                )
+                    }, resetDays = { range, _, count -> resetRequest = range to count }))
             }
         }
 
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_picker_button"))
+        composeRule.onNodeWithTag("settings_reset_days").performScrollTo().performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_card").assertIsDisplayed()
         composeRule
             .onNodeWithText("Manually added and CSV-imported rows cannot be downloaded.", substring = true)
@@ -275,9 +259,7 @@ class DataOperationUiTest {
         }
 
         composeRule.onNodeWithTag("simplefin_reset_days_range").assertTextContains("March 15, 2026")
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_reset_button"))
+        composeRule.onNodeWithTag("simplefin_reset_days_reset_button").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_reset_button").assertIsEnabled().performClick()
         composeRule.runOnIdle {
             assertEquals(
@@ -294,33 +276,15 @@ class DataOperationUiTest {
         var resetCount: TransactionRangeCount? = null
         composeRule.setContent {
             MaterialTheme {
-                DataSheet(
-                    simpleFin = SimpleFinUiState(profile = SimpleFinProfileEntity(connectionId = "connected")),
-                    operation = null,
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onCountResetDays = { _, _ ->
+                SettingsScreen(state = settingsState(simpleFin = SimpleFinUiState(profile = SimpleFinProfileEntity(connectionId = "connected")), resetDaysClock = Clock.fixed(Instant.parse("2026-03-15T12:00:00Z"), ZoneOffset.UTC), resetDaysZoneId = ZoneOffset.UTC), actions = SettingsActions(countResetDays = { _, _ ->
                         attempts += 1
                         if (attempts == 1) error("synthetic count failure")
                         TransactionRangeCount(transactionCount = 0, tombstoneCount = 0)
-                    },
-                    onResetDays = { _, _, count -> resetCount = count },
-                    resetDaysClock = Clock.fixed(Instant.parse("2026-03-15T12:00:00Z"), ZoneOffset.UTC),
-                    resetDaysZoneId = ZoneOffset.UTC,
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = {},
-                    onCancelPendingConnection = {},
-                )
+                    }, resetDays = { _, _, count -> resetCount = count }))
             }
         }
 
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_picker_button"))
+        composeRule.onNodeWithTag("settings_reset_days").performScrollTo().performClick()
         composeRule.onNodeWithTag("simplefin_reset_days_picker_button").performClick()
         composeRule.onNodeWithText("OK").performClick()
         composeRule.onNodeWithText("Could not count affected data. Try again.").assertIsDisplayed()
@@ -328,9 +292,7 @@ class DataOperationUiTest {
         composeRule
             .onNodeWithTag("simplefin_reset_days_count")
             .assertTextContains("0 items affected: 0 transactions + 0 deleted SimpleFIN records")
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("simplefin_reset_days_reset_button"))
+        composeRule.onNodeWithTag("simplefin_reset_days_reset_button").performScrollTo()
         composeRule.onNodeWithTag("simplefin_reset_days_reset_button").assertIsEnabled().performClick()
         composeRule.runOnIdle {
             assertEquals(TransactionRangeCount(transactionCount = 0, tombstoneCount = 0), resetCount)
@@ -343,19 +305,7 @@ class DataOperationUiTest {
         var cancellations = 0
         composeRule.setContent {
             MaterialTheme {
-                DataSheet(
-                    simpleFin = SimpleFinUiState(isConnectionPending = true),
-                    operation = null,
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = { retries++ },
-                    onCancelPendingConnection = { cancellations++ },
-                )
+                SettingsScreen(state = settingsState(simpleFin = SimpleFinUiState(isConnectionPending = true)), actions = SettingsActions(retryConnection = { retries++ }, cancelPendingConnection = { cancellations++ }))
             }
         }
 
@@ -381,36 +331,19 @@ class DataOperationUiTest {
         var deletedKey: String? = null
         composeRule.setContent {
             MaterialTheme {
-                DataSheet(
-                    simpleFin = SimpleFinUiState(),
-                    operation = null,
-                    merchantRules =
-                        listOf(
+                SettingsScreen(state = settingsState(simpleFin = SimpleFinUiState(), merchantRules = listOf(
                             MerchantRuleEntity(
                                 normalizedProviderMerchant = "coffee shop 42",
                                 category = "Coffee",
                                 merchantOverride = "Morning coffee",
                             ),
-                        ),
-                    onDeleteMerchantRule = { deletedKey = it },
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = {},
-                    onCancelPendingConnection = {},
-                )
+                        )), actions = SettingsActions(deleteMerchantRule = { deletedKey = it }))
             }
         }
 
-        composeRule
-            .onNodeWithTag("data_sheet_list")
-            .performScrollToNode(hasTestTag("merchant_rules_card"))
+        composeRule.onNodeWithTag("merchant_rules_card").performScrollTo().performClick()
         composeRule.onNodeWithText("coffee shop 42").assertIsDisplayed()
-        composeRule.onNodeWithText("Coffee · Display: Morning coffee").assertIsDisplayed()
+        composeRule.onNodeWithText("Coffee, shown as Morning coffee").assertIsDisplayed()
         composeRule.onNodeWithTag("delete_merchant_rule_0").performClick()
         composeRule.onNodeWithText("Existing transactions will not be rewritten.", substring = true).assertIsDisplayed()
         composeRule.runOnIdle { assertNull(deletedKey) }
@@ -428,20 +361,7 @@ class DataOperationUiTest {
             }
             MaterialTheme {
                 Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-                    DataSheet(
-                        simpleFin = SimpleFinUiState(),
-                        operation = null,
-                        onOpenSetup = {},
-                        onConnect = {},
-                        onSync = {},
-                        onImport = {},
-                        onExport = {},
-                        onDisconnect = {},
-                        onClose = {},
-                        onRetryConnection = {},
-                        onCancelPendingConnection = {},
-                        modifier = Modifier.padding(padding),
-                    )
+                    SettingsScreen(state = settingsState(simpleFin = SimpleFinUiState()), actions = SettingsActions(), modifier = Modifier.padding(padding))
                 }
             }
         }
@@ -457,31 +377,18 @@ class DataOperationUiTest {
             LaunchedEffect(Unit) { snackbarHostState.showSnackbar("CSV exported") }
             MaterialTheme {
                 Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-                    DataSheet(
-                        simpleFin = SimpleFinUiState(),
-                        operation = null,
-                        onOpenSetup = {},
-                        onConnect = {},
-                        onSync = {},
-                        onImport = {},
-                        onExport = {},
-                        onDisconnect = {},
-                        onClose = {},
-                        onRetryConnection = {},
-                        onCancelPendingConnection = {},
-                        modifier = Modifier.padding(padding),
-                    )
+                    SettingsScreen(state = settingsState(simpleFin = SimpleFinUiState()), actions = SettingsActions(), modifier = Modifier.padding(padding))
                 }
             }
         }
 
         composeRule.onNodeWithText("CSV exported").assertIsDisplayed()
-        composeRule.onNodeWithTag("csv_import_button").assertIsEnabled()
-        composeRule.onNodeWithTag("csv_export_button").assertIsEnabled()
+        composeRule.onNodeWithTag("csv_import_button").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("csv_export_button").performScrollTo().assertIsEnabled()
     }
 
     @Test
-    fun activeSuspendedOperationKeepsMaterialSheetVisibleAfterSwipeTowardHidden() {
+    fun activeSuspendedOperationKeepsSettingsOpenOnBack() {
         var dismissed = false
         composeRule.setContent {
             val operation = remember { mutableStateOf<DataOperation?>(null) }
@@ -490,29 +397,20 @@ class DataOperationUiTest {
                 awaitCancellation()
             }
             MaterialTheme {
-                DataSheetModal(operation = operation.value, onDismissRequest = { dismissed = true }) {
-                    DataSheet(
-                        simpleFin = SimpleFinUiState(),
-                        operation = operation.value,
-                        onOpenSetup = {},
-                        onConnect = {},
-                        onSync = {},
-                        onImport = {},
-                        onExport = {},
-                        onDisconnect = {},
-                        onClose = {},
-                        onRetryConnection = {},
-                        onCancelPendingConnection = {},
-                    )
-                }
+                BackHandler { dismissed = true }
+                SettingsScreen(
+                    state = settingsState(operation = operation.value, gemini = GeminiSettingsState(keySaved = false)),
+                    actions = SettingsActions(back = { dismissed = true }),
+                )
             }
         }
 
-        composeRule.onNodeWithTag("data_sheet_modal").performTouchInput { swipeDown() }
+        composeRule.onNodeWithTag("screen_back").assertIsNotEnabled()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
 
         assertFalse(dismissed)
-        composeRule.onNodeWithTag("data_sheet_modal").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("data_operation_status").assertIsDisplayed()
     }
 
@@ -528,6 +426,7 @@ class DataOperationUiTest {
                 atEpochMillis = System.currentTimeMillis() - TWELVE_MINUTES_AGO,
                 labeled = 7,
                 queueEmpty = false,
+                modelId = DEFAULT_GEMINI_MODEL.id,
             )
             val viewModel =
                 MainViewModel(
@@ -546,16 +445,17 @@ class DataOperationUiTest {
                 }
             }
             composeRule.waitUntil(5_000) {
-                runCatching { composeRule.onNodeWithText("Penny").assertIsDisplayed() }.isSuccess
+                runCatching { composeRule.onNodeWithTag("penny_top_bar").assertIsDisplayed() }.isSuccess
             }
 
-            composeRule.onNodeWithText("Data").performClick()
+            composeRule.onNodeWithTag("open_settings").performClick()
             scrollToGeminiCard()
             composeRule.waitUntil(5_000) {
                 runCatching { composeRule.onNodeWithTag("gemini_key_status").assertTextContains("Auto-categorize on · key saved") }.isSuccess
             }
             composeRule
                 .onNodeWithText("marked reviewed automatically", substring = true)
+                .performScrollTo()
                 .assertIsDisplayed()
             composeRule.waitUntil(5_000) {
                 runCatching {
@@ -567,13 +467,14 @@ class DataOperationUiTest {
 
             // Saving a replacement key resets the recorded run and confirms the state change.
             composeRule.onNodeWithTag("gemini_key_field").performTextInput(REPLACEMENT_GEMINI_KEY)
-            composeRule.onNodeWithTag("gemini_key_save_button").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            // A touch can miss while the keyboard is still resizing the list, so click through semantics.
             composeRule.waitUntil(5_000) {
-                runCatching {
-                    composeRule
-                        .onNodeWithText("Gemini key saved. Auto-categorize runs after each sync.")
-                        .assertIsDisplayed()
-                }.isSuccess
+                runCatching { composeRule.onNodeWithTag("gemini_key_save_button").performScrollTo().assertIsDisplayed() }.isSuccess
+            }
+            composeRule.onNodeWithTag("gemini_key_save_button").assertIsEnabled()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitUntil(5_000) {
+                keyStore.read() == REPLACEMENT_GEMINI_KEY && statusStore.load() == GeminiRunStatus()
             }
             scrollToGeminiCard()
             composeRule.onNodeWithTag("gemini_key_status").assertTextContains("Auto-categorize on · key saved")
@@ -591,13 +492,6 @@ class DataOperationUiTest {
             }
             composeRule.onNodeWithTag("gemini_key_run_status").assertDoesNotExist()
             composeRule.onNodeWithTag("gemini_key_clear_button").assertDoesNotExist()
-            composeRule.waitUntil(10_000) {
-                runCatching {
-                    composeRule
-                        .onNodeWithText("Gemini key removed. Auto-categorize off.")
-                        .assertIsDisplayed()
-                }.isSuccess
-            }
             assertNull(keyStore.read())
             assertEquals(GeminiRunStatus(), statusStore.load())
         } finally {
@@ -614,21 +508,7 @@ class DataOperationUiTest {
         val status = mutableStateOf(GeminiRunStatus())
         composeRule.setContent {
             MaterialTheme {
-                DataSheet(
-                    simpleFin = SimpleFinUiState(),
-                    operation = null,
-                    geminiKeySaved = { keySaved.value },
-                    geminiStatus = { status.value },
-                    onOpenSetup = {},
-                    onConnect = {},
-                    onSync = {},
-                    onImport = {},
-                    onExport = {},
-                    onDisconnect = {},
-                    onClose = {},
-                    onRetryConnection = {},
-                    onCancelPendingConnection = {},
-                )
+                SettingsScreen(state = settingsState(simpleFin = SimpleFinUiState(), gemini = GeminiSettingsState(keySaved = keySaved.value, lastRun = status.value)), actions = SettingsActions())
             }
         }
 
@@ -670,8 +550,7 @@ class DataOperationUiTest {
     private fun scrollToGeminiCard() {
         composeRule.waitUntil(5_000) {
             runCatching {
-                composeRule.onNodeWithTag("data_sheet_list").performScrollToNode(hasTestTag("gemini_key_card"))
-                composeRule.onNodeWithTag("gemini_key_card").assertIsDisplayed()
+                composeRule.onNodeWithTag("gemini_key_card").performScrollTo().assertIsDisplayed()
             }.isSuccess
         }
     }
@@ -688,7 +567,7 @@ class DataOperationUiTest {
 
         override suspend fun importTrustedLegacyTransactions(transactions: List<Transaction>): Int = transactions.size
 
-        override suspend fun delete(id: String) = Unit
+        override suspend fun delete(id: String): DeletedTransaction? = null
     }
 
     @Test
